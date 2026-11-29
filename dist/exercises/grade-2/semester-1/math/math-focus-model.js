@@ -1,12 +1,12 @@
 (function(root,factory){
   if(typeof module==='object'&&module.exports)module.exports=factory(require('./math-focus-bank.js'));
   else {
-    root.MathFocusModel=factory(root.MathFocusBank);
+    root.MathFocusModel=factory(root.MathLengthBank ?? root.MathFocusBank);
     if(root.ProgressBridge)root.ProgressBridge.validateCurrent=root.MathFocusModel.isValidRecord;
   }
 })(typeof window!=='undefined'?window:globalThis,function(bank){
   'use strict';
-  const ID='math-focus',KEY='brison-tutor:progress:math-focus:v1',SCHEMA=1;
+  const ID=bank.exerciseId??'math-focus',SCHEMA=1,KEY=`brison-tutor:progress:${ID}:v${SCHEMA}`;
   const questions=new Map(bank.questions.map(q=>[q.id,q])),rounds=new Map(bank.rounds.map(r=>[r.id,r]));
   const groupByQuestion=new Map(bank.rounds.flatMap(group=>group.questionIds.map(id=>[id,group.id])));
   const clone=value=>JSON.parse(JSON.stringify(value));
@@ -201,5 +201,5 @@
     }
     return {load,save};
   }
-  return Object.freeze({ID,KEY,SCHEMA,initial,attempt,openRound,goTo,choose,isImmediate,submitCurrent,submitRound,score,firstResults,selectQuestion,questionProgress,chooseQuestion,submitQuestion,retryQuestion,validate,isValidRecord,persistence});
+  return Object.freeze({ID,KEY,SCHEMA,bank,initial,attempt,openRound,goTo,choose,isImmediate,submitCurrent,submitRound,score,firstResults,selectQuestion,questionProgress,chooseQuestion,submitQuestion,retryQuestion,validate,isValidRecord,persistence});
 });

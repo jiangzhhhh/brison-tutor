@@ -84,6 +84,18 @@ window.EXERCISES = [
     path: 'exercises/grade-2/semester-1/math/math-focus.html'
   },
   {
+    id: 'math-length',
+    storage: {
+      currentKey: 'brison-tutor:progress:math-length:v1', schemaVersion: 1,
+      bankVersion: '2026-11-29.1', legacyPrefixes: ['brison-tutor:progress:math-length:']
+    },
+    grade: 2, semester: 1, subject: 'math',
+    title: '长度与距离',
+    description: '练习搭接、读刻度尺、读路牌、爬升与下滑和赛跑中的等距位置。',
+    tags: ['长度测量', '数量关系'],
+    path: 'exercises/grade-2/semester-1/math/math-length.html'
+  },
+  {
     id: 'math-streak', parentId: 'math-focus',
     storage: {
       currentKey: 'brison-tutor:progress:math-streak:v1', schemaVersion: 1, bankVersion: '2026-11-21.1', legacyPrefixes: [],

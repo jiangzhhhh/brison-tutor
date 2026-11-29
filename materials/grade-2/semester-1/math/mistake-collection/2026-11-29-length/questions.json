@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "archiveDate": "2026-11-29",
+  "title": "长度测量与距离应用",
+  "grade": 2,
+  "semester": 1,
+  "subject": "math",
+  "source": {
+    "description": "用户提供的练习照片，卷名未拍到。",
+    "photos": {
+      "1": "originals/photo-01.jpg",
+      "2": "originals/photo-02.jpg",
+      "3": "originals/photo-03.jpg",
+      "4": "originals/photo-04.jpg",
+      "5": "originals/photo-05.jpg"
+    },
+    "notes": [
+      "照片 2 上方的第 10 题题干首行不全，可见红色对勾。",
+      "照片 4 上方是照片 5 中赛跑题的末句和作答，为同一道题。"
+    ]
+  },
+  "questions": [
+    {
+      "id": "length-20261129-01",
+      "number": 14,
+      "title": "小棒搭接",
+      "type": "解答题",
+      "topics": ["长度单位", "重叠长度"],
+      "sourcePhotos": ["1"],
+      "prompt": "如图，把5根长6厘米的小棒捆在一起，连接处长1厘米，现在总长度是多少厘米？",
+      "diagram": {
+        "type": "overlapping-sticks",
+        "description": "5 根小棒从左到右逐根错开，相邻两根的端部重叠。图中标出一根小棒长 6 厘米，连接处长 1 厘米。",
+        "stickCount": 5,
+        "stickLengthCm": 6,
+        "overlapLengthCm": 1
+      },
+      "observedResponse": {
+        "text": "可见乘法算式 5×6，另一行可辨认出 30、4、26。",
+        "note": "题旁有红叉。后一行的运算符被笔迹交叠，无法确认作答先后和批改针对的内容。"
+      },
+      "referenceAnswer": {
+        "values": [{"id": "total-length", "value": 26, "unit": "厘米"}],
+        "explanation": [
+          "5 根小棒的长度相加是 5×6＝30（厘米）。",
+          "5 根依次相接有 5－1＝4 处接头。每处重叠的 1 厘米在相加时算了两遍，需要扣掉一次。",
+          "30－4×1＝26（厘米）。"
+        ]
+      }
+    },
+    {
+      "id": "length-20261129-02",
+      "number": 11,
+      "title": "弯折绳子",
+      "type": "填空题",
+      "topics": ["直尺读数", "分段测量", "估测"],
+      "sourcePhotos": ["2"],
+      "prompt": "下面的绳子长约（　）厘米。",
+      "diagram": {
+        "type": "folded-rope-over-ruler",
+        "description": "图中刻度尺标出 5 至 11 厘米。沿绳子从左端出发，约在 6 厘米开始，向右到 9 厘米处折回，向左到 8 厘米处再折回，最后向右到 11 厘米。",
+        "rulerLabelsCm": [5, 6, 7, 8, 9, 10, 11],
+        "approximatePathReadingsCm": [6, 9, 8, 11]
+      },
+      "observedResponse": {
+        "text": "空内现填 7，尺子下方可见 9－6＝3、11－8＝3、9－8＝1 和 3＋3＋1＝7。",
+        "note": "空内有红笔标记，题号旁有「订」字。首次填写的数值无法确认。"
+      },
+      "referenceAnswer": {
+        "values": [{"id": "rope-length", "value": 7, "unit": "厘米", "approximate": true}],
+        "explanation": [
+          "沿绳子依次读数，三段的长度分别约为 9－6＝3、9－8＝1、11－8＝3（厘米）。",
+          "三段相加，3＋1＋3＝7（厘米）。"
+        ]
+      }
+    },
+    {
+      "id": "length-20261129-03",
+      "number": 9,
+      "title": "道路指示牌",
+      "type": "看图填空题",
+      "topics": ["全长与分段", "等距排列"],
+      "sourcePhotos": ["3"],
+      "parts": [
+        {
+          "number": 1,
+          "prompt": "这条路长（　）米。"
+        },
+        {
+          "number": 2,
+          "prompt": "这条路每隔2米有一块这样的指示牌，离终点最近的指示牌该怎样写？填一填。"
+        }
+      ],
+      "diagram": {
+        "type": "road-signs",
+        "description": "图中道路左端是起点、右端是终点。左边的指示牌印有「离起点2米」「离终点8米」。右边的指示牌印有「离起点□米」「离终点□米」，两个方框待填。",
+        "givenSign": {"fromStartM": 2, "fromFinishM": 8},
+        "targetSignBlankIds": ["from-start", "from-finish"]
+      },
+      "observedResponse": {
+        "text": "第 (1) 问现填 10，右侧指示牌上、下两空现填 8、2。",
+        "note": "照片中可见的填值均与参考答案一致。"
+      },
+      "referenceAnswer": {
+        "values": [
+          {"id": "road-length", "part": 1, "value": 10, "unit": "米"},
+          {"id": "from-start", "part": 2, "value": 8, "unit": "米"},
+          {"id": "from-finish", "part": 2, "value": 2, "unit": "米"}
+        ],
+        "explanation": [
+          "同一块牌到起点和到终点的距离加起来是全长，2＋8＝10（米）。",
+          "图中的目标牌在终点前。由起点起数，沿路的牌分别在 2 米、4 米、6 米和 8 米处。最后一块在距起点 8 米处，距终点 10－8＝2（米）。"
+        ]
+      }
+    },
+    {
+      "id": "length-20261129-04",
+      "number": 12,
+      "title": "小猴爬竹竿",
+      "type": "解答题",
+      "topics": ["逐次推算", "到达即结束"],
+      "sourcePhotos": ["4"],
+      "prompt": "一只小猴想爬到一根8米高的竹竿顶端，它每爬4米就下滑2米。小猴站在地上往竹竿上爬，爬多少次才能爬到竹竿顶端？",
+      "observedResponse": {
+        "text": "可辨认出答案「2 次」。",
+        "note": "其余部分笔迹较淡。"
+      },
+      "referenceAnswer": {
+        "values": [{"id": "climb-count", "value": 3, "unit": "次"}],
+        "explanation": [
+          "第 1 次爬到 4 米，滑到 2 米。第 2 次爬到 6 米，滑到 4 米。",
+          "第 3 次从 4 米爬到 8 米，已经到达顶端，这时停止计数。"
+        ]
+      }
+    },
+    {
+      "id": "length-20261129-05",
+      "number": 11,
+      "title": "赛跑中的等距位置",
+      "type": "看图解答题",
+      "topics": ["已跑与剩余路程", "两边等距"],
+      "sourcePhotos": ["5", "4"],
+      "prompt": "①、②、③号小朋友正在赛跑，图中①②③为他们现在的位置。②号与①号、③号的距离相等，②号小朋友已经跑了多少米？",
+      "diagram": {
+        "type": "race-track",
+        "description": "三条赛道共用左端起点和右端终点，全长 20 米。沿起点到终点的方向，三人的位置顺序为③、②、①。图上标出起点到③号为 8 米，①号到终点为 8 米。",
+        "trackLengthM": 20,
+        "runnersFromStartToFinish": [3, 2, 1],
+        "labeledSegments": [
+          {"from": "起点", "to": "③号", "lengthM": 8},
+          {"from": "①号", "to": "终点", "lengthM": 8}
+        ]
+      },
+      "observedResponse": {
+        "text": "草稿可见 20－8＝12、12－8＝4、4÷2＝2，以及 8＋2＝10。",
+        "note": "完整答句未拍全，无法确认最后写出的答句或作答先后。"
+      },
+      "referenceAnswer": {
+        "values": [{"id": "runner-2-distance", "value": 10, "unit": "米"}],
+        "explanation": [
+          "①号已跑 20－8＝12（米），③号已跑 8 米，他们的位置相差 12－8＝4（米）。",
+          "②号在两人中间，与两人的距离相等，每边相距 4÷2＝2（米）。",
+          "②号比③号多跑 2 米，已跑 8＋2＝10（米）。"
+        ]
+      }
+    }
+  ]
+}

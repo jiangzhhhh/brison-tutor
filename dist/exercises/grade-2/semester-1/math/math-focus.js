@@ -2,8 +2,8 @@
   'use strict';
   if (window.ProgressBridge?.isManagementFrame) return;
 
-  const bank = window.MathFocusBank;
   const model = window.MathFocusModel;
+  const {bank} = model;
   const $ = id => document.getElementById(id);
   const applicationGroups = bank.rounds.filter(group => group.section === 'word-problems');
   const groupByQuestion = new Map(applicationGroups.flatMap(group => group.questionIds.map(id => [id, group])));
@@ -85,15 +85,18 @@
       <span class="option-text"><span class="letter">${choice.id}</span><span data-pinyin>${escape(choice.text)}</span></span>
     </label>`).join('');
     const index = group.questionIds.indexOf(id) + 1;
+    const nextId = bank.nextQuestion && group.questionIds[index];
     return `<button class="secondary back" type="button" data-action="home">返回题目列表</button>
       <section class="card" aria-labelledby="question-title">
         <div class="question-meta"><span class="meta">${escape(group.title)}</span><span class="meta">第 ${index} / ${group.questionIds.length} 题</span></div>
         ${question.context ? `<p data-pinyin>${escape(question.context)}</p>` : ''}
         <h2 id="question-title" class="question-title" tabindex="-1" data-pinyin>${escape(question.prompt)}</h2>${table(question)}
+        ${question.diagram ? window.MathLengthDiagrams.render(question.diagram) : ''}
         <fieldset class="options"><legend class="sr-only">选择一个答案</legend>${options}</fieldset>
         ${result ? feedback(question, result) : ''}
         <div class="actions">${result
-          ? '<button class="secondary" type="button" data-action="retry">再练一次</button>'
+          ? `<button class="secondary" type="button" data-action="retry">再练一次</button>
+            ${nextId ? `<button class="primary" type="button" data-action="open" data-question="${nextId}">下一题</button>` : ''}`
           : `<button class="primary" id="submit" type="button" data-action="submit" ${selected === null ? 'disabled' : ''}>提交答案</button>`}
         </div>
       </section>`;

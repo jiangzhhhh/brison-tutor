@@ -1,0 +1,51 @@
+.ruler-diagram {
+  max-width: 440px;
+  margin: 20px auto 0;
+  padding: 18px 14px 8px;
+  border: 1px solid var(--project-border);
+  border-radius: 12px;
+}
+
+.rope-path,
+.ruler-scale {
+  position: relative;
+  margin-inline: 9px;
+}
+
+.rope-segment,
+.rope-turn {
+  position: absolute;
+  background: var(--project-primary);
+}
+
+.rope-segment { height: 3px; }
+.rope-turn { width: 3px; height: 19px; transform: translateX(-1.5px); }
+
+.ruler-scale {
+  height: 35px;
+  border-top: 2px solid var(--project-ink);
+}
+
+.ruler-tick {
+  position: absolute;
+  padding-top: 10px;
+  transform: translateX(-50%);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ruler-tick::before {
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 1px;
+  height: 8px;
+  background: var(--project-ink);
+  content: "";
+}
+
+.ruler-unit {
+  text-align: right;
+  color: var(--project-muted);
+  font-size: 13px;
+}

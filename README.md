@@ -8,6 +8,10 @@
 
 [打开二年级上册语料目录](corpus/grade-2/semester-1/README.md)：语文、数学各6套地区期末卷，以广州卷为主。原卷、来源答案、题图、页面快照及来源元数据已一并保存，供后续离线设计训练；版本、年份差异和无答案材料在目录中单独标明。
 
+## 错题集合
+
+[二年级上册数学错题集合](materials/grade-2/semester-1/math/mistake-collection/README.md)收录错题及复习题，附原题照片、可辨认作答和参考解析。
+
 ## 练习索引
 
 | 年级 | 册别 | 学科 | 训练 | 归档入口 |
@@ -17,6 +21,7 @@
 | 二年级 | 上册 | 语文 | 中文阅读专项 | [互动练习](dist/exercises/grade-2/semester-1/chinese/reading-quest.html?mode=classified) · [题库、答案及抽查清单](materials/grade-2/semester-1/chinese/reading-quest/README.md) |
 | 二年级 | 上册 | 数学 | 乘除意义与运算顺序 | [互动练习](dist/exercises/grade-2/semester-1/math/arithmetic.html?mode=classified) · [题库与出处](docs/arithmetic-foundations.md) |
 | 二年级 | 上册 | 数学 | 应用题分类练习 | [互动练习](dist/exercises/grade-2/semester-1/math/math-focus.html) · [10 类应用题纸笔练习](materials/grade-2/semester-1/math/word-problems/practice.md) · [参考答案与解析](materials/grade-2/semester-1/math/word-problems/answers.md) |
+| 二年级 | 上册 | 数学 | 长度与距离 | [互动练习](dist/exercises/grade-2/semester-1/math/math-length.html) · [15 道变式、参考答案与解析](dist/exercises/grade-2/semester-1/math/math-length-bank.js) |
 
 应用题分类练习、乘除意义与运算顺序、标点应用和中文阅读专项可从「分类练习」的题目列表自主选题，也可切换到「随机闯关」。
 
