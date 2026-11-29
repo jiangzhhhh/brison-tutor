@@ -87,13 +87,26 @@ window.EXERCISES = [
     id: 'math-length',
     storage: {
       currentKey: 'brison-tutor:progress:math-length:v1', schemaVersion: 1,
-      bankVersion: '2026-11-29.1', legacyPrefixes: ['brison-tutor:progress:math-length:']
+      bankVersion: '2026-11-29.2', legacyPrefixes: ['brison-tutor:progress:math-length:']
     },
     grade: 2, semester: 1, subject: 'math',
-    title: '长度与距离',
-    description: '练习搭接、读刻度尺、读路牌、爬升与下滑和赛跑中的等距位置。',
+    title: '长度与距离', progressTitle: '长度与距离 · 分类练习',
+    description: '五类共 28 题，练习搭接、量绳、读路牌、爬升与下滑和等距位置。支持分类练习和随机闯关。',
     tags: ['长度测量', '数量关系'],
     path: 'exercises/grade-2/semester-1/math/math-length.html'
+  },
+  {
+    id: 'math-length-streak', parentId: 'math-length',
+    storage: {
+      currentKey: 'brison-tutor:progress:math-length-streak:v1', schemaVersion: 1,
+      bankVersion: '2026-11-29.2', legacyPrefixes: ['brison-tutor:progress:math-length-streak:'],
+      validate: record => record.exerciseId === 'math-length-streak' && typeof record.updatedAt === 'string' &&
+        Number.isFinite(Date.parse(record.updatedAt)) && window.MathStreak.validData(record.data)
+    },
+    title: '长度与距离 · 随机闯关',
+    description: '混合练习五种题型。每类连对两道不同的题目即达标。',
+    tags: ['随机抽题', '随机闯关'],
+    path: 'exercises/grade-2/semester-1/math/math-length-streak.html'
   },
   {
     id: 'math-streak', parentId: 'math-focus',

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const bank = window.MathFocusBank;
+  const bank = window.MathLengthBank ?? window.MathFocusBank;
   const categories = bank.rounds.filter(round => round.section === 'word-problems');
   const categoryByQuestion = new Map(categories.flatMap(category => category.questionIds.map(id => [id, category.id])));
   const questions = new Map(bank.questions.map(question => [question.id, question]));

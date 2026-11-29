@@ -5,7 +5,7 @@
   if (bridge.isManagementFrame) return;
 
   const training = window.MathStreak;
-  const exercise = window.EXERCISES.find(item => item.id === 'math-streak');
+  const exercise = window.EXERCISES.find(item => item.id === bridge.exerciseId);
   const $ = id => document.getElementById(id);
 
   function element(tag, text) {
@@ -40,11 +40,22 @@
     window.PinyinAid.annotate(node, {selector: '.feedback p'});
   }
 
+  function showQuestion(titleId, diagramId, question) {
+    const title = $(titleId);
+    title.textContent = question.prompt;
+    window.PinyinAid.annotate(title);
+
+    const diagram = $(diagramId);
+    if (!diagram) return;
+    diagram.hidden = !question.diagram;
+    diagram.innerHTML = question.diagram ? window.MathLengthDiagrams.render(question.diagram) : '';
+    window.PinyinAid.annotate(diagram);
+  }
+
   function renderPractice(round, question, result, focus) {
     const mastered = Object.values(training.streaks(round)).filter(value => value >= 2).length;
     $('mastered').textContent = `已达标 ${mastered} / ${training.categories.length} 类`;
-    $('question').textContent = question.prompt;
-    window.PinyinAid.annotate($('question'));
+    showQuestion('question', 'question-diagram', question);
     $('answer-form').hidden = !!result;
     $('feedback').hidden = !result;
     $('next').hidden = !result;
@@ -86,6 +97,7 @@
       return;
     }
     $('completion-time').textContent = duration(round);
+    if ($('final-question')) showQuestion('final-question', 'final-diagram', question);
     showFeedback($('final-feedback'), question, result);
     $('history-list').replaceChildren(...history.map(item => element('li', duration(item))));
     if (focus) $('completion-title').focus();

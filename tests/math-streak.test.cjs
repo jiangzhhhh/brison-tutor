@@ -4,13 +4,16 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const bank = require('../dist/exercises/grade-2/semester-1/math/math-focus-bank.js');
 
-function setup() {
-  const window = {MathFocusBank: bank};
+function setup(exerciseId = 'math-streak') {
+  const window = exerciseId === 'math-streak' ? {MathFocusBank: bank} : {};
   const context = vm.createContext({window, TextEncoder});
-  for (const file of ['catalog.js', 'progress-store.js', 'exercises/grade-2/semester-1/math/math-streak-model.js']) {
-    vm.runInContext(fs.readFileSync('dist/' + file, 'utf8'), context);
-  }
-  const exercise = window.EXERCISES.find(item => item.id === 'math-streak');
+  const run = file => vm.runInContext(fs.readFileSync('dist/' + file, 'utf8'), context);
+  run('catalog.js');
+  const exercise = window.EXERCISES.find(item => item.id === exerciseId);
+  assert.ok(exercise, '闯关模式已登记到练习目录');
+  run('progress-store.js');
+  if (exerciseId === 'math-length-streak') run('exercises/grade-2/semester-1/math/math-length-bank.js');
+  run('exercises/grade-2/semester-1/math/math-streak-model.js');
   return {core: window.MathStreak, exercise, store: window.ProgressStore};
 }
 
@@ -168,4 +171,75 @@ test('候选被改写、历史版本、存储失败和跨页变更不会被静�
   page.restore();
   assert.equal(page.save(initial), false);
   assert.match(notices.at(-1), /无法保存/);
+});
+
+test('长度与距离混抽五类，同类候选用完可以复抽，达标后退出', () => {
+  const {core} = setup('math-length-streak');
+  const ruler = () => 0.25;
+  const {round: start} = core.start(empty(), 1000, first);
+  assert.deepEqual(Object.keys(start.candidates), [
+    'length-overlap', 'length-ruler', 'length-sign', 'length-climb', 'length-race'
+  ]);
+  for (const pool of Object.values(start.candidates)) assert.equal(new Set(pool.map(item => item.id)).size, 2);
+  assert.equal(start.currentQuestionId, 'length-overlap-1');
+
+  let round = answer(core, start, true, 2000);
+  round = core.advance(round, ruler);
+  assert.equal(round.currentQuestionId, 'length-ruler-1');
+  assert.ok(core.question(round).diagram);
+  round = answer(core, round, true, 3000);
+  round = core.advance(round, ruler);
+  assert.equal(round.currentQuestionId, 'length-ruler-2');
+  round = answer(core, round, false, 4000);
+  assert.equal(core.streaks(round)['length-overlap'], 1);
+  assert.equal(core.streaks(round)['length-ruler'], 0);
+  round = core.advance(round, ruler);
+  assert.equal(round.currentQuestionId, 'length-ruler-1');
+  round = answer(core, round, true, 5000);
+  round = core.advance(round, ruler);
+  assert.equal(round.currentQuestionId, 'length-ruler-2');
+  round = answer(core, round, true, 6000);
+  assert.equal(core.streaks(round)['length-ruler'], 2);
+  round = core.advance(round, first);
+  assert.equal(round.currentQuestionId, 'length-overlap-2');
+  round = answer(core, round, true, 7000);
+  round = core.advance(round, first);
+  assert.equal(round.currentQuestionId, 'length-sign-1');
+
+  round = finish(core, round, 14000);
+  assert.equal(round.completedAt, 14000);
+  assert.equal(round.attempts.length, 12);
+  assert.equal(core.advance(round, first), null);
+});
+
+test('长度与距离闯关独立保存抽样、草稿、用时和历次通关', () => {
+  const {core, exercise, store} = setup('math-length-streak');
+  const classifiedKey = 'brison-tutor:progress:math-length:v1';
+  const otherStreakKey = 'brison-tutor:progress:math-streak:v1';
+  const storage = memory({[classifiedKey]: 'classification', [otherStreakKey]: 'other streak'});
+  assert.equal(exercise.parentId, 'math-length');
+  assert.equal(exercise.storage.currentKey, 'brison-tutor:progress:math-length-streak:v1');
+  const open = () => core.persistence(() => storage, exercise, {}, () => {});
+  let session = open();
+  const initial = core.start(session.restore(), 1000, first);
+  const draft = {...initial, round: core.choose(initial.round, 'B')};
+  assert(session.save(draft));
+
+  session = open();
+  const resumed = session.restore();
+  assert.deepEqual(snapshot(resumed), snapshot(draft));
+  const complete = {...resumed, round: finish(core, resumed.round, 95000)};
+  assert(session.save(complete));
+  const done = open().restore();
+  assert.equal(done.round.completedAt - done.round.startedAt, 94000);
+  const retried = core.start(done, 130000, last);
+  assert.equal(retried.round.startedAt, 130000);
+  assert.notDeepEqual(snapshot(retried.round.candidates), snapshot(done.round.candidates));
+  assert.deepEqual(snapshot(retried.round.candidates['length-overlap']).map(item => item.id),
+    ['length-overlap-5', 'length-overlap-4']);
+  assert.equal(retried.history[0].completedAt, 95000);
+
+  assert.equal(store.list(storage, exercise)[0].status, 'current');
+  store.clear(storage, exercise);
+  assert.deepEqual([...storage.values.keys()], [classifiedKey, otherStreakKey]);
 });

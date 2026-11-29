@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>长度与距离 · 随机闯关</title>
+  <link rel="stylesheet" href="math-streak.css">
+  <link rel="stylesheet" href="math-length.css">
+  <link rel="stylesheet" href="../../../../project.css">
+  <script src="../../../../catalog.js"></script>
+  <script src="../../../../progress-store.js"></script>
+  <script src="math-length-bank.js"></script>
+  <script src="math-streak-model.js"></script>
+  <script src="../../../../progress-bridge.js" data-exercise="math-length-streak"></script>
+  <script defer src="../../../../vendor/pinyin-pro-3.29.5.js"></script>
+  <script defer src="../../../../pinyin-data.js"></script>
+  <script defer src="../../../../pinyin.js"></script>
+  <script defer src="math-length-diagrams.js"></script>
+  <script defer src="math-streak.js"></script>
+</head>
+<body>
+  <nav class="project-nav" aria-label="项目导航">
+    <a href="../../../../index.html#grade=2&amp;semester=1&amp;subject=math">← 返回练习书架</a>
+    <a href="../../../../progress.html">进度管理</a>
+  </nav>
+  <main>
+    <h1>长度与距离</h1>
+    <nav class="practice-modes" aria-label="练习方式">
+      <a href="math-length.html">分类练习</a>
+      <a href="math-length-streak.html" aria-current="page">随机闯关</a>
+    </nav>
+    <div id="storage-notice" class="project-storage-notice" role="alert" hidden>
+      <span id="storage-message"></span> <a href="../../../../progress.html">进度管理</a>
+    </div>
+    <section id="intro" class="card" aria-label="开始练习" hidden>
+      <p>五种题型混合抽题，每类连对两道不同的题后，本轮就不再出这一类。</p>
+      <button type="button" id="start" class="primary">开始练习</button>
+    </section>
+    <section id="practice" class="card" aria-labelledby="question" hidden>
+      <p id="mastered" class="meta" role="status"></p>
+      <h2 id="question" tabindex="-1" data-pinyin></h2>
+      <div id="question-diagram" class="question-diagram" hidden></div>
+      <form id="answer-form">
+        <fieldset>
+          <legend>选择一个答案</legend>
+          <div id="options"></div>
+        </fieldset>
+        <button type="submit" id="submit" class="primary" disabled>提交答案</button>
+      </form>
+      <div id="feedback" class="feedback" role="status" tabindex="-1" hidden></div>
+      <button type="button" id="next" class="primary" hidden>下一题</button>
+    </section>
+    <section id="completion" class="card" aria-labelledby="completion-title" hidden>
+      <h2 id="completion-title" tabindex="-1">本轮通关</h2>
+      <p id="completion-time"></p>
+      <p id="final-question" data-pinyin></p>
+      <div id="final-diagram" class="question-diagram" hidden></div>
+      <div id="final-feedback" class="feedback"></div>
+      <button type="button" id="retry" class="secondary">再练一次</button>
+    </section>
+    <details id="history" class="card" hidden>
+      <summary>历次通关</summary>
+      <ol id="history-list"></ol>
+    </details>
+    <noscript>请启用 JavaScript 后使用练习。</noscript>
+  </main>
+</body>
+</html>

@@ -37,11 +37,14 @@
 | 乘除意义与运算顺序 · 分类练习 | `brison-tutor:progress:arithmetic-foundations-classified:v1` | `schemaVersion: 1` | `1.1` | `brison-tutor:progress:arithmetic-foundations-classified:` |
 | 应用题分类练习 | `brison-tutor:progress:math-focus:v1` | `schemaVersion: 1` | `2026-11-21.1` | `brison-tutor:progress:math-focus:` |
 | 应用题随机闯关 | `brison-tutor:progress:math-streak:v1` | `schemaVersion: 1` | `2026-11-21.1` | `brison-tutor:progress:math-streak:` |
-| 长度与距离 | `brison-tutor:progress:math-length:v1` | `schemaVersion: 1` | `2026-11-29.1` | `brison-tutor:progress:math-length:` |
+| 长度与距离 · 分类练习 | `brison-tutor:progress:math-length:v1` | `schemaVersion: 1` | `2026-11-29.2` | `brison-tutor:progress:math-length:` |
+| 长度与距离 · 随机闯关 | `brison-tutor:progress:math-length-streak:v1` | `schemaVersion: 1` | `2026-11-29.2` | `brison-tutor:progress:math-length-streak:` |
 
 应用题分类练习按稳定题目 ID保存选择、题目修订号、分组尝试和每次提交结果。重练新增尝试，不覆盖首次结果；未提交草稿不会计为正确或错误。相同结构的旧题库通过校验后先备份到当前键加 `:backup:<bankVersion>`，验证备份后升级；未来题库、修改过的题目、损坏数据或未知结构保留并暂停保存。页面为此在桥接脚本上声明 `data-validate-progress="app"`，由本练习严格校验完整格式；其他旧练习保持原有行为。保存时同时比较已读取的原始值，防止旧标签页覆盖外部更改。
 
-长度与距离复用分类练习的逐题进度格式，使用自己的题库版本、题目 ID 和存储键。返回列表、切换到下一题或刷新时按题恢复草稿和提交结果。
+长度与距离的分类练习按题恢复草稿和提交结果。`2026-11-29.2` 将爬升与下滑扩为八题，其余四类各五题。沿用原题 ID 和修订号，已有记录验证并备份后继续使用。
+
+长度与距离的随机闯关与分类练习共用五类题库，分别保存进度。每轮从每类固定抽取两道不同的题，混合出题，保存开始时间、候选、当前题、草稿和作答顺序。同类连续答对两道不同的题即达标。最后一类达标时记录完成时间，重练把已通关轮次存入同一记录的 `data.history`，并重新抽题、计时。
 
 `2026-11-21.1` 增加十类应用题共30题，每组逐题提交。原34题的题目 ID、修订号及评分规则沿用旧版。升级时保留原有草稿、提交结果、重练和当前题位置。
 
