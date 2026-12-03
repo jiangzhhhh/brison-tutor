@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "scope": "本批次归档与训练请求，图片路径相对于日期批次。",
+  "messages": [
+    {
+      "id": "user-01",
+      "role": "user",
+      "text": "将这几个题目结构化录入错题集合，并扩展成针对性训练模块",
+      "images": [
+        "raw/01-nine-times-work.jpg",
+        "raw/02-nine-times-explanation.jpg",
+        "raw/03-sawing-question-and-explanation.jpg"
+      ]
+    }
+  ]
+}

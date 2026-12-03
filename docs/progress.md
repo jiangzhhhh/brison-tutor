@@ -39,7 +39,12 @@
 | 应用题随机闯关 | `brison-tutor:progress:math-streak:v1` | `schemaVersion: 1` | `2026-11-21.1` | `brison-tutor:progress:math-streak:` |
 | 长度与距离 · 分类练习 | `brison-tutor:progress:math-length:v1` | `schemaVersion: 1` | `2026-11-29.2` | `brison-tutor:progress:math-length:` |
 | 长度与距离 · 随机闯关 | `brison-tutor:progress:math-length-streak:v1` | `schemaVersion: 1` | `2026-11-29.2` | `brison-tutor:progress:math-length-streak:` |
+| 数学广角 · 分类练习 | `brison-tutor:progress:math-patterns:v1` | `schemaVersion: 1` | `2026-12-03.4` | `brison-tutor:progress:math-patterns:` |
+| 数学广角 · 随机闯关 | `brison-tutor:progress:math-patterns-streak:v1` | `schemaVersion: 1` | `2026-12-03.4` | `brison-tutor:progress:math-patterns-streak:` |
 
+数学广角的互动分类练习按题保存已确认步骤、当前填空草稿、订正过的步骤和历次提交。只有完成最后一步才计为已提交；「再练一次」只开启本题新作答，保留首次和后续结果。 `2026-12-03.4` 将每类补至 10 道变式，原题和已有变式保留原有题号和评分。首次打开时校验旧的 `2026-12-03.1`、`2026-12-03.2` 或 `2026-12-03.3` 记录，将原值保存到该版本的备份键并读回验证，再更新当前键。只清理当前键后可重新开始，备份仍可单独清理。
+
+数学广角的随机闯关使用独立的进度键。保存当前题、步骤草稿、已确认的步骤、错过的步骤和按提交顺序记录的结果。仅抽变式，同类优先抽本轮未做过的题，且连续两次不会抽到同一道题。同类独立连对两道后退出本轮，答题时有订正即中断本类连对。通关时间取最后一次提交时间；「再练一次」把上一轮写入通关历史，同时开始新一轮。
 应用题分类练习按稳定题目 ID保存选择、题目修订号、分组尝试和每次提交结果。重练新增尝试，不覆盖首次结果；未提交草稿不会计为正确或错误。相同结构的旧题库通过校验后先备份到当前键加 `:backup:<bankVersion>`，验证备份后升级；未来题库、修改过的题目、损坏数据或未知结构保留并暂停保存。页面为此在桥接脚本上声明 `data-validate-progress="app"`，由本练习严格校验完整格式；其他旧练习保持原有行为。保存时同时比较已读取的原始值，防止旧标签页覆盖外部更改。
 
 长度与距离的分类练习按题恢复草稿和提交结果。`2026-11-29.2` 将爬升与下滑扩为八题，其余四类各五题。沿用原题 ID 和修订号，已有记录验证并备份后继续使用。

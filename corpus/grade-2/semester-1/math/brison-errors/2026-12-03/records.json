@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "student": "Brison",
+  "archivedDate": "2026-12-03",
+  "examDate": null,
+  "subject": "math",
+  "filing": {
+    "grade": 2,
+    "semester": 1,
+    "status": "current_corpus_organization_not_independent_exam_verification"
+  },
+  "examMetadata": {
+    "school": null,
+    "year": null,
+    "grade": null,
+    "semester": null,
+    "textbookEdition": null
+  },
+  "sourceType": "user_uploaded_annotated_work_and_explanation_images",
+  "sourceAnswerKeyProvided": false,
+  "rawMessageFile": "raw/user-messages.json",
+  "transcriptionFile": "transcription.md",
+  "sourceManifestFile": "manifest.json",
+  "analysisStatus": "observations_recorded_causes_unverified",
+  "records": [
+    {
+      "id": "brison-math-20261203-001",
+      "title": "9 的乘法找规律",
+      "sourceImages": [
+        "raw/01-nine-times-work.jpg",
+        "raw/02-nine-times-explanation.jpg"
+      ],
+      "question": {
+        "printedLocator": "《第 5 课时 9 的乘法口诀》p.63，第 4 题",
+        "text": "找规律填数。根据你发现的规律，再写两道这样的算式。",
+        "equations": [
+          "9×1＝10－（ ）",
+          "9×2＝20－（ ）",
+          "9×3＝（ ）－（ ）",
+          "9×4＝（ ）－（ ）"
+        ]
+      },
+      "studentResponse": {
+        "visible": [
+          {
+            "equation": "9×1",
+            "values": [
+              1
+            ],
+            "mark": "correct"
+          },
+          {
+            "equation": "9×2",
+            "values": [
+              2
+            ],
+            "mark": "correct"
+          },
+          {
+            "equation": "9×3",
+            "values": [
+              28,
+              null
+            ],
+            "mark": "incorrect"
+          }
+        ],
+        "uncertainty": "9×3 的第二空、9×4 的两空及续写算式无法可靠完整转写，详见原图。"
+      },
+      "reportedAsWrong": true,
+      "reviewStatus": "visible_answer_incorrect",
+      "observations": [
+        "前两行显示绿色对勾。",
+        "9×3 和 9×4 的填空以及下方续写区可见红色圈标。",
+        "9×3 的第一空可辨为 28，与给出的整十数规律不符。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answers": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            30,
+            3
+          ],
+          [
+            40,
+            4
+          ]
+        ],
+        "exampleExtensions": [
+          "9×5＝50－5",
+          "9×6＝60－6"
+        ],
+        "explanation": "把每组 9 个暂看成 10 个，每组多算 1 个，有几组就减去几个。",
+        "corroboratedBy": "raw/02-nine-times-explanation.jpg"
+      },
+      "trainingRequest": {
+        "status": "implemented",
+        "completionEvidence": "../../../../../../dist/exercises/grade-2/semester-1/math/math-patterns.html",
+        "groupId": "near-ten"
+      }
+    },
+    {
+      "id": "brison-math-20261203-002",
+      "title": "锯木头的次数与用时",
+      "sourceImages": [
+        "raw/03-sawing-question-and-explanation.jpg"
+      ],
+      "question": {
+        "printedLocator": "第 5 题，页码未拍到",
+        "text": "把一根木头锯成 3 段，每锯一次要 8 分钟，一共要多少分钟？"
+      },
+      "studentResponse": null,
+      "reportedAsWrong": true,
+      "reviewStatus": "insufficient_evidence",
+      "observations": [
+        "照片显示原题和应用解析。",
+        "照片未显示孩子的作答或批改。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": {
+          "value": 16,
+          "unit": "分钟"
+        },
+        "steps": [
+          "3－1＝2（次）",
+          "2×8＝16（分钟）"
+        ],
+        "explanation": "开始有一整段，每锯一次多一段。锯成 3 段需要锯 2 次。",
+        "corroboratedBy": "raw/03-sawing-question-and-explanation.jpg"
+      },
+      "trainingRequest": {
+        "status": "implemented",
+        "completionEvidence": "../../../../../../dist/exercises/grade-2/semester-1/math/math-patterns.html",
+        "groupId": "cuts"
+      }
+    }
+  ],
+  "sessionLimits": [
+    "照片内的解析是应用提供的对照材料。",
+    "未确认卷册信息、作答时间和孩子的具体错误原因。"
+  ]
+}

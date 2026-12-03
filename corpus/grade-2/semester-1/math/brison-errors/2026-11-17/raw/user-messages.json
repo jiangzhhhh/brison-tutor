@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 2,
+  "archivedDate": "2026-11-17",
+  "scope": "本次任务相关的用户请求正文原文摘录，按对话顺序排列；不含系统包装、助手回复或完整会话导出",
+  "sourceManifestFile": "../manifest.json",
+  "messages": [
+    {
+      "id": "u01",
+      "role": "user",
+      "text": "这道题小朋友为什么会错",
+      "sourceImageRefs": [
+        "image-01"
+      ]
+    },
+    {
+      "id": "u02",
+      "role": "user",
+      "text": "看完整题目，分析小朋友为什么会错",
+      "sourceImageRefs": [
+        "image-02"
+      ]
+    },
+    {
+      "id": "u03",
+      "role": "user",
+      "text": "我认为小朋友能正向解答题目，但是反向就不懂",
+      "sourceImageRefs": []
+    },
+    {
+      "id": "u04",
+      "role": "user",
+      "text": "出一些针对性训练题型，用选择题交互形式",
+      "sourceImageRefs": []
+    },
+    {
+      "id": "u05",
+      "role": "user",
+      "text": "针对什么时候用乘法、除法设计设计一些专项训练(先记录不用做)",
+      "sourceImageRefs": []
+    },
+    {
+      "id": "u06",
+      "role": "user",
+      "text": "这道题感觉小朋友要不就是读不懂题，要不就是不会多步推演，模仿题型出专项练习(记录)",
+      "sourceImageRefs": [
+        "image-03"
+      ]
+    },
+    {
+      "id": "u07",
+      "role": "user",
+      "text": "这道题我认为孩子应该是读不明白，有什么建议？",
+      "sourceImageRefs": [
+        "image-04"
+      ]
+    },
+    {
+      "id": "u08",
+      "role": "user",
+      "text": "在语料目录里记录brison的错误，格式化后将原始语料记录",
+      "sourceImageRefs": []
+    },
+    {
+      "id": "u09",
+      "role": "user",
+      "text": "这两题都是错题",
+      "sourceImageRefs": [
+        "image-05",
+        "image-06"
+      ]
+    },
+    {
+      "id": "u10",
+      "role": "user",
+      "text": "记错了，忽略这题",
+      "sourceImageRefs": []
+    },
+    {
+      "id": "u11",
+      "role": "user",
+      "text": "记录一类错题，brison偶尔会做错7+3x5这类优先级题目",
+      "sourceImageRefs": []
+    }
+  ]
+}

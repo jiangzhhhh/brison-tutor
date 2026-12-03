@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 2,
+  "archivedDate": "2026-11-17",
+  "sourceType": "user_uploaded_images",
+  "imageFilesRemovedOn": "2026-11-18",
+  "images": [
+    {
+      "id": "image-01",
+      "originalFilename": "codex-clipboard-46f09451-5fce-440c-a9fb-cb9caaa62bb6.png",
+      "description": "按指定运算编题的首次局部图",
+      "bytes": 601395,
+      "sha256": "cbc80b1feb97d37da0a0ed885714fb5461cf2ff03ef905b0318e2e42055ea403"
+    },
+    {
+      "id": "image-02",
+      "originalFilename": "codex-clipboard-6de280b4-c453-4b84-afa1-0de062cd0249.png",
+      "description": "含第20、21题的较完整图，与首次局部图的编题为同一条记录",
+      "bytes": 2061734,
+      "sha256": "09669cb4ef99a9cc62b7be19d981a459be3612052974906c3b03b3742e36fd43"
+    },
+    {
+      "id": "image-03",
+      "originalFilename": "codex-clipboard-56aa099b-16f0-4d48-a6ba-7c5d4353e2c2.png",
+      "description": "第19题饮料单价比较局部图",
+      "bytes": 146638,
+      "sha256": "a3e3deea1eb5ac3739d30889ab5b61093269d78b59395bc6dce44d3ed9e57b33"
+    },
+    {
+      "id": "image-04",
+      "originalFilename": "codex-clipboard-c6434a4a-2b1c-4740-a026-641431fa77e7.png",
+      "description": "第7题花生份数与每份个数相同局部图",
+      "bytes": 433167,
+      "sha256": "769e788491d301b17d7a540c326458fd12fbcdd6f9fa3b83efc3269f86e9a18a"
+    },
+    {
+      "id": "image-05",
+      "originalFilename": "codex-clipboard-4d5294a0-d807-4882-9119-5855bbc91289.png",
+      "description": "第11题由三五十五推算4×5",
+      "bytes": 298484,
+      "sha256": "46d76593076d99314b8a4dc3b0fee04d83fbbabb2d521a570d10eae147387682"
+    },
+    {
+      "id": "image-06",
+      "originalFilename": "codex-clipboard-51e6f47e-cc00-4afd-b6fc-415db246b947.png",
+      "description": "第13题选择不能表示3×5的图；用户后来撤回错题标记，转写仅作历史记录",
+      "bytes": 315098,
+      "sha256": "2b0d24a4da7e065994d8cbc4a437e930638a54e2f2f62d603861b870b161f13f"
+    }
+  ]
+}

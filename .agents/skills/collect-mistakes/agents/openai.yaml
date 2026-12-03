@@ -1,0 +1,4 @@
+interface:
+  display_name: "错题收集"
+  short_description: "收集 Brison 的文字和拍照错题，保留原始材料并格式化归档到工程语料目录"
+  default_prompt: "请用 $collect-mistakes 整理我提供的错题文字或照片，保留原始材料并归档到本工程语料目录。"

@@ -21,11 +21,11 @@
 
 | 题库 ID | 来源与改动 |
 | --- | --- |
-| `total-1`、`groups-1`、`compose-example` | Brison 练习卷第 21 题（本地归档）。改编买蜡笔、用 24 元买尺子及按要求编除法题。商品图的价格改为文字条件。 |
+| `total-1`、`groups-1`、`compose-example` | [Brison 练习卷第 21 题](../corpus/grade-2/semester-1/math/brison-errors/2026-11-17/raw/02-shopping-context.png)。改编买蜡笔、用 24 元买尺子及按要求编除法题。商品图的价格改为文字条件。 |
 | `add-sub-3`、`compose-6` | 沿用第 21 题的文具情境，重写问法和条件。 |
-| `each-1` | Brison 练习卷第 19 题（本地归档）。取第一种包装的数量和总价，求每瓶价格。 |
+| `each-1` | [Brison 练习卷第 19 题](../corpus/grade-2/semester-1/math/brison-errors/2026-11-17/raw/03-drink-unit-price.png)。取第一种包装的数量和总价，求每瓶价格。 |
 | `mul-first-1`、`mul-first-5` | [2019–2020 学年广州花都区二年级上册期末卷](../corpus/grade-2/semester-1/math/2020-广州市花都区-math/raw/original.pdf#page=4)第 16 题。采用原算式，改用分步选择。 |
 | `mul-first-4`、`mul-first-6`、`add-sub-order-1` | [2019–2020 学年广州越秀区二年级上册期末卷](../corpus/grade-2/semester-1/math/2020-广州市越秀区-math/raw/original.pdf#page=1)第 2 题第（1）、（3）小题和第 3 题第（6）小题。采用原算式，改用分步选择。 |
-| `mul-first-2`、`parentheses-1` | 家长提供的算式和加括号的对照题，见本地归档第 006 条。 |
+| `mul-first-2`、`parentheses-1` | [家长提供的算式](../corpus/grade-2/semester-1/math/brison-errors/2026-11-17/transcription.md)和加括号的对照题，见第 006 条。 |
 
 题库中其余题目标为原创。

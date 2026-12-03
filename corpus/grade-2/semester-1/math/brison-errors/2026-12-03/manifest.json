@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "archivedDate": "2026-12-03",
+  "sourceType": "user_uploaded_images",
+  "files": [
+    {
+      "path": "raw/01-nine-times-work.jpg",
+      "originalFilename": "d1ef68a1e920b83fbce5d4ee2131a159.jpg",
+      "role": "original_user_image",
+      "description": "第 5 课时 p.63 第 4 题题面、孩子作答和批改",
+      "bytes": 193741,
+      "sha256": "d6de231799e77aaecf2a65cc3c8ca63069caa631cceb5b82f00ee55c68f882a3",
+      "transformation": "none"
+    },
+    {
+      "path": "raw/02-nine-times-explanation.jpg",
+      "originalFilename": "dce1d420888c5943e4ec54eb7d7a5157.jpg",
+      "role": "original_user_image",
+      "description": "第 4 题的应用解析与参考答案",
+      "bytes": 171680,
+      "sha256": "b54975bf3e6c3a89e24b9c00f883590326ec58222d134308a56e9a7c03a9c524",
+      "transformation": "none"
+    },
+    {
+      "path": "raw/03-sawing-question-and-explanation.jpg",
+      "originalFilename": "759612b086ad00d0c29e33273654baa9.jpg",
+      "role": "original_user_image",
+      "description": "第 5 题题面与应用解析",
+      "bytes": 152519,
+      "sha256": "03fb3d8b57485441e36802952530fe6d9a145550479fbff096d159fa7ee8f642",
+      "transformation": "none"
+    }
+  ]
+}
