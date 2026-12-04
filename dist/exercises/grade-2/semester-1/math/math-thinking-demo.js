@@ -9,50 +9,127 @@
 
   function fieldMarkup(field, value) {
     const { id, label, options, min, max } = field;
-    const control = options ? `<select name="${id}">${options.map((name, index) =>
-      `<option value="${index}" ${value === index ? 'selected' : ''}>${html(name)}</option>`).join('')}</select>`
-      : `<input type="number" inputmode="numeric" required name="${id}" value="${value}" min="${min}" max="${max}" step="1">`;
-    return `<label data-field="${id}"><span data-pinyin>${html(label)}</span>${control}</label>`;
+    const inputId = `demo-field-${id}`;
+    const caption = `<label for="${inputId}" data-pinyin>${html(label)}</label>`;
+    if (options) {
+      return `<div class="demo-field" data-field="${id}">${caption}
+        <select id="${inputId}" name="${id}">${options.map((name, index) =>
+          `<option value="${index}" ${value === index ? 'selected' : ''}>${html(name)}</option>`).join('')}</select></div>`;
+    }
+    const bounds = `value="${value}" min="${min}" max="${max}" step="1"`;
+    const precise = max - min > 100;
+    return `<div class="demo-field" data-field="${id}">
+      <div class="demo-field-heading">${caption}${precise ? '' : `<output for="${inputId}" class="demo-field-value" aria-hidden="true">${value}</output>`}</div>
+      <div class="demo-range-control${precise ? ' with-exact' : ''}">
+        <div class="demo-range-track">
+          <input id="${inputId}" type="range" name="${id}" ${bounds}>
+          <div class="demo-range-limits" aria-hidden="true"><span>${min}</span><span>${max}</span></div>
+        </div>
+        ${precise ? `<input type="number" inputmode="numeric" data-demo-exact aria-label="${html(label)}（精确值）" required ${bounds}>` : ''}
+      </div>
+    </div>`;
+  }
+
+  function syncRange(control) {
+    if (control.type === 'range') {
+      const field = control.closest('[data-field]');
+      const readout = field.querySelector('output, [data-demo-exact]');
+      readout.value = control.value;
+    } else if (control.hasAttribute('data-demo-exact') && control.validity.valid) {
+      control.closest('[data-field]').querySelector('[type="range"]').value = control.value;
+    }
   }
 
   function barsGraphic(visual) {
     const max = Math.max(1, visual.max ?? 0, ...visual.rows.map(row => row[1]));
-    const { transfer } = visual;
-    const change = transfer?.kind === 'reverse' ? transfer.to - transfer.from : 0;
     return `<div class="demo-bars">${visual.rows.map(([name, value, tone = 'active', parts = [[value, tone]]], row) => `<div class="demo-bar">
-        <div><span data-pinyin>${html(name)}</span> <strong data-pinyin>${html(value + ' ' + visual.unit)}</strong>
-        ${change && row === Number(change > 0) ? `<span class="demo-bulk" aria-hidden="true">${visual.symbol} ${change > 0 ? '＋' : '－'}${Math.abs(change)}</span>` : ''}</div>
+        <div><span data-pinyin>${html(name)}</span> <strong data-pinyin>${html(value + ' ' + visual.unit)}</strong></div>
         <div class="demo-track" aria-hidden="true">${parts.map(([size, color], part) => `<span data-tone="${color}" data-motion="bar-${row}-${part}"
           data-motion-effect="stretch" data-motion-state="${color}" style="width:${size * 100 / max}%"></span>`).join('')}</div>
       </div>`).join('')}</div>`;
   }
 
+  function applesGraphic({ count, max }) {
+    const grouped = max > 20;
+    const graphic = grouped ? `<div class="demo-track" aria-hidden="true"><span data-demo-apple-bar style="width:${count * 100 / max}%"></span></div>`
+      : `<div class="demo-apple-strip" style="--apple-slots:${max}" aria-hidden="true">${'<span class="demo-apple">🍎</span>'.repeat(count)}</div>`;
+    return `<div class="demo-quantity demo-apples">
+      <div>当前 <strong><span data-demo-apple-count>${count}</span> 个</strong>${grouped ? ' <span aria-hidden="true">🍎</span>' : ''}</div>
+      ${graphic}
+    </div>`;
+  }
+
   function quantitiesGraphic(visual) {
-    const reverse = visual.transfer?.kind === 'reverse' ? visual.transfer : null;
     if (visual.rows.some(row => row[1] > 32)) {
       return barsGraphic({ ...visual, rows: visual.rows.map(row => row.slice(0, 3)) });
     }
-    const basket = ([name, count, tone = 'active', changed = 0], row, location) => `<div class="demo-quantity" data-tone="${tone}" data-demo-basket="${location ?? ''}">
+    const basket = ([name, count, tone = 'active', changed = 0], row) => `<div class="demo-quantity" data-tone="${tone}">
       <div><span data-pinyin>${html(name)}</span> <strong data-pinyin>${html(count + ' ' + visual.unit)}</strong></div>
       <div class="demo-units" aria-hidden="true">${Array.from({ length: count }, (_, index) =>
         `<span class="demo-unit${index >= count - changed ? ' changed' : ''}" data-motion="unit-${row}-${index}" data-motion-effect="unit">${visual.symbol}</span>`).join('')}</div>
     </div>`;
-    const rows = visual.rows.map((row, index) => basket(row, index, reverse ? ['before', 'after'][index] : ''));
-    return `<div class="demo-quantities">${rows.join('')}</div>`;
+    return `<div class="demo-quantities">${visual.rows.map(basket).join('')}</div>`;
+  }
+
+  const fruitNames = ['苹果', '橘子', '混合'];
+  const fruitIcons = ['🍎 🍎', '🍊 🍊', '🍎 🍊'];
+  const fruitContents = ['全是苹果', '全是橘子', '苹果和橘子'];
+
+  function labelPickerGraphic({ draw }) {
+    const boxes = fruitNames.map((name, index) => `<button class="secondary demo-fruit-box" type="button" data-demo-label-box="${index}"
+      aria-pressed="false" aria-label="贴「${name}」的盒子" aria-controls="demo-label-possibilities">
+      <span class="demo-fruit-inside covered" aria-hidden="true"></span><span data-pinyin>${name}</span>
+    </button>`).join('');
+    return `<div class="demo-box-row demo-box-picker" data-demo-label-picker>
+      <div class="demo-box-cells" role="group" aria-label="选择盒子">${boxes}</div>
+      ${draw ? `<div class="demo-label-fruits" data-demo-label-fruits role="group" aria-label="摸到哪种水果" hidden>
+        ${fruitNames.slice(0, 2).map((name, index) => `<button class="secondary" type="button" data-demo-label-fruit="${index}"
+          aria-pressed="false" aria-controls="demo-label-possibilities" data-pinyin><span aria-hidden="true">${fruitIcons[index].split(' ')[0]}</span> ${name}</button>`).join('')}
+      </div>` : ''}
+      <div id="demo-label-possibilities" role="status" aria-atomic="true"></div>
+    </div>`;
+  }
+
+  function showLabelSelection(picker, visual, { exploredBox, pick }) {
+    const box = visual.draw ? (pick ? visual.box : undefined) : exploredBox;
+    const drawn = visual.draw && pick === 'fruit';
+    for (const button of picker.querySelectorAll('[data-demo-label-box]')) {
+      button.setAttribute('aria-pressed', String(Number(button.dataset.demoLabelBox) === box));
+    }
+    if (visual.draw) {
+      picker.querySelector('[data-demo-label-fruits]').hidden = box === undefined;
+      for (const button of picker.querySelectorAll('[data-demo-label-fruit]')) {
+        button.setAttribute('aria-pressed', String(drawn && Number(button.dataset.demoLabelFruit) === visual.observed));
+      }
+    }
+    const result = picker.querySelector('#demo-label-possibilities');
+    const choices = visual.draw ? (drawn ? visual.afterDraw : undefined) : visual.options[box];
+    if (!choices) {
+      result.replaceChildren();
+      return result;
+    }
+    const sourceX = visual.draw ? 75 + 150 * visual.observed : 50 + 100 * box;
+    const branches = choices.map((_, i) => `<line x1="${sourceX}" y1="0" x2="${choices.length === 1 ? 150 : 75 + 150 * i}" y2="36"
+      vector-effect="non-scaling-stroke" />`).join('');
+    const cards = choices.map(type => `<div class="demo-label-option"><span aria-hidden="true">${fruitIcons[type]}</span>
+      <span data-pinyin>${fruitContents[type]}</span></div>`).join('');
+    const fruit = fruitNames[visual.observed];
+    const explanation = visual.draw ? `盒里要有${fruit}，内容也要和标签不同。`
+      : '标签贴错了，只有这两种可能。';
+    result.innerHTML = `<svg class="demo-label-branches" viewBox="0 0 300 36" preserveAspectRatio="none" aria-hidden="true">${branches}</svg>
+      <div class="demo-label-options">${cards}</div><p class="demo-label-note" data-pinyin>${explanation}</p>`;
+    return result;
   }
 
   function boxesGraphic({ box, drawn, rows, rejected }) {
-    const names = ['苹果', '橘子', '混合'];
-    const icons = ['🍎 🍎', '🍊 🍊', '🍎 🍊'];
-    const hasDrawn = drawn !== null;
-    const clue = hasDrawn ? `<p class="demo-fruit-clue" data-pinyin>摸到：<span data-demo-drawn-symbol aria-hidden="true">${drawn === 0 ? '🍎' : '🍊'}</span> ${names[drawn]}</p>` : '';
+    const clue = `<p class="demo-fruit-clue" data-pinyin>摸到：<span data-demo-drawn-symbol aria-hidden="true">${drawn === 0 ? '🍎' : '🍊'}</span> ${fruitNames[drawn]}</p>`;
     return `${clue}<div class="demo-boxes">${rows.map((order, index) => `<div class="demo-box-row${rejected[index] ? ' rejected' : ''}"
-      data-motion="box-row-${order.join('') || 'sealed'}" data-motion-state="${rejected[index] ? 'out' : 'in'}">
+      data-motion="box-row-${order.join('')}" data-motion-state="${rejected[index] ? 'out' : 'in'}">
       ${rejected.length ? `<small data-pinyin>${rejected[index] ? '排除这一组' : '保留这一组'}</small>` : ''}
       <div class="demo-box-cells">${order.map((type, position) => `<div class="demo-fruit-box${position === box ? ' chosen' : ''}">
-        <div class="demo-fruit-inside${type === null ? ' covered' : ''}" aria-hidden="true">${type === null ? '' : icons[type]}</div>
-        <span data-pinyin>贴「${names[position]}」</span>
-        ${type === null ? '' : `<span class="sr-only">${['全是苹果', '全是橘子', '两种都有'][type]}</span>`}
+        <div class="demo-fruit-inside" aria-hidden="true">${fruitIcons[type]}</div>
+        <span data-pinyin>贴「${fruitNames[position]}」</span>
+        <span class="sr-only">${fruitContents[type]}</span>
       </div>`).join('')}</div></div>`).join('')}</div>`;
   }
 
@@ -84,12 +161,14 @@
   }
 
   function flagsGraphic({ people, highlight }) {
-    const flag = (color, label, index) => `<i class="demo-flag ${color}" data-motion="${color}-${index}" data-motion-effect="flag"
-      data-motion-delay="${Math.min(360, (index - 1) * 16)}"><span class="sr-only">${label}</span></i>`;
+    let redOrder = 0;
+    let yellowOrder = 0;
+    const flag = (color, label, index, order) => `<i class="demo-flag ${color}" data-motion="${color}-${index}" data-motion-effect="flag"
+      data-motion-delay="${order * 280}"><span class="sr-only">${label}</span></i>`;
     return `<div class="demo-flags" role="group" aria-label="每个人领到的旗">
       ${people.map(({ index, red, yellow }) => `<div class="demo-flag-person${highlight && red && yellow ? ' both' : ''}"
         data-motion="person-${index}" data-motion-state="${highlight && red && yellow}">
-        <div class="demo-flag-pair">${red ? flag('red', '红旗', index) : ''}${yellow ? flag('yellow', '黄旗', index) : ''}</div>
+        <div class="demo-flag-pair">${red ? flag('red', '红旗', index, redOrder++) : ''}${yellow ? flag('yellow', '黄旗', index, yellowOrder++) : ''}</div>
         <span>${index}</span>
       </div>`).join('')}
     </div>`;
@@ -148,7 +227,8 @@
       ${combined ? `<div class="demo-chain-total" data-motion="chain-total" data-pinyin>合计 ${values.reduce((sum, value) => sum + value, 0)} 张</div>` : ''}</div>`;
   }
 
-  const graphics = { bars: barsGraphic, quantity: quantitiesGraphic, boxes: boxesGraphic, scale: scaleGraphic, stones: stonesGraphic,
+  const graphics = { bars: barsGraphic, apples: applesGraphic, quantity: quantitiesGraphic, 'label-picker': labelPickerGraphic,
+    boxes: boxesGraphic, scale: scaleGraphic, stones: stonesGraphic,
     flags: flagsGraphic, waiting: waitingGraphic, animals: animalsGraphic, road: roadGraphic, chain: chainGraphic };
 
   function graphic(visual) {
@@ -301,13 +381,124 @@
 
   function createPlayer(dialog, onSave) {
     const animator = window.MathThinkingDemoMotion.createAnimator();
+    const stoneTurnDuration = 1200;
     let active;
     let timer = null;
+    let autoReadyAt = 0;
+    let stoneTurnTimer = null;
     const find = selector => dialog.querySelector(selector);
     const annotate = node => window.PinyinAid.annotate(node);
 
     function save() {
-      onSave(active.id, { params: { ...active.params }, index: active.index });
+      const snapshot = { params: { ...active.params }, index: active.index };
+      if (Object.keys(active.labelSelection).length) snapshot.labelSelection = { ...active.labelSelection };
+      if (active.stoneGame) snapshot.stoneGame = active.stoneGame;
+      onSave(active.id, snapshot);
+    }
+
+    function updateStoneSelection(computerCount = 0) {
+      const { selected, limit } = active.stoneGame;
+      const stones = dialog.querySelectorAll('[data-demo-stone]');
+      for (const button of stones) {
+        const chosen = selected.includes(Number(button.dataset.demoStone));
+        button.setAttribute('aria-pressed', String(chosen));
+        button.disabled = computerCount > 0 || !chosen && selected.length >= limit;
+      }
+      const selection = find('[data-demo-stone-selection]');
+      selection.textContent = computerCount ? `电脑拿 ${computerCount} 颗` : stones.length ? `已选 ${selected.length} / ${limit} 颗` : '本局结束';
+      const remaining = find('[data-demo-stones-left]');
+      remaining.textContent = selected.length || computerCount
+        ? `拿后剩 ${stones.length - selected.length} 颗` : `桌上剩 ${stones.length} 颗`;
+      find('[data-demo-stone-submit]').setAttribute('aria-disabled', String(!selected.length || computerCount > 0));
+      annotate(selection);
+      annotate(remaining);
+    }
+
+    function drawStoneBoard(player = [], computer = []) {
+      const game = active.stoneGame;
+      const selected = new Set(game.selected);
+      const computerStones = new Set(computer);
+      const available = model.remainingStones(game);
+      const remaining = [...available.filter(id => !selected.has(id)), ...computer].sort((a, b) => a - b);
+      const picked = selected.size ? available.filter(id => selected.has(id)) : player;
+      const tile = (id, takenBy) => takenBy
+        ? `<span class="demo-stone-slot" aria-hidden="true"><span class="demo-game-stone" data-taken-by="${takenBy}"></span></span>`
+        : `<button class="secondary" type="button" data-demo-stone="${id}" aria-label="第 ${id} 颗石子">
+          <span class="demo-game-stone" aria-hidden="true"></span></button>`;
+
+      const field = find('.demo-stone-field');
+      const total = remaining.length + picked.length;
+      field.style.setProperty('--stone-count', total);
+      field.classList.toggle('empty', total === 0);
+      find('.demo-stone-board').classList.toggle('no-remainder', remaining.length === 0);
+      const remainingLane = find('.demo-stone-remainder');
+      remainingLane.style.setProperty('--stone-lane-count', remaining.length);
+      remainingLane.querySelector('.demo-stone-grid').innerHTML = remaining.map(id => tile(id, computerStones.has(id) ? 'computer' : '')).join('');
+      remainingLane.querySelector('.demo-stone-brace').toggleAttribute('hidden', remaining.length === 0);
+      const pickedLane = find('.demo-stone-picked');
+      pickedLane.style.setProperty('--stone-lane-count', picked.length);
+      pickedLane.hidden = picked.length === 0;
+      pickedLane.innerHTML = picked.map(id => tile(id, selected.size ? '' : 'player')).join('');
+    }
+
+    function drawStoneGame(animateMoves = false) {
+      const game = active.stoneGame;
+      const left = new Set(model.remainingStones(game));
+      const { moves, limit } = game;
+      const status = find('[data-demo-frame]');
+      const userLast = moves.length % 2 === 1;
+      const player = moves.at(userLast ? -1 : -2);
+      const computer = userLast ? null : moves.at(-1);
+      const computerTaking = stoneTurnTimer !== null && computer;
+      status.querySelector('h3').textContent = computerTaking ? '电脑回合' : left.size ? '轮到你' : userLast ? '你赢了' : '电脑赢了';
+      status.querySelector('p').textContent = player
+        ? `你拿了 ${player.length} 颗。${computerTaking ? `电脑要拿 ${computer.length} 颗。`
+          : computer ? `电脑拿了 ${computer.length} 颗。` : '你拿到了最后一颗。'}`
+        : `你先拿，每次最多拿 ${limit} 颗。拿到最后一颗的人获胜。`;
+      if (animateMoves) drawStoneBoard(player ?? [], computer ?? []);
+      else drawStoneBoard();
+      updateStoneSelection(computerTaking ? computer.length : 0);
+      annotate(status);
+      annotate(find('.demo-controls'));
+    }
+
+    function handleStoneClick(button) {
+      const game = active.stoneGame;
+      if (button.hasAttribute('data-demo-stone')) {
+        const id = Number(button.dataset.demoStone);
+        if (button.disabled) return;
+        const selected = game.selected.includes(id) ? game.selected.filter(stone => stone !== id) : [...game.selected, id];
+        const focused = document.activeElement === button;
+        active.stoneGame = { ...game, selected };
+        drawStoneBoard();
+        updateStoneSelection();
+        if (focused) find(`[data-demo-stone="${id}"]`)?.focus({ preventScroll: true });
+      } else if (button.hasAttribute('data-demo-stone-submit')) {
+        if (!game.selected.length || stoneTurnTimer !== null) return;
+        const next = model.playStoneRound(game);
+        active.stoneGame = next;
+        const animateRound = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const showComputer = animateRound && next.moves.length === game.moves.length + 2;
+        if (animateRound) {
+          const body = find('.demo-body');
+          const originalScroll = body.scrollTop;
+          stoneTurnTimer = setTimeout(() => {
+            stoneTurnTimer = null;
+            if (!dialog.open || active?.stoneGame !== next) return;
+            drawStoneGame();
+            body.scrollTop = originalScroll;
+          }, showComputer ? stoneTurnDuration + 60 : 320);
+        }
+        drawStoneGame(animateRound);
+        if (showComputer) find('[data-taken-by="computer"]')?.closest('.demo-stone-slot').scrollIntoView({ block: 'nearest' });
+      } else if (button.hasAttribute('data-demo-stone-reset')) {
+        stop();
+        active.stoneGame = model.startStones(game);
+        drawStoneGame();
+      } else {
+        return;
+      }
+      save();
     }
 
     function updateControls() {
@@ -324,11 +515,24 @@
     }
 
     function stop() {
-      clearInterval(timer);
+      clearTimeout(timer);
       timer = null;
+      clearTimeout(stoneTurnTimer);
+      stoneTurnTimer = null;
+    }
+
+    function scheduleAuto() {
+      timer = setTimeout(() => {
+        advance(1);
+        if (timer !== null) scheduleAuto();
+      }, Math.max(1800, autoReadyAt - performance.now()));
     }
 
     function draw(previous) {
+      if (active.stoneGame) {
+        drawStoneGame();
+        return;
+      }
       const { index, frames, params, definition } = active;
       const current = frames[index];
       const status = find('[data-demo-frame]');
@@ -338,6 +542,9 @@
       status.querySelector('h3').textContent = current.title;
       status.querySelector('p').textContent = current.detail;
       drawGraphic(place, current.visual, previous, animator);
+      if (current.visual?.kind === 'label-picker') {
+        showLabelSelection(place.querySelector('[data-demo-label-picker]'), current.visual, active.labelSelection);
+      }
       updateControls();
       if (definition.directional) {
         dialog.querySelectorAll('[data-demo-direction]').forEach(button =>
@@ -345,7 +552,8 @@
       }
       annotate(status);
       annotate(place);
-      if (before) animator.play(place, before, previous, current.visual);
+      const flagTime = before ? animator.play(place, before, previous, current.visual) : 0;
+      autoReadyAt = flagTime ? performance.now() + flagTime + 350 : 0;
     }
 
     function advance(delta) {
@@ -353,7 +561,7 @@
       const next = Math.max(0, Math.min(frames.length - 1, active.index + delta));
       if (next === active.index) return;
       const leaving = frames[active.index].visual;
-      const backFromAppleStep = delta < 0 && leaving?.transfer?.kind === 'reverse';
+      const backFromAppleStep = delta < 0 && leaving?.kind === 'apples';
       const previous = Math.abs(delta) === 1 && !backFromAppleStep ? leaving : null;
       active.index = next;
       if (next === frames.length - 1) stop();
@@ -372,10 +580,38 @@
         return;
       }
       error.hidden = true;
+      delete active.labelSelection.pick;
       active.params = params;
       active.index = 0;
       active.frames = frames;
       draw();
+      save();
+    }
+
+    function chooseLabel(button) {
+      const { demoLabelBox, demoLabelFruit } = button.dataset;
+      const { visual } = active.frames[active.index];
+      if (!visual.draw) {
+        active.labelSelection.exploredBox = Number(demoLabelBox);
+      } else {
+        const form = find('[data-demo-form]');
+        if (demoLabelBox !== undefined) {
+          const box = Number(demoLabelBox);
+          if (active.params.box !== box || !active.labelSelection.pick) active.labelSelection.pick = 'box';
+          active.params.box = box;
+          form.elements.box.value = demoLabelBox;
+        } else {
+          active.labelSelection.pick = 'fruit';
+          active.params.fruit = Number(demoLabelFruit);
+          form.elements.fruit.value = demoLabelFruit;
+        }
+        active.frames = active.definition.build(active.params);
+      }
+      stop();
+      updateControls();
+      const picker = find('[data-demo-label-picker]');
+      annotate(showLabelSelection(picker, active.frames[active.index].visual, active.labelSelection));
+      picker.scrollIntoView({ block: 'nearest' });
       save();
     }
 
@@ -385,43 +621,64 @@
         const hidden = field.round !== undefined && field.round > Number(form.elements.rounds.value) ||
           field.mode !== undefined && field.mode !== Number(form.elements.mode.value);
         wrapper.hidden = hidden;
-        form.elements[field.id].disabled = hidden;
+        for (const control of wrapper.querySelectorAll('input, select')) control.disabled = hidden;
       }
     }
 
     function open(group, question, saved) {
+      stop();
       const definition = model.create(group, question);
       const snapshot = model.validSnapshot(definition, saved) ? saved : { params: definition.defaults, index: 0 };
       const params = { ...snapshot.params };
-      active = { id: question.id, params, index: snapshot.index, frames: definition.build(params), definition };
+      active = { id: question.id, params, index: snapshot.index, frames: definition.build(params), definition,
+        labelSelection: { ...snapshot.labelSelection } };
       const { fields, directional } = definition;
+      if (definition.stoneGame) active.stoneGame = snapshot.stoneGame ?? model.startStones(params);
+      const game = active.stoneGame;
+      const displayedFields = game ? fields.filter(field => field.id !== 'opponent') : fields;
       dialog.innerHTML = `
-        <header class="demo-header"><h2 id="thinking-demo-title" data-pinyin>${html(question.title)}</h2>
+        <header class="demo-header"><h2 id="thinking-demo-title" data-pinyin>${game ? '轮流拿石子' : html(question.title)}</h2>
           <button class="secondary" type="button" data-demo-close autofocus>关闭</button></header>
-        <details class="demo-original"><summary data-pinyin>查看题目</summary><p data-pinyin>${html(question.prompt)}</p></details>
-        ${fields.length ? `<details class="demo-parameters"><summary data-pinyin>演示参数</summary>
-          <form data-demo-form><div class="demo-fields">${fields.map(field => fieldMarkup(field, params[field.id])).join('')}</div>
-          <button class="secondary" type="submit">应用参数</button></form></details>` : ''}
-        <p class="demo-error" data-demo-error data-pinyin role="alert" hidden></p>
-        ${directional ? `<div class="demo-directions" role="group" aria-label="推算方向">
-          <button class="secondary" type="button" data-demo-direction="0" data-pinyin>倒推</button>
-          <button class="secondary" type="button" data-demo-direction="1" data-pinyin>正推</button>
-        </div>` : ''}
-        <section class="demo-step">
-          <div data-demo-frame role="status" aria-atomic="true"><h3 data-pinyin></h3><p data-pinyin></p></div>
-          <div data-demo-visual></div>
-        </section>
-        <footer class="demo-controls">
+        <div class="demo-body" role="region" aria-label="演示内容" tabindex="0">
+          <details class="demo-original"><summary data-pinyin>查看题目</summary><p data-pinyin>${html(question.prompt)}</p></details>
+          ${displayedFields.length ? `<details class="demo-parameters"><summary data-pinyin>${game ? '游戏设置' : '演示参数'}</summary>
+            <form data-demo-form><div class="demo-fields">${displayedFields.map(field => fieldMarkup(field, (game ?? params)[field.id])).join('')}</div>
+            <button class="secondary" type="submit">${game ? '应用设置并开局' : '应用参数'}</button></form></details>` : ''}
+          <p class="demo-error" data-demo-error data-pinyin role="alert" hidden></p>
+          ${directional ? `<div class="demo-directions" role="group" aria-label="推算方向">
+            <button class="secondary" type="button" data-demo-direction="0" data-pinyin>倒推</button>
+            <button class="secondary" type="button" data-demo-direction="1" data-pinyin>正推</button>
+          </div>` : ''}
+          <section class="demo-step">
+            <div data-demo-frame role="status" aria-atomic="true"><h3 data-pinyin></h3><p data-pinyin></p></div>
+            <div data-demo-visual>${game ? `<div class="demo-stone-field" style="--stone-turn-duration:${stoneTurnDuration}ms">
+              <div class="demo-stone-board" role="group" aria-label="桌上的石子">
+                <div class="demo-stone-lane demo-stone-remainder">
+                  <div class="demo-stone-grid"></div>
+                  <svg class="demo-stone-brace" viewBox="0 0 300 22" preserveAspectRatio="none" aria-hidden="true">
+                    <path d="M 1 2 Q 1 11 14 11 H 137 Q 150 11 150 20 Q 150 11 163 11 H 286 Q 299 11 299 2"
+                      vector-effect="non-scaling-stroke" />
+                  </svg>
+                  <p class="demo-stones-left" data-demo-stones-left role="status" aria-atomic="true" data-pinyin></p>
+                </div>
+                <div class="demo-stone-lane demo-stone-grid demo-stone-picked" role="group" aria-label="已选石子" hidden></div>
+              </div>
+            </div>` : ''}</div>
+          </section>
+        </div>
+        <footer class="demo-controls${game ? ' demo-stone-controls' : ''}">
+          ${game ? `<span class="meta demo-stone-selection" data-demo-stone-selection role="status" aria-atomic="true" data-pinyin></span>
+          <div class="demo-buttons demo-stone-actions"><button class="secondary" type="button" data-demo-stone-reset>再玩一局</button>
+          <button class="primary" type="button" data-demo-stone-submit>提交</button></div>` : `
           <span class="meta" data-demo-position></span>
           <div class="demo-buttons"><button class="secondary" type="button" data-demo-prev>上一步</button>
           <button class="primary" type="button" data-demo-next>下一步</button>
           <button class="secondary" type="button" data-demo-auto>自动播放</button>
-          <button class="secondary" type="button" data-demo-reset>重来</button></div>
+          <button class="secondary" type="button" data-demo-reset>重来</button></div>`}
         </footer>`;
       const form = find('[data-demo-form]');
-      if (form) updateFields(form);
+      if (form && !game) updateFields(form);
       dialog.showModal();
-      dialog.scrollTop = 0;
       draw();
       annotate(dialog);
     }
@@ -436,11 +693,17 @@
         return;
       }
       if (!active) return;
-      if (button.hasAttribute('data-demo-auto')) {
+      if (active.stoneGame) {
+        handleStoneClick(button);
+        return;
+      }
+      if (button.matches('[data-demo-label-box], [data-demo-label-fruit]')) {
+        chooseLabel(button);
+      } else if (button.hasAttribute('data-demo-auto')) {
         if (timer) stop();
         else {
           if (active.index === active.frames.length - 1) { active.index = 0; draw(); save(); }
-          timer = setInterval(() => advance(1), 1800);
+          scheduleAuto();
         }
         updateControls();
       } else if (button.hasAttribute('data-demo-prev') || button.hasAttribute('data-demo-next')) {
@@ -461,6 +724,8 @@
     dialog.addEventListener('input', event => {
       const form = event.target.closest('[data-demo-form]');
       if (!form) return;
+      syncRange(event.target);
+      if (active.stoneGame) return;
       stop();
       updateControls();
       updateFields(form);
@@ -469,6 +734,17 @@
       const form = event.target.closest('[data-demo-form]');
       if (!form) return;
       event.preventDefault();
+      if (active.stoneGame) {
+        const { total, limit } = form.elements;
+        const settings = { total: Number(total.value), limit: Number(limit.value) };
+        if (!model.validStoneSettings(settings)) return;
+        stop();
+        active.stoneGame = model.startStones(settings);
+        form.closest('details').open = false;
+        drawStoneGame();
+        save();
+        return;
+      }
       stop();
       updateControls();
       const params = { ...active.params };

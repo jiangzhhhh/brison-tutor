@@ -33,8 +33,8 @@ test('15 个题型的演示每一步都有图，旧版按题保存的演示状�
 
 test('图示随推理改变，展示增减、天平筛选与等待区间', () => {
   const reverse = demo('reverse-apples');
-  assert.equal(reverse.build(reverse.defaults)[1].visual.rows[1][3], 1);
-  assert.equal(reverse.build({ ...reverse.defaults, direction: 1 })[1].visual.rows[0][3], 9);
+  assert.deepEqual(reverse.build(reverse.defaults)[1].visual, { kind: 'apples', count: 4, from: 3, max: 18 });
+  assert.deepEqual(reverse.build({ ...reverse.defaults, direction: 1 })[1].visual, { kind: 'apples', count: 9, from: 18, max: 18 });
   const weighing = demo('weighing-nine');
   const balanced = weighing.build(weighing.defaults)[1].visual;
   assert.equal(balanced.kind, 'scale');
@@ -51,10 +51,10 @@ test('图示随推理改变，展示增减、天平筛选与等待区间', () =>
 
 test('倒推把每个动作拆开，切到正推时经过同一组数量', () => {
   const { defaults, build } = demo('reverse-apples');
-  const counts = frames => frames.map(({ visual }) => visual.rows.at(-1)[1]);
+  const counts = frames => frames.map(({ visual }) => visual.count);
   assert.deepEqual(counts(build(defaults)), [3, 4, 8, 9, 18]);
   assert.deepEqual(counts(build({ ...defaults, direction: 1 })), [18, 9, 8, 4, 3]);
-  const transfers = frames => frames.slice(1).map(({ visual }) => [visual.transfer.from, visual.transfer.to]);
+  const transfers = frames => frames.slice(1).map(({ visual }) => [visual.from, visual.count]);
   assert.deepEqual(transfers(build(defaults)), [[3, 4], [4, 8], [8, 9], [9, 18]]);
   assert.deepEqual(transfers(build({ ...defaults, direction: 1 })), [[18, 9], [9, 8], [8, 4], [4, 3]]);
   assert.deepEqual(counts(build({ ...defaults, known: 1, count: 26, direction: 1 })), [26, 13, 12, 6, 5]);
@@ -68,6 +68,55 @@ test('从相反标签盒摸水果可以有两种摆法，换混合标签盒就�
   const { defaults, build } = demo('labels-insufficient');
   assert.equal(build(defaults).at(-1).visual.rows.length, 2);
   assert.equal(build({ ...defaults, box: 2 }).at(-1).visual.rows.length, 1);
+});
+
+test('每个错标签盒原本有两种可能，再按摸到的水果筛选', () => {
+  const definition = demo('labels-fruit-boxes');
+  const { defaults, build } = definition;
+  const before = [[1, 2], [0, 2], [0, 1]];
+  const after = [[[2], [1, 2]], [[0, 2], [2]], [[0], [1]]];
+  for (const [box, results] of after.entries()) {
+    for (const [fruit, choices] of results.entries()) {
+      const [explore, draw, compare, conclusion] = build({ ...defaults, box, fruit });
+      assert.deepEqual(explore.visual.options, before);
+      assert.deepEqual(draw.visual.afterDraw, choices);
+      assert.equal(compare.visual.box, box);
+      assert.equal(compare.visual.drawn, fruit);
+      assert.equal(conclusion.visual.rows.length, choices.length);
+    }
+  }
+  assert.ok(model.validSnapshot(definition, { params: defaults, index: 1, labelSelection: { exploredBox: 0, pick: 'fruit' } }));
+  assert.equal(model.validSnapshot(definition, { params: defaults, index: 0, labelSelection: { exploredBox: 3 } }), false);
+});
+
+test('拿石子电脑在所有可设置的局面选择能赢的走法', () => {
+  for (let limit = 1; limit <= 30; limit++) {
+    const winning = [false];
+    for (let left = 1; left < 30; left++) {
+      winning[left] = Array.from({ length: Math.min(left, limit) }, (_, index) => left - index - 1)
+        .some(rest => !winning[rest]);
+      const next = model.playStoneRound({ ...model.startStones({ total: left + 1, limit }), selected: [1] });
+      const [, computer] = next.moves;
+      assert.ok(computer.length >= 1 && computer.length <= Math.min(limit, left));
+      assert.equal(winning[left - computer.length], !winning[left], `剩 ${left} 颗，上限 ${limit}`);
+    }
+  }
+});
+
+test('拿石子保留旧演示和新对局，拒绝重复或已拿走的石子', () => {
+  const definition = demo('stones-seven');
+  const legacy = { params: definition.defaults, index: 2 };
+  assert.ok(model.validSnapshot(definition, legacy));
+  const game = model.startStones({ total: 7, limit: 2 });
+  const first = model.playStoneRound({ ...game, selected: [2, 4] });
+  assert.deepEqual(first.moves, [[2, 4], [6, 7]]);
+  assert.deepEqual(model.remainingStones(first), [1, 3, 5]);
+  assert.ok(model.validSnapshot(definition, { ...legacy, stoneGame: { ...first, selected: [3] } }));
+  assert.equal(model.validSnapshot(definition, { ...legacy, stoneGame: { ...first, selected: [2] } }), false);
+  assert.equal(model.validSnapshot(definition, { ...legacy, stoneGame: { ...first, selected: [3, 3] } }), false);
+  const userWin = model.playStoneRound({ ...model.startStones({ total: 2, limit: 2 }), selected: [1, 2] });
+  assert.deepEqual(userWin.moves, [[1, 2]]);
+  assert.ok(model.validSnapshot(definition, { ...legacy, stoneGame: userWin }));
 });
 
 test('旧版爬杆逻辑在到顶时停止，保留白天、夜晚和位置记录', () => {

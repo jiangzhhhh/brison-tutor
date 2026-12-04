@@ -46,54 +46,37 @@
       ], 570, delay);
     }
 
-    function reverseApples(root, transfer) {
-      const adding = transfer.to > transfer.from;
-      const duration = 760;
-      const delayAt = index => Math.min(index, 7) * 38;
-      const enter = (items, lane) => {
-        const { x, width } = shape(lane);
-        items.forEach((item, index) => {
-          const bounds = shape(item);
-          const distance = x + width - bounds.width - bounds.x;
-          animate(item, [
-            { transform: `translate(${distance}px,0)`, opacity: 0 },
-            { transform: `translate(${distance * .55}px,-9px)`, opacity: 1, offset: .45 },
-            { transform: 'none', opacity: 1 },
-          ], duration, delayAt(index));
-        });
-      };
-      const leave = (items, lane) => {
-        const { x, width } = shape(lane);
-        const exits = items.map(item => {
-          const copy = document.createElement('span');
-          copy.className = `${item.className} demo-apple-exit`;
-          copy.textContent = item.textContent;
-          copy.setAttribute('aria-hidden', 'true');
-          lane.append(copy);
-          return copy;
-        });
-        // 保留离场苹果的位置，直到整组飞完，避免后面的苹果中途换行。
-        const flights = exits.map((item, index) => {
-          const bounds = shape(item);
-          const distance = x + width - bounds.width - bounds.x;
-          return animate(item, [
-            { transform: 'none', opacity: 1 },
-            { transform: `translate(${distance * .55}px,-9px)`, opacity: 1, offset: .45 },
-            { transform: `translate(${distance}px,0)`, opacity: 0, visibility: 'hidden' },
-          ], duration, delayAt(index), 'both')?.finished;
-        });
-        Promise.allSettled(flights).then(() => exits.forEach(item => item.remove()));
-      };
-      const bulk = root.querySelector('.demo-bulk');
-      if (bulk) {
-        const result = root.querySelector('.demo-bar:last-child > div');
-        if (adding) enter([bulk], result);
-        else leave([bulk], result);
-        return;
+    function animateApples(root, { from, count, max }) {
+      const label = root.querySelector('[data-demo-apple-count]');
+      if (from === count || !label.animate) return;
+      const duration = 900;
+      const bar = root.querySelector('[data-demo-apple-bar]');
+      const departing = [];
+      let finished;
+      if (bar) {
+        finished = [animate(bar, [{ width: `${from * 100 / max}%` }, { width: `${count * 100 / max}%` }], duration)?.finished];
+      } else {
+        const strip = root.querySelector('.demo-apple-strip');
+        const adding = count > from;
+        for (let index = count; index < from; index++) {
+          const apple = document.createElement('span');
+          apple.className = 'demo-apple';
+          apple.textContent = '🍎';
+          strip.append(apple);
+          departing.push(apple);
+        }
+        const changing = adding ? [...strip.children].slice(from) : departing;
+        const visible = { opacity: 1, transform: 'scale(1)' };
+        const hidden = { opacity: 0, transform: 'scale(.65)' };
+        const frames = adding ? [hidden, visible] : [visible, hidden];
+        finished = changing.map((apple, index) =>
+          animate(apple, frames, duration, Math.min(index, 4) * 45, 'both')?.finished);
       }
-      const result = root.querySelector('[data-demo-basket="after"] .demo-units');
-      if (adding) enter([...result.querySelectorAll('.changed')], result);
-      else leave([...root.querySelectorAll('[data-demo-basket="before"] .changed')], result);
+      label.textContent = from;
+      Promise.allSettled(finished).then(() => {
+        departing.forEach(apple => apple.remove());
+        label.textContent = count;
+      });
     }
 
     function balanceUnits(root, previous, current, before) {
@@ -114,6 +97,7 @@
 
     function animateKeyed(root, before) {
       const after = capture(root);
+      let flagTime = 0;
       for (const element of root.querySelectorAll('[data-motion]')) {
         const key = element.dataset.motion;
         const old = before.get(key);
@@ -136,11 +120,20 @@
         }
         const delay = Number(element.dataset.motionDelay ?? 0);
         if (!old) {
+          if (effect === 'flag') {
+            const duration = 200;
+            if (animate(element, [
+              { transform: 'translateY(-12px)', opacity: 0 },
+              { opacity: 1, offset: .45 },
+              { transform: 'translateY(0)', opacity: 1 },
+            ], duration, delay)) flagTime = Math.max(flagTime, delay + duration);
+            continue;
+          }
           if (effect === 'reveal') {
             animate(element, [{ opacity: 0 }, { opacity: 1 }], 390, delay);
             continue;
           }
-          const start = effect === 'flag' ? 'translateY(16px) scale(.7)' : effect === 'draw' ? 'scaleX(0)' : 'translateY(-13px) scale(.88)';
+          const start = effect === 'draw' ? 'scaleX(0)' : 'translateY(-13px) scale(.88)';
           animate(element, [{ transform: start, opacity: 0.22 }, { transform: 'none', opacity: 1 }], 460, delay);
           continue;
         }
@@ -155,24 +148,26 @@
           ], 420, delay);
         }
       }
+      return flagTime;
     }
 
     function play(root, before, previous, current) {
-      if (reduced.matches) return;
-      if (current?.transfer?.kind === 'reverse') {
-        reverseApples(root, current.transfer);
-        return;
+      if (reduced.matches) return 0;
+      if (current?.kind === 'apples') {
+        animateApples(root, current);
+        return 0;
       }
-      animateKeyed(root, before);
+      const flagTime = animateKeyed(root, before);
       if (current?.transfer?.kind === 'balance') balanceUnits(root, previous, current, before);
       const clue = root.querySelector('.demo-fruit-clue');
-      if (clue && previous?.drawn === null) {
+      if (clue && previous?.kind === 'label-picker') {
         const picked = root.querySelector('.demo-box-row:not(.rejected) .demo-fruit-box.chosen .demo-fruit-inside');
         if (picked) {
           const symbol = clue.querySelector('[data-demo-drawn-symbol]');
           fly(symbol, shape(picked), 110);
         }
       }
+      return flagTime;
     }
 
     function paint(render, duration = 650) {

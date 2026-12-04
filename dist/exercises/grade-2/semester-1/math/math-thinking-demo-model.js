@@ -13,6 +13,8 @@
   const range = count => Array.from({ length: count }, (_, index) => index);
   const fruit = ['苹果', '橘子', '混合'];
   const permutations = [[1, 2, 0], [2, 0, 1]];
+  const labelPossibilities = fruit.map((_, box) => permutations.map(order => order[box]).sort((a, b) => a - b));
+  const stoneFields = [number('total', '石子总数', 7, 1, 30), number('limit', '每次最多拿', 2, 1, 30)];
 
   const presets = {
     'reverse-extra-before-half': { rounds: 1, extra1: 2, count: 5, order: 1 },
@@ -95,15 +97,12 @@
       double: () => '把一半的数量加倍',
       halve: () => '拿走当时的一半',
     };
+    const show = (count, from = count) => ({ kind: 'apples', count, from, max });
     return [
-      frame(startTitle, `${start} 个`, quantity([['当前', start]], '个', '🍎', max)),
-      ...moves.map(({ from, to, round, operation, amount }, index) => {
-        const last = index === moves.length - 1;
+      frame(startTitle, `${start} 个`, show(start)),
+      ...moves.map(({ from, to, round, operation, amount }) => {
         const detail = `${from}${symbols[operation]}${amount}＝${to}`;
-        const result = last ? (p.direction === 0 ? '原来' : '最后剩下') : '操作后';
-        return frame(`第 ${round} 次：${descriptions[operation](amount)}`, detail,
-          quantity([['操作前', from, 'muted', Math.max(0, from - to)], [result, to, 'active', Math.max(0, to - from)]],
-            '个', '🍎', max, { kind: 'reverse', operation, from, to }));
+        return frame(`第 ${round} 次：${descriptions[operation](amount)}`, detail, show(to, from));
       }),
     ];
   }
@@ -133,18 +132,19 @@
 
   function labels({ box, fruit: observed }) {
     const remaining = permutations.filter(order => order[box] === observed || order[box] === 2);
-    const boxes = (rows, drawn, compare = false) => ({
-      kind: 'boxes', box, drawn: drawn ? observed : null, rows,
+    const afterDraw = remaining.map(order => order[box]).sort((a, b) => a - b);
+    const picker = draw => ({ kind: 'label-picker', draw, box, observed, options: labelPossibilities, afterDraw });
+    const boxes = (rows, compare = false) => ({
+      kind: 'boxes', box, drawn: observed, rows,
       rejected: compare ? rows.map(order => !remaining.includes(order)) : [],
     });
     return [
-      frame('三个标签都贴错了', '先列出所有符合条件的摆法。', boxes([[null, null, null]], false)),
-      frame('每个盒子的内容都和标签不同', '满足三个标签全错的摆法只有这两种。', boxes(permutations, false)),
-      frame(`从贴「${fruit[box]}」的盒子摸到一个${fruit[observed]}`,
-        `摸过的盒子可以是全${fruit[observed]}或混合，再用错标签的条件排除。`,
-        boxes(permutations, true, true)),
+      frame('三个标签都贴错了', '点一个盒子，看看里面可能装什么。', picker(false)),
+      frame('摸一次水果', '先点一个盒子，再选摸到的水果。', picker(true)),
+      frame('检查两种摆法', `从贴「${fruit[box]}」的盒子摸到${fruit[observed]}，看看哪种摆法符合。`,
+        boxes(permutations, true)),
       frame(remaining.length === 1 ? '只剩一种摆法，可以确定' : '两种摆法都符合，暂时无法确定',
-        box === 2 ? '贴「混合」的盒一定只装一种水果，摸到什么就全是什么。' : '换一个盒子或抽取结果，看看哪些排法还成立。', boxes(remaining, true)),
+        box === 2 ? '贴「混合」的盒一定只装一种水果，摸到什么就全是什么。' : '回到第二步换一种摸法，看看哪些摆法还成立。', boxes(remaining)),
     ];
   }
 
@@ -199,6 +199,44 @@
       taken = Math.min(left, next);
     }
     return [...steps, frame(`${names[winner]}拿到最后一颗`, `配对时每轮合拿 ${pair} 颗。`, show(0, steps.at(-1).visual.moved, names[winner]))];
+  }
+
+  const computerTake = (left, limit) => left % (limit + 1) || 1;
+
+  function validStoneSettings(settings) {
+    return stoneFields.every(({ id, min, max }) => Number.isInteger(settings?.[id]) && settings[id] >= min && settings[id] <= max);
+  }
+
+  function startStones({ total, limit }) {
+    return { total, limit, moves: [], selected: [] };
+  }
+
+  function remainingStones({ total, moves }) {
+    const taken = new Set(moves.flat());
+    return range(total).map(index => index + 1).filter(id => !taken.has(id));
+  }
+
+  function playStoneRound(game) {
+    if (!game.selected.length) return game;
+    const user = [...game.selected];
+    const left = remainingStones(game).filter(id => !user.includes(id));
+    const moves = [...game.moves, user];
+    if (left.length) moves.push(left.slice(-computerTake(left.length, game.limit)));
+    return { ...game, moves, selected: [] };
+  }
+
+  function validStoneGame(game) {
+    if (!validStoneSettings(game) || !Array.isArray(game.moves) || game.moves.length > game.total || !Array.isArray(game.selected)) return false;
+    const left = new Set(range(game.total).map(index => index + 1));
+    for (const [index, move] of game.moves.entries()) {
+      if (!Array.isArray(move) || !move.length || move.length > game.limit ||
+          (index % 2 === 1 && move.length !== computerTake(left.size, game.limit))) return false;
+      for (const id of move) {
+        if (!left.delete(id)) return false;
+      }
+    }
+    return (left.size === 0 || game.moves.length % 2 === 0) && game.selected.length <= game.limit &&
+      new Set(game.selected).size === game.selected.length && game.selected.every(id => left.has(id));
   }
 
   function cake({ cuts, mode }) {
@@ -394,7 +432,7 @@
       { ...number('width', '宽（格）', 2, 1, 8), mode: 2 }, { ...number('height', '高（格）', 3, 1, 8), mode: 2 }] },
     labels: { build: labels, fields: [select('box', '摸哪张标签的盒', 2, fruit), select('fruit', '摸到什么', 0, fruit.slice(0, 2))] },
     weighing: { build: weighing, fields: [number('total', '球数', 9, 2, 27), number('each', '第一次两盘各放几个', 3, 1, 13), number('light', '假设轻球的编号', 8, 1, 27)] },
-    stones: { build: stones, fields: [number('total', '石子总数', 7, 1, 30), number('limit', '每次最多拿', 2, 1, 6), number('opponent', '对手每次拿', 1, 1, 6)] },
+    stones: { build: stones, fields: [...stoneFields, number('opponent', '对手每次拿', 1, 1, 6)] },
     cake: { build: cake, fields: [number('cuts', '切几刀', 3, 1, 8), select('mode', '切线摆法', 0, ['交点各不相同', '互相平行', '都经过中心', '第三刀平行于第一刀'])] },
     flags: { build: flags, fields: [number('total', '排队人数', 30, 1, 60), number('red', '红旗步长', 3, 1, 12), number('yellow', '黄旗步长', 4, 1, 12),
       number('redStart', '红旗从第几人开始', 1, 1, 60), number('yellowStart', '黄旗从第几人开始', 1, 1, 60)] },
@@ -419,7 +457,7 @@
       const defaults = Object.fromEntries(fields.map(field => [field.id, preset[field.id] ?? field.value]));
       if (group === 'reverse') defaults.direction = 0;
       return {
-        fields, defaults, directional: group === 'reverse',
+        fields, defaults, directional: group === 'reverse', stoneGame: group === 'stones' && question.original,
         build: params => build(params, { ...preset, until: params.height === defaults.height && params.up === defaults.up &&
           params.down === defaults.down ? preset.until : undefined }),
       };
@@ -448,10 +486,17 @@
   function validSnapshot(demo, snapshot) {
     if (!validParams(demo, snapshot?.params) || !Number.isInteger(snapshot.index) || snapshot.index < 0) return false;
     const frames = demo.build(snapshot.params);
-    return Array.isArray(frames) && snapshot.index < frames.length;
+    if (!Array.isArray(frames) || snapshot.index >= frames.length) return false;
+    const { labelSelection, stoneGame } = snapshot;
+    if (stoneGame !== undefined && (!demo.stoneGame || !validStoneGame(stoneGame))) return false;
+    if (labelSelection === undefined) return true;
+    if (frames[0].visual?.kind !== 'label-picker' || !labelSelection || typeof labelSelection !== 'object' || Array.isArray(labelSelection)) return false;
+    const { exploredBox, pick } = labelSelection;
+    return (exploredBox === undefined || Number.isInteger(exploredBox) && exploredBox >= 0 && exploredBox < labelPossibilities.length) &&
+      (pick === undefined || pick === 'box' || pick === 'fruit');
   }
 
-  const model = { create, validParams, validSnapshot };
+  const model = { create, validParams, validSnapshot, startStones, remainingStones, playStoneRound, validStoneSettings };
   if (typeof module === 'object' && module.exports) module.exports = model;
   else window.MathThinkingDemoModel = model;
 })();
