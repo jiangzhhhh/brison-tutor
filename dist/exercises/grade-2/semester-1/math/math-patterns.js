@@ -222,7 +222,8 @@
       const paper = supplement ? ` · ${supplement.items.length} 组纸笔题` : '';
       const section = questionGroup(group.id, `${group.title} · ${interactive}${paper}`, `<ul>${rows}</ul>${paperQuestions(supplement)}`);
       const example = demoPlayer && group.questions.find(question => question.original);
-      const game = example && demoModel.create(group.id, example).stoneGame;
+      const definition = example && demoModel.create(group.id, example);
+      const game = definition && (definition.stoneGame || definition.scaleGame);
       const entryLabel = game ? `玩${group.title}游戏` : `播放${group.title}演示`;
       return example ? `<div class="thinking-category">
         <button class="secondary thinking-play" type="button" data-demo-open="${example.id}"

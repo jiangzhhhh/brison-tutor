@@ -133,7 +133,7 @@
       </div>`).join('')}</div></div>`).join('')}</div>`;
   }
 
-  function scaleGraphic({ left, right, table, kept, tilt }) {
+  function scaleGraphic({ left, right, table, kept, tilt, branches }) {
     const angle = tilt === 'left' ? 6 : tilt === 'right' ? -6 : 0;
     const tray = (numbers, name, side) => `<div class="demo-scale-tray" data-side="${side}">
       <div class="demo-ball-pile" role="group" aria-label="${name}">${numbers.map(number => {
@@ -142,12 +142,39 @@
       }).join('')}</div>
       <span data-pinyin>${name}</span>
     </div>`;
-    return `<div class="demo-scale" data-tilt="${tilt}">
+    return `${branches ? `<p class="demo-scale-choice-hint" data-pinyin>点一种结果，看看要留下哪一组球。</p>
+    <div class="demo-scale-choices" role="group" aria-label="第一次称重的可能结果">
+      ${branches.map(({ tilt: result, title, location, balls }) => `<button class="secondary" type="button" data-demo-scale-result="${result}"
+        aria-pressed="${result === tilt}" ${balls.length ? '' : 'disabled'}>
+        <i aria-hidden="true"></i><span data-pinyin>${title}</span>
+        <small data-pinyin>${balls.length ? `查${location} ${balls.length} 颗` : '桌上没有球'}</small>
+      </button>`).join('')}
+    </div>` : ''}<div class="demo-scale" data-tilt="${tilt}">
       <div class="demo-scale-pans">${tray(left, '左盘', 'left')}${tray(right, '右盘', 'right')}</div>
       <div class="demo-scale-base" aria-hidden="true"><span class="demo-scale-beam" data-motion="scale-beam" data-motion-effect="tilt"
         data-motion-state="${angle}" style="transform:rotate(${angle}deg)"></span><i></i></div>
       ${tray(table, '桌上', 'table')}
     </div>`;
+  }
+
+  const scaleZones = { left: '左盘', right: '右盘', table: '桌上' };
+  const scaleResults = { left: '左盘升高', right: '右盘升高', level: '两盘平衡' };
+
+  function scaleGameMarkup() {
+    const zone = name => `<div class="demo-scale-tray" data-side="${name}" data-scale-zone="${name}">
+      <button class="secondary demo-scale-drop" type="button" data-scale-place="${name}">
+        <span data-pinyin>${scaleZones[name]}</span><span class="demo-scale-count"></span>
+      </button>
+      <div class="demo-scale-slots"></div></div>`;
+    return `<div class="demo-scale-game" data-scale-board>
+      <div class="demo-scale-machine">
+        <div class="demo-scale-pans">${zone('left')}${zone('right')}</div>
+        <div class="demo-scale-hardware" aria-hidden="true"><span class="demo-scale-arm"></span><span class="demo-scale-hinge"></span></div>
+      </div>
+      ${zone('table')}
+    </div>
+    <ol class="demo-scale-history" aria-label="称重记录" data-scale-history hidden></ol>
+    <span class="demo-ball demo-scale-ghost" data-scale-ghost aria-hidden="true" hidden></span>`;
   }
 
   function stonesGraphic({ count, pair, moved, name }) {
@@ -386,6 +413,8 @@
     let timer = null;
     let autoReadyAt = 0;
     let stoneTurnTimer = null;
+    let scaleDrag = null;
+    let ignoreScaleClick = false;
     const find = selector => dialog.querySelector(selector);
     const annotate = node => window.PinyinAid.annotate(node);
 
@@ -393,7 +422,141 @@
       const snapshot = { params: { ...active.params }, index: active.index };
       if (Object.keys(active.labelSelection).length) snapshot.labelSelection = { ...active.labelSelection };
       if (active.stoneGame) snapshot.stoneGame = active.stoneGame;
+      if (active.scaleGame) snapshot.scaleGame = active.scaleGame;
       onSave(active.id, snapshot);
+    }
+
+    function drawScaleGame() {
+      const { light, rounds, draft, chosen, guess } = active.scaleGame;
+      const finished = guess !== null;
+      const canArrange = model.canArrangeScale(active.scaleGame);
+      const lastRound = rounds.at(-1);
+      const tilt = lastRound && model.scaleResult(lastRound, light);
+      const { left, right } = draft ?? lastRound;
+      const table = model.scaleBalls.filter(ball => !left.includes(ball) && !right.includes(ball));
+      const board = find('[data-scale-board]');
+      board.dataset.tilt = draft ? 'level' : tilt;
+      board.dataset.arranging = String(canArrange);
+      for (const [name, balls] of Object.entries({ left, right, table })) {
+        const label = board.querySelector(`[data-scale-place="${name}"]`);
+        const canPlace = canArrange && chosen !== null && !balls.includes(chosen);
+        label.lastElementChild.textContent = `${balls.length} 颗`;
+        label.setAttribute('aria-disabled', String(!canPlace));
+        label.parentElement.classList.toggle('can-place', Boolean(canPlace));
+        label.tabIndex = canArrange ? 0 : -1;
+        label.nextElementSibling.innerHTML = balls.map(ball => {
+          const number = finished ? `<span class="demo-ball" data-answer="${ball === light ? 'light' : ball === guess ? 'wrong' : ''}">${ball}</span>`
+            : `<button class="demo-ball" type="button" data-scale-ball="${ball}" aria-pressed="${ball === chosen}"
+                aria-label="${ball} 号球，${scaleZones[name]}">${ball}</button>`;
+          return number;
+        }).join('');
+      }
+      const status = find('[data-demo-frame]');
+      const heading = finished ? guess === light ? '找到了轻球' : '选错了'
+        : draft ? `第 ${rounds.length + 1} 次称重` : scaleResults[tilt];
+      const instruction = finished ? `${light} 号球最轻。`
+        : draft ? '拖球上秤，或点球再点盘。两盘一样多。'
+          : canArrange ? '拖球可再称，也可选球提交答案。' : '选出轻球，再提交答案。';
+      status.dataset.state = finished ? guess === light ? 'correct' : 'wrong' : draft ? 'arrange' : 'weighed';
+      if (status.dataset.heading !== heading) {
+        status.querySelector('h3').textContent = heading;
+        status.querySelector('p').textContent = instruction;
+        status.dataset.heading = heading;
+        annotate(status);
+      }
+      const history = find('[data-scale-history]');
+      history.hidden = !rounds.length;
+      history.innerHTML = rounds.map((round, index) => `<li data-pinyin><strong>第 ${index + 1} 次 · ${scaleResults[model.scaleResult(round, light)]}</strong>
+        <span>左盘 ${round.left.join('、')} 号，右盘 ${round.right.join('、')} 号</span></li>`).join('');
+      const primary = find('[data-scale-submit]');
+      primary.textContent = draft ? '称一下' : '提交答案';
+      primary.setAttribute('aria-disabled', String(draft ? !model.canWeighScale(active.scaleGame) : finished || chosen === null));
+      find('[data-scale-continue]').setAttribute('aria-disabled', String(Boolean(draft) || !canArrange));
+      annotate(board);
+      annotate(history);
+      annotate(find('.demo-controls'));
+    }
+
+    function updateScaleGame(next, focus) {
+      if (next === active.scaleGame) return;
+      active.scaleGame = next;
+      drawScaleGame();
+      if (focus) find(focus)?.focus({ preventScroll: true });
+      save();
+    }
+
+    function handleScaleClick(button) {
+      if (button.getAttribute('aria-disabled') === 'true') return;
+      const game = active.scaleGame;
+      const { scaleBall, scalePlace } = button.dataset;
+      if (scaleBall !== undefined) {
+        const ball = Number(scaleBall);
+        updateScaleGame({ ...game, chosen: game.chosen === ball ? null : ball }, `[data-scale-ball="${ball}"]`);
+      } else if (scalePlace) {
+        updateScaleGame(model.moveScaleBall(game, game.chosen, scalePlace), `[data-scale-ball="${game.chosen}"]`);
+      } else if (button.hasAttribute('data-scale-submit')) {
+        updateScaleGame(game.draft ? model.weighScale(game) : model.submitScaleGuess(game, game.chosen));
+      } else if (button.hasAttribute('data-scale-continue')) {
+        updateScaleGame(model.continueScale(game));
+      } else if (button.hasAttribute('data-scale-reset')) {
+        updateScaleGame(model.startScaleGame());
+      }
+    }
+
+    function scaleZoneAt(x, y) {
+      return document.elementFromPoint(x, y)?.closest('[data-scale-zone]');
+    }
+
+    function cancelScaleDrag() {
+      if (!scaleDrag) return;
+      const { source, id, target } = scaleDrag;
+      scaleDrag = null;
+      source.classList.remove('dragging');
+      target?.classList.remove('drop-ready');
+      find('[data-scale-ghost]').hidden = true;
+      if (source.hasPointerCapture(id)) source.releasePointerCapture(id);
+    }
+
+    dialog.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      ignoreScaleClick = false;
+      const game = active?.scaleGame;
+      if (scaleDrag || !game || !model.canArrangeScale(game)) return;
+      const source = event.target.closest('[data-scale-ball]');
+      if (!source) return;
+      scaleDrag = { source, id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, target: null };
+      source.setPointerCapture(event.pointerId);
+    });
+    dialog.addEventListener('pointermove', event => {
+      if (scaleDrag?.id !== event.pointerId) return;
+      const { clientX: x, clientY: y } = event;
+      if (!scaleDrag.moved && Math.hypot(x - scaleDrag.x, y - scaleDrag.y) < 6) return;
+      scaleDrag.moved = true;
+      scaleDrag.source.classList.add('dragging');
+      const ghost = find('[data-scale-ghost]');
+      ghost.textContent = scaleDrag.source.dataset.scaleBall;
+      ghost.style.left = `${x}px`;
+      ghost.style.top = `${y}px`;
+      ghost.hidden = false;
+      const target = scaleZoneAt(x, y);
+      if (target !== scaleDrag.target) {
+        scaleDrag.target?.classList.remove('drop-ready');
+        target?.classList.add('drop-ready');
+        scaleDrag.target = target;
+      }
+    });
+    dialog.addEventListener('pointerup', event => {
+      if (scaleDrag?.id !== event.pointerId) return;
+      const { moved, source } = scaleDrag;
+      const zone = moved && scaleZoneAt(event.clientX, event.clientY)?.dataset.scaleZone;
+      ignoreScaleClick = moved;
+      cancelScaleDrag();
+      if (zone) updateScaleGame(model.moveScaleBall(active.scaleGame, Number(source.dataset.scaleBall), zone));
+    });
+    for (const name of ['pointercancel', 'lostpointercapture']) {
+      dialog.addEventListener(name, event => {
+        if (scaleDrag?.id === event.pointerId) cancelScaleDrag();
+      });
     }
 
     function updateStoneSelection(computerCount = 0) {
@@ -443,23 +606,60 @@
 
     function drawStoneGame(animateMoves = false) {
       const game = active.stoneGame;
-      const left = new Set(model.remainingStones(game));
-      const { moves, limit } = game;
+      const { moves, limit, total } = game;
       const status = find('[data-demo-frame]');
       const userLast = moves.length % 2 === 1;
       const player = moves.at(userLast ? -1 : -2);
       const computer = userLast ? null : moves.at(-1);
       const computerTaking = stoneTurnTimer !== null && computer;
-      status.querySelector('h3').textContent = computerTaking ? '电脑回合' : left.size ? '轮到你' : userLast ? '你赢了' : '电脑赢了';
-      status.querySelector('p').textContent = player
-        ? `你拿了 ${player.length} 颗。${computerTaking ? `电脑要拿 ${computer.length} 颗。`
-          : computer ? `电脑拿了 ${computer.length} 颗。` : '你拿到了最后一颗。'}`
-        : `你先拿，每次最多拿 ${limit} 颗。拿到最后一颗的人获胜。`;
+      const trial = computerTaking ? null : model.stoneTrial(game);
+      const addOne = trial?.won && trial.nextTotal !== null;
+      const winner = trial?.won ? '你赢了' : '电脑赢了';
+      status.querySelector('h3').textContent = computerTaking ? '电脑回合' : trial ? `${active.stoneResultRestored ? '上局' : ''}${winner}`
+        : player ? '轮到你' : `从 ${total} 颗开始`;
+      let detail = `你先拿，每次最多拿 ${limit} 颗。拿到最后一颗的人获胜。`;
+      if (trial) {
+        if (total <= limit) detail = `${total} 颗可以一次拿完。`;
+        else if (trial.opening) {
+          const left = total - trial.opening;
+          detail = `先拿 ${trial.opening} 颗，把 ${left} 颗留给电脑。轮到谁面对 ${left} 颗，谁就会输。`;
+        } else if (total === limit + 1) detail = '你拿完以后，剩下的石子电脑能一次拿完。';
+        else detail = `你拿完后，电脑总能补到两人一共拿 ${limit + 1} 颗，最后一颗就归电脑。`;
+      } else if (player) {
+        detail = `你拿了 ${player.length} 颗。电脑${computerTaking ? '要拿' : '拿了'} ${computer.length} 颗。`;
+      }
+      if (addOne) detail += ` 加 1 颗，下一局从 ${trial.nextTotal} 颗开始。`;
+      status.querySelector('p').textContent = detail;
       if (animateMoves) drawStoneBoard(player ?? [], computer ?? []);
       else drawStoneBoard();
       updateStoneSelection(computerTaking ? computer.length : 0);
+      const submit = find('[data-demo-stone-submit]');
+      submit.textContent = '提交';
+      if (trial) {
+        const next = trial.nextTotal;
+        submit.textContent = addOne ? `加到 ${next} 颗` : next ? `试试 ${next} 颗` : `再试 ${total} 颗`;
+      }
+      if (trial) submit.setAttribute('aria-disabled', 'false');
+      find('[data-demo-stone-reset]').hidden = Boolean(trial && !trial.nextTotal);
+      find('[data-demo-stone-first]').hidden = total === 1 || model.hasPlayedStoneTotal(game, 1);
       annotate(status);
       annotate(find('.demo-controls'));
+    }
+
+    function beginStoneGame(settings) {
+      stop();
+      active.stoneGame = model.startStones(settings, active.stoneGame);
+      active.stoneResultRestored = false;
+      const form = find('[data-demo-form]');
+      for (const name of ['total', 'limit']) {
+        const input = form.elements[name];
+        input.value = String(settings[name]);
+        syncRange(input);
+      }
+      drawStoneGame();
+      find('.demo-body').scrollTop = 0;
+      find('[data-demo-stone="1"]').focus({ preventScroll: true });
+      save();
     }
 
     function handleStoneClick(button) {
@@ -474,6 +674,12 @@
         updateStoneSelection();
         if (focused) find(`[data-demo-stone="${id}"]`)?.focus({ preventScroll: true });
       } else if (button.hasAttribute('data-demo-stone-submit')) {
+        if (button.getAttribute('aria-disabled') === 'true') return;
+        const trial = model.stoneTrial(game);
+        if (trial) {
+          beginStoneGame({ total: trial.nextTotal ?? game.total, limit: game.limit });
+          return;
+        }
         if (!game.selected.length || stoneTurnTimer !== null) return;
         const next = model.playStoneRound(game);
         active.stoneGame = next;
@@ -492,9 +698,11 @@
         drawStoneGame(animateRound);
         if (showComputer) find('[data-taken-by="computer"]')?.closest('.demo-stone-slot').scrollIntoView({ block: 'nearest' });
       } else if (button.hasAttribute('data-demo-stone-reset')) {
-        stop();
-        active.stoneGame = model.startStones(game);
-        drawStoneGame();
+        beginStoneGame(game);
+        return;
+      } else if (button.hasAttribute('data-demo-stone-first')) {
+        beginStoneGame({ total: 1, limit: game.limit });
+        return;
       } else {
         return;
       }
@@ -515,6 +723,7 @@
     }
 
     function stop() {
+      cancelScaleDrag();
       clearTimeout(timer);
       timer = null;
       clearTimeout(stoneTurnTimer);
@@ -529,6 +738,10 @@
     }
 
     function draw(previous) {
+      if (active.scaleGame) {
+        drawScaleGame();
+        return;
+      }
       if (active.stoneGame) {
         drawStoneGame();
         return;
@@ -615,6 +828,27 @@
       save();
     }
 
+    function chooseScaleResult(button) {
+      const previous = active.frames[active.index].visual;
+      const result = button.dataset.demoScaleResult;
+      const branch = previous.branches?.find(option => option.tilt === result);
+      if (!branch?.balls.length) return;
+      stop();
+      if (previous.tilt === result) {
+        updateControls();
+        return;
+      }
+      const light = branch.balls[Math.floor(branch.balls.length / 2)];
+      active.params = { ...active.params, light };
+      active.frames = active.definition.build(active.params);
+      const slider = find('[name="light"]');
+      slider.value = String(light);
+      syncRange(slider);
+      draw(previous);
+      find(`[data-demo-scale-result="${result}"]`)?.focus({ preventScroll: true });
+      save();
+    }
+
     function updateFields(form) {
       for (const field of active.definition.fields) {
         const wrapper = form.querySelector(`[data-field="${field.id}"]`);
@@ -633,14 +867,21 @@
       active = { id: question.id, params, index: snapshot.index, frames: definition.build(params), definition,
         labelSelection: { ...snapshot.labelSelection } };
       const { fields, directional } = definition;
-      if (definition.stoneGame) active.stoneGame = snapshot.stoneGame ?? model.startStones(params);
+      if (definition.stoneGame) {
+        active.stoneGame = snapshot.stoneGame ?? model.startStones({ limit: params.limit });
+        active.stoneResultRestored = Boolean(snapshot.stoneGame && model.stoneTrial(snapshot.stoneGame));
+      }
+      if (definition.scaleGame) active.scaleGame = snapshot.scaleGame ?? model.startScaleGame();
       const game = active.stoneGame;
-      const displayedFields = game ? fields.filter(field => field.id !== 'opponent') : fields;
+      const weighingGame = active.scaleGame;
+      dialog.classList.toggle('demo-scale-dialog', Boolean(weighingGame));
+      const displayedFields = weighingGame ? [] : game ? fields.filter(field => field.id !== 'opponent') : fields;
+      const original = `<details class="demo-original"><summary data-pinyin>查看题目</summary><p data-pinyin>${html(question.prompt)}</p></details>`;
       dialog.innerHTML = `
         <header class="demo-header"><h2 id="thinking-demo-title" data-pinyin>${game ? '轮流拿石子' : html(question.title)}</h2>
           <button class="secondary" type="button" data-demo-close autofocus>关闭</button></header>
-        <div class="demo-body" role="region" aria-label="演示内容" tabindex="0">
-          <details class="demo-original"><summary data-pinyin>查看题目</summary><p data-pinyin>${html(question.prompt)}</p></details>
+        <div class="demo-body" role="region" aria-label="${game || weighingGame ? '游戏内容' : '演示内容'}" tabindex="0">
+          ${weighingGame ? '' : original}
           ${displayedFields.length ? `<details class="demo-parameters"><summary data-pinyin>${game ? '游戏设置' : '演示参数'}</summary>
             <form data-demo-form><div class="demo-fields">${displayedFields.map(field => fieldMarkup(field, (game ?? params)[field.id])).join('')}</div>
             <button class="secondary" type="submit">${game ? '应用设置并开局' : '应用参数'}</button></form></details>` : ''}
@@ -649,9 +890,9 @@
             <button class="secondary" type="button" data-demo-direction="0" data-pinyin>倒推</button>
             <button class="secondary" type="button" data-demo-direction="1" data-pinyin>正推</button>
           </div>` : ''}
-          <section class="demo-step">
+          <section class="demo-step${weighingGame ? ' demo-scale-step' : ''}">
             <div data-demo-frame role="status" aria-atomic="true"><h3 data-pinyin></h3><p data-pinyin></p></div>
-            <div data-demo-visual>${game ? `<div class="demo-stone-field" style="--stone-turn-duration:${stoneTurnDuration}ms">
+            <div data-demo-visual>${weighingGame ? scaleGameMarkup() : game ? `<div class="demo-stone-field" style="--stone-turn-duration:${stoneTurnDuration}ms">
               <div class="demo-stone-board" role="group" aria-label="桌上的石子">
                 <div class="demo-stone-lane demo-stone-remainder">
                   <div class="demo-stone-grid"></div>
@@ -663,11 +904,17 @@
                 </div>
                 <div class="demo-stone-lane demo-stone-grid demo-stone-picked" role="group" aria-label="已选石子" hidden></div>
               </div>
+              <button class="secondary demo-stone-first" type="button" data-demo-stone-first data-pinyin hidden>从 1 颗开始</button>
             </div>` : ''}</div>
           </section>
+          ${weighingGame ? original : ''}
         </div>
-        <footer class="demo-controls${game ? ' demo-stone-controls' : ''}">
-          ${game ? `<span class="meta demo-stone-selection" data-demo-stone-selection role="status" aria-atomic="true" data-pinyin></span>
+        <footer class="demo-controls${game ? ' demo-stone-controls' : ''}${weighingGame ? ' demo-scale-controls' : ''}">
+          ${weighingGame ? `<div class="demo-buttons demo-scale-actions" data-pinyin>
+          <button class="secondary" type="button" data-scale-reset>再玩一局</button>
+          <button class="secondary" type="button" data-scale-continue>再称一次</button>
+          <button class="primary" type="button" data-scale-submit></button></div>`
+          : game ? `<span class="meta demo-stone-selection" data-demo-stone-selection role="status" aria-atomic="true" data-pinyin></span>
           <div class="demo-buttons demo-stone-actions"><button class="secondary" type="button" data-demo-stone-reset>再玩一局</button>
           <button class="primary" type="button" data-demo-stone-submit>提交</button></div>` : `
           <span class="meta" data-demo-position></span>
@@ -681,10 +928,11 @@
       dialog.showModal();
       draw();
       annotate(dialog);
+      if (weighingGame && !snapshot.scaleGame) save();
     }
 
     dialog.addEventListener('click', event => {
-      const button = event.target.closest('button');
+      const button = event.target.closest('button') ?? event.target.closest('[data-scale-zone]')?.querySelector('[data-scale-place]');
       if (!button) return;
       if (button.hasAttribute('data-demo-close')) {
         stop();
@@ -693,12 +941,18 @@
         return;
       }
       if (!active) return;
+      if (active.scaleGame) {
+        if (!ignoreScaleClick || event.detail === 0) handleScaleClick(button);
+        return;
+      }
       if (active.stoneGame) {
         handleStoneClick(button);
         return;
       }
       if (button.matches('[data-demo-label-box], [data-demo-label-fruit]')) {
         chooseLabel(button);
+      } else if (button.hasAttribute('data-demo-scale-result')) {
+        chooseScaleResult(button);
       } else if (button.hasAttribute('data-demo-auto')) {
         if (timer) stop();
         else {
@@ -738,11 +992,8 @@
         const { total, limit } = form.elements;
         const settings = { total: Number(total.value), limit: Number(limit.value) };
         if (!model.validStoneSettings(settings)) return;
-        stop();
-        active.stoneGame = model.startStones(settings);
         form.closest('details').open = false;
-        drawStoneGame();
-        save();
+        beginStoneGame(settings);
         return;
       }
       stop();

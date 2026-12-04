@@ -15,6 +15,9 @@
   const permutations = [[1, 2, 0], [2, 0, 1]];
   const labelPossibilities = fruit.map((_, box) => permutations.map(order => order[box]).sort((a, b) => a - b));
   const stoneFields = [number('total', '石子总数', 7, 1, 30), number('limit', '每次最多拿', 2, 1, 30)];
+  const scaleBalls = Object.freeze(range(9).map(index => index + 1));
+  const scaleLimit = 2;
+  const scaleResult = ({ left, right }, light) => left.includes(light) ? 'left' : right.includes(light) ? 'right' : 'level';
 
   const presets = {
     'reverse-extra-before-half': { rounds: 1, extra1: 2, count: 5, order: 1 },
@@ -160,13 +163,16 @@
     let count = each;
     let step = 1;
     while (candidates.length > 1) {
-      const left = candidates.slice(0, count);
-      const right = candidates.slice(count, count * 2);
-      const balance = left.includes(light) ? '左盘轻' : right.includes(light) ? '右盘轻' : '两盘平衡';
-      const next = balance === '左盘轻' ? left : balance === '右盘轻' ? right : candidates.slice(count * 2);
+      const piles = makePiles(candidates, count);
+      const branches = [
+        { tilt: 'left', title: '左盘升高', location: '左盘', balls: piles.left },
+        { tilt: 'right', title: '右盘升高', location: '右盘', balls: piles.right },
+        { tilt: 'level', title: '两盘平衡', location: '桌上', balls: piles.table },
+      ];
+      const { tilt, title: balance, balls: next } = branches.find(branch => branch.tilt === scaleResult(piles, light));
       steps.push(frame(`第 ${step} 次称：${balance}`,
-        balance === '两盘平衡' ? '两盘都排除，只在桌上找。' : '轻球只可能在较轻的一盘。',
-        makePiles(candidates, count, balance === '左盘轻' ? 'left' : balance === '右盘轻' ? 'right' : 'level', next)));
+        tilt === 'level' ? '两盘都排除，只在桌上找。' : '轻球只可能在升高的那一盘。',
+        { ...piles, tilt, kept: next, branches: step === 1 ? branches : undefined }));
       candidates = next;
       if (candidates.length > 1) {
         count = Math.floor((candidates.length + 1) / 3);
@@ -179,10 +185,59 @@
     return steps;
   }
 
+  function startScaleGame(random = Math.random) {
+    return { light: scaleBalls[Math.floor(random() * scaleBalls.length)], rounds: [], draft: { left: [], right: [] }, chosen: null, guess: null };
+  }
+
+  function canArrangeScale({ rounds, guess }) {
+    return guess === null && rounds.length < scaleLimit;
+  }
+
+  function moveScaleBall(game, ball, zone) {
+    if (!canArrangeScale(game) || !scaleBalls.includes(ball) || !['left', 'right', 'table'].includes(zone)) return game;
+    const { left, right } = game.draft ?? game.rounds.at(-1);
+    const origin = left.includes(ball) ? 'left' : right.includes(ball) ? 'right' : 'table';
+    if (zone === origin) return game;
+    const draft = { left: left.filter(id => id !== ball), right: right.filter(id => id !== ball) };
+    if (zone !== 'table') draft[zone].push(ball);
+    return { ...game, draft, chosen: null };
+  }
+
+  function canWeighScale({ draft }) {
+    return Boolean(draft && draft.left.length && draft.left.length === draft.right.length);
+  }
+
+  function weighScale(game) {
+    return canWeighScale(game) ? { ...game, rounds: [...game.rounds, game.draft], draft: null, chosen: null } : game;
+  }
+
+  function continueScale(game) {
+    if (game.draft || !canArrangeScale(game)) return game;
+    const { left, right } = game.rounds.at(-1);
+    return { ...game, draft: { left: [...left], right: [...right] }, chosen: null };
+  }
+
+  function submitScaleGuess(game, ball) {
+    return !game.draft && game.guess === null && scaleBalls.includes(ball) ? { ...game, guess: ball, chosen: null } : game;
+  }
+
+  function validScaleGame(game) {
+    const validLayout = layout => {
+      if (!Array.isArray(layout?.left) || !Array.isArray(layout?.right)) return false;
+      const balls = [...layout.left, ...layout.right];
+      return new Set(balls).size === balls.length && balls.every(ball => scaleBalls.includes(ball));
+    };
+    if (!scaleBalls.includes(game?.light) || game.chosen !== null && (!scaleBalls.includes(game.chosen) || game.guess !== null) ||
+        !Array.isArray(game.rounds) || game.rounds.length > scaleLimit ||
+        !game.rounds.every(round => validLayout(round) && canWeighScale({ draft: round }))) return false;
+    if (game.draft === null) return game.rounds.length > 0 && (game.guess === null || scaleBalls.includes(game.guess));
+    return validLayout(game.draft) && game.rounds.length < scaleLimit && game.guess === null;
+  }
+
   function stones({ total, limit, opponent }) {
     if (opponent > limit) return '对手每次拿的颗数也不能超过上限。';
     const pair = limit + 1;
-    const opening = total % pair;
+    const opening = stoneOpening(total, limit);
     let left = total;
     let player = 0;
     let taken = opening || Math.min(opponent, left);
@@ -201,19 +256,46 @@
     return [...steps, frame(`${names[winner]}拿到最后一颗`, `配对时每轮合拿 ${pair} 颗。`, show(0, steps.at(-1).visual.moved, names[winner]))];
   }
 
-  const computerTake = (left, limit) => left % (limit + 1) || 1;
+  const [stoneTotal, stoneLimit] = stoneFields;
+  const stoneOpening = (total, limit) => total % (limit + 1);
+  const computerTake = (left, limit) => stoneOpening(left, limit) || 1;
+  const stoneTrialKey = (limit, total) => `${limit}:${total}`;
 
   function validStoneSettings(settings) {
     return stoneFields.every(({ id, min, max }) => Number.isInteger(settings?.[id]) && settings[id] >= min && settings[id] <= max);
   }
 
-  function startStones({ total, limit }) {
-    return { total, limit, moves: [], selected: [] };
+  function startStones({ total = stoneTotal.min, limit = stoneLimit.value } = {}, previous) {
+    const game = { total, limit, moves: [], selected: [] };
+    if (previous) {
+      const results = stoneResults(previous, stoneTrial(previous));
+      if (Object.keys(results).length) game.results = results;
+    }
+    return game;
   }
 
   function remainingStones({ total, moves }) {
     const taken = new Set(moves.flat());
     return range(total).map(index => index + 1).filter(id => !taken.has(id));
+  }
+
+  function stoneTrial(game) {
+    if (remainingStones(game).length) return null;
+    const { total, limit, moves } = game;
+    const won = moves.length % 2 === 1;
+    const opening = stoneOpening(total, limit);
+    const nextTotal = (won || opening === 0) && total < stoneTotal.max ? total + 1 : null;
+    return { won, opening, nextTotal };
+  }
+
+  function stoneResults(game, trial) {
+    const { total, limit, results = {} } = game;
+    const key = stoneTrialKey(limit, total);
+    return trial && results[key] !== true ? { ...results, [key]: trial.won } : results;
+  }
+
+  function hasPlayedStoneTotal({ limit, results = {} }, total) {
+    return Object.hasOwn(results, stoneTrialKey(limit, total));
   }
 
   function playStoneRound(game) {
@@ -227,6 +309,13 @@
 
   function validStoneGame(game) {
     if (!validStoneSettings(game) || !Array.isArray(game.moves) || game.moves.length > game.total || !Array.isArray(game.selected)) return false;
+    const { results } = game;
+    if (results !== undefined && (!results || typeof results !== 'object' || Array.isArray(results) ||
+        !Object.entries(results).every(([key, won]) => {
+          const [limit, total] = key.split(':').map(Number);
+          return typeof won === 'boolean' && key === stoneTrialKey(limit, total) && validStoneSettings({ limit, total }) &&
+            (!won || stoneOpening(total, limit) !== 0);
+        }))) return false;
     const left = new Set(range(game.total).map(index => index + 1));
     for (const [index, move] of game.moves.entries()) {
       if (!Array.isArray(move) || !move.length || move.length > game.limit ||
@@ -458,6 +547,7 @@
       if (group === 'reverse') defaults.direction = 0;
       return {
         fields, defaults, directional: group === 'reverse', stoneGame: group === 'stones' && question.original,
+        scaleGame: group === 'weighing' && question.original,
         build: params => build(params, { ...preset, until: params.height === defaults.height && params.up === defaults.up &&
           params.down === defaults.down ? preset.until : undefined }),
       };
@@ -487,8 +577,9 @@
     if (!validParams(demo, snapshot?.params) || !Number.isInteger(snapshot.index) || snapshot.index < 0) return false;
     const frames = demo.build(snapshot.params);
     if (!Array.isArray(frames) || snapshot.index >= frames.length) return false;
-    const { labelSelection, stoneGame } = snapshot;
+    const { labelSelection, stoneGame, scaleGame } = snapshot;
     if (stoneGame !== undefined && (!demo.stoneGame || !validStoneGame(stoneGame))) return false;
+    if (scaleGame !== undefined && (!demo.scaleGame || !validScaleGame(scaleGame))) return false;
     if (labelSelection === undefined) return true;
     if (frames[0].visual?.kind !== 'label-picker' || !labelSelection || typeof labelSelection !== 'object' || Array.isArray(labelSelection)) return false;
     const { exploredBox, pick } = labelSelection;
@@ -496,7 +587,8 @@
       (pick === undefined || pick === 'box' || pick === 'fruit');
   }
 
-  const model = { create, validParams, validSnapshot, startStones, remainingStones, playStoneRound, validStoneSettings };
+  const model = { create, validParams, validSnapshot, startStones, remainingStones, stoneTrial, hasPlayedStoneTotal, playStoneRound, validStoneSettings,
+    scaleBalls, startScaleGame, canArrangeScale, moveScaleBall, canWeighScale, weighScale, continueScale, submitScaleGuess, scaleResult };
   if (typeof module === 'object' && module.exports) module.exports = model;
   else window.MathThinkingDemoModel = model;
 })();

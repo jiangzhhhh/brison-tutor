@@ -64,6 +64,73 @@ test('倒推把每个动作拆开，切到正推时经过同一组数量', () =>
   assert.deepEqual(counts(flipped.build(flipped.defaults)), [5, 10, 12]);
 });
 
+test('第一次称重同时提供三组候选，后续只称该分支留下的球', () => {
+  const { build, defaults } = demo('weighing-nine');
+  const possibilities = [['left', [1, 2, 3]], ['right', [4, 5, 6]], ['level', [7, 8, 9]]];
+  for (const [tilt, balls] of possibilities) {
+    const light = balls[1];
+    const frames = build({ ...defaults, light });
+    const first = frames[1].visual;
+    assert.deepEqual(first.branches.map(branch => [branch.tilt, branch.balls]), possibilities);
+    assert.equal(first.tilt, tilt);
+    assert.deepEqual(first.kept, balls);
+    const regrouped = frames[2].visual;
+    assert.deepEqual([...regrouped.left, ...regrouped.right, ...regrouped.table], balls);
+    assert.deepEqual(frames.at(-1).visual.kept, [light]);
+  }
+  const twoPiles = build({ ...defaults, total: 6, light: 2 });
+  assert.deepEqual(twoPiles[1].visual.branches.find(branch => branch.tilt === 'level').balls, []);
+});
+
+test('称球游戏随机抽球，按实际摆放给出结果，两次称重后可以提交', () => {
+  const definition = demo('weighing-nine');
+  const saved = { params: definition.defaults, index: 2 };
+  const put = (game, balls, side) => balls.reduce((current, ball) => model.moveScaleBall(current, ball, side), game);
+  assert.ok(model.validSnapshot(definition, saved));
+  for (const light of model.scaleBalls) {
+    const opening = model.startScaleGame(() => (light - 0.5) / 9);
+    assert.equal(opening.light, light);
+    assert.strictEqual(model.weighScale(opening), opening);
+    const left = put(opening, [5, 6, 4], 'left');
+    assert.strictEqual(model.weighScale(left), left);
+    const setup = put(left, [9, 7, 8], 'right');
+    assert.deepEqual(model.moveScaleBall(setup, 6, 'table').draft.left, [5, 4]);
+    assert.deepEqual(model.moveScaleBall(setup, 6, 'right').draft, { left: [5, 4], right: [9, 7, 8, 6] });
+    const first = model.weighScale(setup);
+    assert.equal(model.scaleResult(first.rounds[0], light), light >= 7 ? 'right' : light >= 4 ? 'left' : 'level');
+    assert.ok(model.validSnapshot(definition, { ...saved, scaleGame: JSON.parse(JSON.stringify(first)) }));
+    const candidates = light >= 7 ? [7, 8, 9] : light >= 4 ? [4, 5, 6] : [1, 2, 3];
+    const secondSetup = model.continueScale(first);
+    assert.deepEqual(secondSetup.draft, first.rounds[0]);
+    const cleared = put(secondSetup, [...setup.draft.left, ...setup.draft.right], 'table');
+    const second = model.weighScale(put(put(cleared, [candidates[0]], 'left'), [candidates[1]], 'right'));
+    assert.equal(model.scaleResult(second.rounds[1], light), ['left', 'right', 'level'][candidates.indexOf(light)]);
+    assert.strictEqual(model.continueScale(second), second);
+    const solved = model.submitScaleGuess(second, light);
+    assert.equal(solved.guess, light);
+    assert.ok(model.validSnapshot(definition, { ...saved, scaleGame: solved }));
+    assert.strictEqual(model.submitScaleGuess(solved, 1), solved);
+    assert.equal(model.validSnapshot(definition, { ...saved, scaleGame: { ...second, rounds: [...second.rounds, second.rounds[0]] } }), false);
+    assert.equal(model.validSnapshot(definition, { ...saved, scaleGame: { ...secondSetup, draft: { left: [1], right: [1] } } }), false);
+  }
+});
+
+test('第一次称重后可直接拿下球，第二次沿用盘面且保留第一次的记录', () => {
+  const opening = model.startScaleGame(() => 0);
+  const first = model.weighScale({ ...opening, draft: { left: [1, 2], right: [3, 4] } });
+  assert.strictEqual(model.moveScaleBall(first, 1, 'left'), first);
+  assert.strictEqual(model.moveScaleBall(first, 1, ''), first);
+  const takenOff = model.moveScaleBall({ ...first, chosen: 1 }, 2, 'table');
+  assert.deepEqual(takenOff.draft, { left: [1], right: [3, 4] });
+  assert.equal(takenOff.chosen, null);
+  assert.equal(model.canWeighScale(takenOff), false);
+  const next = model.weighScale(model.moveScaleBall(takenOff, 4, 'table'));
+  assert.deepEqual(next.rounds, [{ left: [1, 2], right: [3, 4] }, { left: [1], right: [3] }]);
+  assert.strictEqual(model.moveScaleBall(next, 1, 'table'), next);
+  const guessed = model.submitScaleGuess(first, 1);
+  assert.strictEqual(model.moveScaleBall(guessed, 1, 'table'), guessed);
+});
+
 test('从相反标签盒摸水果可以有两种摆法，换混合标签盒就只剩一种', () => {
   const { defaults, build } = demo('labels-insufficient');
   assert.equal(build(defaults).at(-1).visual.rows.length, 2);
@@ -117,6 +184,39 @@ test('拿石子保留旧演示和新对局，拒绝重复或已拿走的石子',
   const userWin = model.playStoneRound({ ...model.startStones({ total: 2, limit: 2 }), selected: [1, 2] });
   assert.deepEqual(userWin.moves, [[1, 2]]);
   assert.ok(model.validSnapshot(definition, { ...legacy, stoneGame: userWin }));
+});
+
+test('拿石子从 1 颗逐局递增，区分先手必败和可以重试的局面', () => {
+  const definition = demo('stones-seven');
+  const play = (game, selected) => model.playStoneRound({ ...game, selected });
+  const advance = game => model.startStones({ ...game, total: model.stoneTrial(game).nextTotal }, game);
+  const start = model.startStones();
+  assert.equal(start.total, 1);
+  assert.equal(start.limit, 2);
+  assert.equal(model.stoneTrial(start), null);
+  const one = play(start, [1]);
+  assert.deepEqual(model.stoneTrial(one), { won: true, opening: 1, nextTotal: 2 });
+  const two = play(advance(one), [1, 2]);
+  assert.equal(model.stoneTrial(two).nextTotal, 3);
+  const three = play(advance(two), [1]);
+  assert.deepEqual(model.stoneTrial(three), { won: false, opening: 0, nextTotal: 4 });
+  const four = advance(three);
+  const results = { '2:1': true, '2:2': true, '2:3': false };
+  assert.deepEqual(four.results, results);
+  assert.equal(model.hasPlayedStoneTotal(four, 1), true);
+  const failed = play(four, [1, 2]);
+  assert.deepEqual(model.stoneTrial(failed), { won: false, opening: 1, nextTotal: null });
+  const won = play(play(model.startStones(failed, failed), [1]), [2, 3]);
+  assert.deepEqual(model.stoneTrial(won), { won: true, opening: 1, nextTotal: 5 });
+  const otherLimit = model.startStones({ total: 4, limit: 3 }, won);
+  assert.equal(model.hasPlayedStoneTotal(otherLimit, 1), false);
+  const saved = JSON.parse(JSON.stringify(model.startStones({ total: 5, limit: 2 }, otherLimit)));
+  const snapshot = { params: definition.defaults, index: 0, stoneGame: saved };
+  assert.ok(model.validSnapshot(definition, snapshot));
+  assert.deepEqual(saved.results, { ...results, '2:4': true });
+  assert.equal(model.validSnapshot(definition, { ...snapshot, stoneGame: { ...saved, results: { '2:3': true } } }), false);
+  const largest = play(model.startStones({ total: 30, limit: 30 }), Array.from({ length: 30 }, (_, index) => index + 1));
+  assert.equal(model.stoneTrial(largest).nextTotal, null);
 });
 
 test('旧版爬杆逻辑在到顶时停止，保留白天、夜晚和位置记录', () => {
