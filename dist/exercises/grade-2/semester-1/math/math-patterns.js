@@ -5,6 +5,7 @@
   const exercise = window.EXERCISES.find(item => item.id === bridge.exerciseId);
   const { currentKey, schemaVersion, bankVersion } = exercise.storage;
   const groups = window.MathThinkingBank ?? window.MathPatternsBank;
+  const demoModel = window.MathThinkingDemoModel;
   const paperGroups = new Map((window.MathPatternsPaper ?? []).map(group => [group.id, group]));
   const { createStreak, createUpgradedStreak, emptyWork, isObject, validSteps, validWork } = window.MathPatternsModel;
   const earlierThinking = window.MathThinkingBankV1;
@@ -34,6 +35,10 @@
       if (!isObject(data) || !isObject(data.records) ||
           (data.currentQuestionId !== null && (!questions.has(data.currentQuestionId) ||
             !Object.hasOwn(data.records, data.currentQuestionId)))) return false;
+      if (demoModel && data.demos !== undefined && (!isObject(data.demos) || !Object.entries(data.demos).every(([id, snapshot]) => {
+        const entry = questions.get(id);
+        return entry && demoModel.validSnapshot(demoModel.create(entry.group.id, entry.question), snapshot);
+      }))) return false;
       const allowedGroups = groupsByPreviousVersion.get(expectedBankVersion);
       return Object.entries(data.records).every(([id, record]) => {
         const entry = questions.get(id);
@@ -60,6 +65,10 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
   let state = streak ? { round: null, history: [] } : { currentQuestionId: null, records: {} };
+  const demoPlayer = demoModel && window.MathThinkingDemoPlayer.createPlayer($('thinking-demo'), (id, snapshot) => {
+    (state.demos ??= {})[id] = snapshot;
+    save();
+  });
   let lastRaw = null;
   let blocked = false;
   let pendingBankVersion = null;
@@ -211,7 +220,11 @@
       const original = exercise.id === 'math-patterns' && group.questions.some(question => question.original) ? '＋原题' : '';
       const interactive = `${variants} 道变式${original}`;
       const paper = supplement ? ` · ${supplement.items.length} 组纸笔题` : '';
-      return questionGroup(group.id, `${group.title} · ${interactive}${paper}`, `<ul>${rows}</ul>${paperQuestions(supplement)}`);
+      const section = questionGroup(group.id, `${group.title} · ${interactive}${paper}`, `<ul>${rows}</ul>${paperQuestions(supplement)}`);
+      const example = demoPlayer && group.questions.find(question => question.original);
+      return example ? `<div class="thinking-category">
+        <button class="secondary thinking-play" type="button" data-demo-open="${example.id}"
+          aria-label="播放${escape(group.title)}演示"><span aria-hidden="true">▶</span> 播放</button>${section}</div>` : section;
     }).join('');
     const paperOnly = [...paperGroups.values()].filter(group => group.title).map(group =>
       questionGroup(group.id, `${group.title} · ${group.items.length} 组纸笔题`, paperQuestions(group))
@@ -291,6 +304,12 @@
   }, true);
 
   app.addEventListener('click', event => {
+    const play = event.target.closest('button[data-demo-open]');
+    if (play && demoPlayer) {
+      const { question, group } = questions.get(play.dataset.demoOpen);
+      demoPlayer.open(group.id, question, state.demos?.[question.id]);
+      return;
+    }
     const button = event.target.closest('button[data-open], button[data-action]');
     if (!button) return;
     const id = currentId();

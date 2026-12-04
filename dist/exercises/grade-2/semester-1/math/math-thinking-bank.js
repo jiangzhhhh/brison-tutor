@@ -3,7 +3,7 @@
 
   const step = (prompt, expression, answers, hint) => ({ prompt, expression, answers, hint, diagram: [] });
   const choose = (prompt, choices, answer, hint) => ({ ...step(prompt, '□', [answer], hint), choices });
-  const question = (id, title, prompt, steps, explanation) => ({ id, title, prompt, steps, explanation });
+  const question = (id, title, prompt, steps, explanation, demo) => ({ id, title, prompt, steps, explanation, ...(demo && { demo }) });
   const group = (id, title, [original, ...variants]) => ({ id, title, questions: [{ ...original, original: true }, ...variants] });
 
   function reverse(id, title, item, amount, end) {
@@ -12,7 +12,8 @@
     return question(id, title, `篮子里有一些${item}。第一次拿走当时的一半再多拿 ${amount} 个，第二次又拿走当时剩下的一半再多拿 ${amount} 个，最后还剩 ${end} 个。原来有多少个？`, [
       step('先倒推第二次拿之前的数量。', `（${end}＋${amount}）×2＝□（个）`, [middle], '先把多拿的加回来，得到拿走一半后本来应该剩下的数量，再乘 2。'),
       step('再倒推第一次拿之前的数量。', `（${middle}＋${amount}）×2＝□（个）`, [start], '第一次也做了同样的操作，按同样的顺序还原。'),
-    ], `倒推每一次都先加回 ${amount} 个，再把数量加倍。${end} → ${middle} → ${start}，原来有 ${start} 个。`);
+    ], `倒推每一次都先加回 ${amount} 个，再把数量加倍。${end} → ${middle} → ${start}，原来有 ${start} 个。`,
+    { rounds: 2, extra1: amount, extra2: amount, count: end });
   }
 
   function rectangles(id, rows, columns) {
@@ -22,7 +23,8 @@
       step('先只数左右边。沿着最上面一行，选一段连续的格子，共有几种选法？', '左右边有 □ 种选法', [widths], `宽 1 格有 ${columns} 种，宽 2 格有 ${columns - 1} 种……最宽时只有 1 种。`),
       step('再只数上下边。沿着最左边一列，选一段连续的格子，共有几种选法？', '上下边有 □ 种选法', [heights], `高 1 格有 ${rows} 种，高 2 格有 ${rows - 1} 种……最高时只有 1 种。`),
       step('把选定的左右边和上下边配起来。', `${widths}×${heights}＝□（个）`, [widths * heights], '每种左右边都可以搭配所有的上下边选法。'),
-    ], `左右边有 ${widths} 种选法，上下边有 ${heights} 种选法。任意搭配就得到一个长方形，共 ${widths * heights} 个。`), grid: { rows, columns } };
+    ], `左右边有 ${widths} 种选法，上下边有 ${heights} 种选法。任意搭配就得到一个长方形，共 ${widths * heights} 个。`,
+    { rows, columns }), grid: { rows, columns } };
   }
 
   const fruitPremise = '三个盒子分别装着全是苹果、全是橘子、苹果和橘子混在一起的水果。盒子上的「苹果」「橘子」「混合」三个标签都贴错了。';
@@ -33,7 +35,7 @@
       choose('贴「混合」的盒子实际装什么？', fruitTypes, answer, '「混合」是错标签。这盒只可能装摸到的这一种水果。'),
       choose(`贴「${other}」的盒子实际装什么？`, fruitTypes, 2, `只剩全是${other}和混合两种可能，贴「${other}」的盒子也贴错了。`),
       choose(`贴「${fruit}」的盒子实际装什么？`, fruitTypes, alternate, '排除前面已确定的两种内容。'),
-    ], `摸到${fruit}的这盒全是${fruit}。贴「${other}」的盒子只能是混合，贴「${fruit}」的盒子全是${other}。`);
+    ], `摸到${fruit}的这盒全是${fruit}。贴「${other}」的盒子只能是混合，贴「${fruit}」的盒子全是${other}。`, { box: 2, fruit: answer });
   }
 
   function stones(id, total, max) {
@@ -42,7 +44,7 @@
     return question(id, `${total} 颗石子怎么拿才能赢？`, `桌上有 ${total} 颗石子。两人轮流拿，每次至少拿 1 颗，最多拿 ${max} 颗，拿到最后一颗的人获胜。先手怎样拿才能保证赢？`, [
       step('先手第一次拿几颗？', '先拿 □ 颗', [first], `先手第一次拿完后，留下的数量应该能按每组 ${pair} 颗分完。`),
       step('对手之后拿 1 颗，你拿几颗？', '我拿 □ 颗', [max], `让对手拿的颗数加上你拿的颗数，合起来是 ${pair}。`),
-    ], `先拿 ${first} 颗，把剩下的分成每组 ${pair} 颗。以后对手拿几颗，就拿剩下的补成 ${pair} 颗。最后一组由先手拿完。`);
+    ], `先拿 ${first} 颗，把剩下的分成每组 ${pair} 颗。以后对手拿几颗，就拿剩下的补成 ${pair} 颗。最后一组由先手拿完。`, { total, limit: max });
   }
 
   function cake(id, cuts) {
@@ -50,7 +52,7 @@
     return question(id, `${cuts} 刀最多切成几块？`, `在一个方形蛋糕上用竖直的直刀切 ${cuts} 刀，切的过程中不能移动蛋糕块。最多能切成几块？`, [
       step(`第 ${cuts} 刀与前面的切线分别交在不同的点上。它最多能穿过几块蛋糕？`, '最多穿过 □ 块', [cuts], `这一刀最多遇到 ${cuts - 1} 个交点，交点把新切线分成一段一段。`),
       step('每穿过一块，就把它分成两块。现在最多有几块？', `${last}＋${cuts}＝□（块）`, [last + cuts], '每把一块分成两块，蛋糕总块数就增加 1 块。'),
-    ], `每条新切线都与前面的切线交在蛋糕内的不同点上时，第 ${cuts} 刀可以多切出 ${cuts} 块。最多有 ${last + cuts} 块。`);
+    ], `每条新切线都与前面的切线交在蛋糕内的不同点上时，第 ${cuts} 刀可以多切出 ${cuts} 块。最多有 ${last + cuts} 块。`, { cuts });
   }
 
   function flags(id, total, red, yellow) {
@@ -60,7 +62,8 @@
     return question(id, `${total} 人中有几人拿到两种旗？`, `${total} 人排队。第 1 人同时得到红旗和黄旗。相邻两面红旗之间隔 ${red - 1} 人，相邻两面黄旗之间隔 ${yellow - 1} 人。队伍里有几人同时得到两种旗？`, [
       step('每隔多少个位置会再次同时发两种旗？', '共同的步长是 □', [period], `红旗每次向后数 ${red} 个位置，黄旗每次向后数 ${yellow} 个位置。按两种步长数，找出两边第一次共同数到的距离。`),
       step('把第 1 人也算进去，一共有几人？', '共有 □ 人', [count], `从第 1 人开始，每次再向后数 ${period} 个位置，到队尾就停。`),
-    ], `从第 1 人开始，每隔 ${period} 个位置就同时发两种旗。得到两种旗的是第 ${Array.from({length: count}, (_, index) => 1 + index * period).join('、')} 人，共 ${count} 人。`);
+    ], `从第 1 人开始，每隔 ${period} 个位置就同时发两种旗。得到两种旗的是第 ${Array.from({length: count}, (_, index) => 1 + index * period).join('、')} 人，共 ${count} 人。`,
+    { total, red, yellow });
   }
 
   function queue(id, place, fast, middle, slow) {
@@ -68,7 +71,8 @@
       step('第一个人应该需要几分钟？', '第一个人需要 □ 分钟', [fast], '第一个人服务多久，后两人都要等多久。让服务时间最短的人先来。'),
       step('第二个人应该需要几分钟？', '第二个人需要 □ 分钟', [middle], '剩下两人中，先服务时间较短的人。'),
       step('第一个人不用等，第二个人和第三个人分别要等多久？把它们相加。', '总等待时间是 □ 分钟', [2 * fast + middle], `第二个人等 ${fast} 分钟。第三个人要等前两人的服务都结束。`),
-    ], `先 ${fast} 分钟，再 ${middle} 分钟，最后 ${slow} 分钟。三人的等待时间分别是 0、${fast}、${fast + middle} 分钟，合计 ${2 * fast + middle} 分钟。`);
+    ], `先 ${fast} 分钟，再 ${middle} 分钟，最后 ${slow} 分钟。三人的等待时间分别是 0、${fast}、${fast + middle} 分钟，合计 ${2 * fast + middle} 分钟。`,
+    { a: middle, b: slow, c: fast });
   }
 
   function animals(id, heads, feet, two = '鸡', four = '兔') {
@@ -77,7 +81,8 @@
       step(`如果全是${two}，会有多少条腿？`, `${heads}×2＝□（条）`, [heads * 2], `${two}每只有两条腿。`),
       step(`把一只${two}换成一只${four}，就多出 2 条腿。需要换几只？`, `（${feet}－${heads * 2}）÷2＝□（只）`, [extra / 2], '先算真正的腿数比假设的多几条，再看能分成几个 2 条。'),
       step(`剩下的是${two}。还有几只？`, `${heads}－${extra / 2}＝□（只）`, [heads - extra / 2], `总只数减去${four}的只数。`),
-    ], `先假设全是${two}。实际多了 ${extra} 条腿，每只${four}多 2 条，所以${four}有 ${extra / 2} 只，${two}有 ${heads - extra / 2} 只。`);
+    ], `先假设全是${two}。实际多了 ${extra} 条腿，每只${four}多 2 条，所以${four}有 ${extra / 2} 只，${two}有 ${heads - extra / 2} 只。`,
+    { total: heads, feet, species: two === '鸭' ? 1 : four === '羊' ? 2 : 0 });
   }
 
   function age(id, older, younger, times) {
@@ -87,7 +92,8 @@
       step('每年两人都长 1 岁，两人的年龄一直相差多少？', `${older}－${younger}＝□（岁）`, [difference], '用大人的年龄减去小朋友的年龄。'),
       step(`到那一年，小朋友的年龄是 1 份，大人的年龄是 ${times} 份。小朋友几岁？`, `${difference}÷${times - 1}＝□（岁）`, [target], `去掉两人共有的 1 份，年龄差就是 ${times - 1} 份。`),
       step('从现在的小朋友年龄长到那一岁，需要几年？', `${target}－${younger}＝□（年）`, [target - younger], '用目标年龄减去现在的年龄。'),
-    ], `年龄差一直是 ${difference} 岁。达到 ${times} 倍时，小朋友 ${target} 岁，所以还要等 ${target - younger} 年。`);
+    ], `年龄差一直是 ${difference} 岁。达到 ${times} 倍时，小朋友 ${target} 岁，所以还要等 ${target - younger} 年。`,
+    { older, younger, ratio: times });
   }
 
   function climb(id, height, up, down) {
@@ -96,7 +102,7 @@
     return question(id, `爬上 ${height} 米高的杆要几天？`, `猴子爬一根 ${height} 米高的杆。每天白天上爬 ${up} 米，晚上下滑 ${down} 米。白天一旦到顶就下杆。第几天能到顶？`, [
       step('在到顶前，经过一个白天和一个晚上，实际升高几米？', `${up}－${down}＝□（米）`, [net], '白天上爬的高度减去晚上滑下的高度。'),
       step('到顶的最后一天只用白天上爬。第几天能到顶？', '第 □ 天', [days], `最后一天只要再爬 ${up} 米。先看哪天早晨已经离顶端不超过 ${up} 米。`),
-    ], `到顶前每天留下 ${net} 米的高度。第 ${days} 天一早在 ${(days - 1) * net} 米处，白天就能到顶。`);
+    ], `到顶前每天留下 ${net} 米的高度。第 ${days} 天一早在 ${(days - 1) * net} 米处，白天就能到顶。`, { height, up, down });
   }
 
   function spacing(id, trees, gap, inverse = false) {
@@ -110,7 +116,8 @@
       inverse
         ? step('间隔数和树的棵数相差 1。算树的棵数。', `${trees - 1}＋1＝□（棵）`, [trees], '两端都栽，起点还有一棵树。')
         : step('用间隔数和每个间隔的长度求全长。', `${trees - 1}×${gap}＝□（米）`, [length], '把所有间隔的长度加起来。'),
-    ], `两端都栽树，${trees} 棵树之间有 ${trees - 1} 个间隔。每个间隔 ${gap} 米，路长 ${length} 米。`);
+    ], `两端都栽树，${trees} 棵树之间有 ${trees - 1} 个间隔。每个间隔 ${gap} 米，路长 ${length} 米。`,
+    { known: Number(inverse), number: inverse ? length : trees, gap });
   }
 
   function balance(id, more, less, item, unit) {
@@ -118,7 +125,7 @@
     return question(id, `给几${unit}${item}才能一样多？`, `哥哥有 ${more} ${unit}${item}，弟弟有 ${less} ${unit}。哥哥给弟弟几${unit}，两人就一样多？`, [
       step(`转给弟弟前，哥哥比弟弟多几${unit}？`, `${more}－${less}＝□（${unit}）`, [difference], '先比较两人的数量。'),
       step(`每给 1 ${unit}，哥哥少 1 ${unit}，弟弟多 1 ${unit}。要给几${unit}？`, `${difference}÷2＝□（${unit}）`, [difference / 2], '每转移一次，两人的差就缩小 2。'),
-    ], `哥哥比弟弟多 ${difference} ${unit}。转移 ${difference / 2} ${unit}，两人各有 ${(more + less) / 2} ${unit}。`);
+    ], `哥哥比弟弟多 ${difference} ${unit}。转移 ${difference / 2} ${unit}，两人各有 ${(more + less) / 2} ${unit}。`, { more, less, unit });
   }
 
   function sumAndGap(id, total, difference, item, unit) {
@@ -127,7 +134,8 @@
       step(`先从总数里减去小安多出来的部分，还剩几${unit}？`, `${total}－${difference}＝□（${unit}）`, [total - difference], '减掉两人不一样多的那一段，剩下两份同样多。'),
       step(`把剩下的数量平均分两份，算小文有几${unit}。`, `${total - difference}÷2＝□（${unit}）`, [less], '小文有其中的一份。'),
       step(`算小安有几${unit}。`, `${less}＋${difference}＝□（${unit}）`, [less + difference], '小安在同样多的一份上还有那段多出来的。'),
-    ], `两份一样多的部分合起来是 ${total - difference} ${unit}。小文有 ${less} ${unit}，小安有 ${less + difference} ${unit}。`);
+    ], `两份一样多的部分合起来是 ${total - difference} ${unit}。小文有 ${less} ${unit}，小安有 ${less + difference} ${unit}。`,
+    { total, difference, unit });
   }
 
   function linked(id, first, times, gap, item, verb = '少') {
@@ -137,7 +145,8 @@
       step('先求小明有几张。', `${first}×${times}＝□（张）`, [second], `小明有 ${times} 个 ${first} 张。`),
       step('再求小刚有几张。', `${second}${verb === '多' ? '＋' : '－'}${gap}＝□（张）`, [third], `把小刚和小明的数量比较。小刚比小明${verb} ${gap} 张。`),
       step('把三个人的数量加起来。', `${first}＋${second}＋${third}＝□（张）`, [first + second + third], '题目问的是三个人的总数。'),
-    ], `小红 ${first} 张，小明 ${second} 张，小刚 ${third} 张。相加是 ${first + second + third} 张。`);
+    ], `小红 ${first} 张，小明 ${second} 张，小刚 ${third} 张。相加是 ${first + second + third} 张。`,
+    { first, times, gap, sign: Number(verb === '多') });
   }
 
   const initialGroups = [
@@ -213,7 +222,8 @@
         `先加回多拿的 ${extra} 个，这时正好是拿之前的一半，所以再加倍。`);
     });
     return question(id, title, `盒里有一些${item}。每次都拿走当时的一半，再多拿一些。第 1 次到第 ${extras.length} 次分别多拿 ${extras.join('、')} 个，最后剩 ${remaining} 个。原来有多少个？`, steps,
-      `从最后一次往前算，每次先加回多拿的，再加倍。${chain.join(' → ')}，所以原来有 ${count} 个。`);
+      `从最后一次往前算，每次先加回多拿的，再加倍。${chain.join(' → ')}，所以原来有 ${count} 个。`,
+      { rounds: extras.length, count: remaining, ...Object.fromEntries(extras.map((extra, index) => [`extra${index + 1}`, extra])) });
   }
 
   function countTrees(id, title, length, gap, edges, rule) {
@@ -222,7 +232,8 @@
     return question(id, title, `一条 ${length} 米长的直路，每隔 ${gap} 米留一个栽树的位置。${rule}要栽几棵？`, [
       step('这条路一共有几个间隔？', `${length}÷${gap}＝□（个）`, [intervals], '先按间隔长度把全长分成相等的几段。'),
       step('根据两端的要求，数实际栽树的位置。', '要栽 □ 棵', [trees], '可以先想象两端都栽，再把题目规定不栽的端点去掉。'),
-    ], `全路有 ${intervals} 个间隔。两头都算时有 ${intervals + 1} 个位置，按要求去掉 ${2 - edges} 个端点，剩 ${trees} 棵。`);
+    ], `全路有 ${intervals} 个间隔。两头都算时有 ${intervals + 1} 个位置，按要求去掉 ${2 - edges} 个端点，剩 ${trees} 棵。`,
+    { known: 1, number: length, gap, ends: edges });
   }
 
   function equalAfter(id, title, more, less, targetGap) {
@@ -231,7 +242,8 @@
     return question(id, title, `姐姐有 ${more} 张贴纸，弟弟有 ${less} 张。姐姐给弟弟一些，之后姐姐比弟弟多 ${targetGap} 张。姐姐给了几张？`, [
       step('先算原来的差要缩小多少张。', `${difference}－${targetGap}＝□（张）`, [difference - targetGap], `原来相差 ${difference} 张，给完还差 ${targetGap} 张。`),
       step('每送一张，差就缩小 2 张。送了几张？', `${difference - targetGap}÷2＝□（张）`, [move], '姐姐少 1 张，弟弟同时多 1 张，差就少 2 张。'),
-    ], `送完姐姐有 ${more - move} 张，弟弟有 ${less + move} 张，正好相差 ${targetGap} 张，所以送了 ${move} 张。`);
+    ], `送完姐姐有 ${more - move} 张，弟弟有 ${less + move} 张，正好相差 ${targetGap} 张，所以送了 ${move} 张。`,
+    { more, less, targetGap, unit: '张', giver: '姐姐' });
   }
 
   const additions = {
