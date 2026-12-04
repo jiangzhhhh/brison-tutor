@@ -137,6 +137,8 @@
           animate(element, [{ transform: start, opacity: 0.22 }, { transform: 'none', opacity: 1 }], 460, delay);
           continue;
         }
+        // 已插好的旗跟着所属编号移动，避免父子元素重复平移。
+        if (effect === 'flag') continue;
         const x = old.x - now.x;
         const y = old.y - now.y;
         if (Math.abs(x) > 1 || Math.abs(y) > 1) {

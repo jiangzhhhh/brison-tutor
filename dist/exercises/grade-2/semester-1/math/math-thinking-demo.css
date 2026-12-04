@@ -514,6 +514,23 @@
 }
 
 .demo-flags, .demo-animals { display: grid; grid-template-columns: repeat(auto-fit, minmax(36px, 1fr)); gap: 5px; }
+.demo-flags-by-period {
+  --flag-slot: 36px;
+  --flag-gap: 5px;
+  display: grid;
+  gap: 8px;
+  width: min(100%, calc(var(--flag-period) * (var(--flag-slot) + var(--flag-gap)) - var(--flag-gap) + 12px));
+  margin-inline: auto;
+}
+.demo-flag-period {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--flag-slot), 1fr));
+  gap: var(--flag-gap);
+  padding: 5px;
+  border: 1px solid var(--project-border);
+  border-radius: 10px;
+  background: var(--project-soft);
+}
 .demo-flag-person, .demo-animal {
   display: grid;
   place-items: center;
@@ -657,4 +674,6 @@
   .demo-scale-step [data-demo-visual]:not(:empty) { margin-top: 6px; }
   .demo-buttons.demo-scale-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .demo-scale-actions [data-scale-reset] { justify-self: stretch; }
+  .demo-flags-by-period { --flag-slot: 32px; --flag-gap: 2px; }
+  .demo-flag-period .demo-flag-person { padding-block: 3px; line-height: 1.3; }
 }

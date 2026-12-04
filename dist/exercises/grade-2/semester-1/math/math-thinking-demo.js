@@ -187,18 +187,24 @@
     </div>`;
   }
 
-  function flagsGraphic({ people, highlight }) {
+  function flagsGraphic({ people, highlight, period }) {
     let redOrder = 0;
     let yellowOrder = 0;
     const flag = (color, label, index, order) => `<i class="demo-flag ${color}" data-motion="${color}-${index}" data-motion-effect="flag"
       data-motion-delay="${order * 280}"><span class="sr-only">${label}</span></i>`;
-    return `<div class="demo-flags" role="group" aria-label="每个人领到的旗">
-      ${people.map(({ index, red, yellow }) => `<div class="demo-flag-person${highlight && red && yellow ? ' both' : ''}"
+    const person = ({ index, red, yellow }) => `<div class="demo-flag-person${highlight && red && yellow ? ' both' : ''}"
         data-motion="person-${index}" data-motion-state="${highlight && red && yellow}">
         <div class="demo-flag-pair">${red ? flag('red', '红旗', index, redOrder++) : ''}${yellow ? flag('yellow', '黄旗', index, yellowOrder++) : ''}</div>
         <span>${index}</span>
-      </div>`).join('')}
-    </div>`;
+      </div>`;
+    if (!period) return `<div class="demo-flags" role="group" aria-label="每个人领到的旗">${people.map(person).join('')}</div>`;
+    const groups = [];
+    for (let start = 0; start < people.length; start += period) {
+      const end = Math.min(start + period, people.length);
+      groups.push(`<div class="demo-flag-period" role="group" aria-label="第 ${start + 1} 人到第 ${end} 人">
+        ${people.slice(start, end).map(person).join('')}</div>`);
+    }
+    return `<div class="demo-flags-by-period" style="--flag-period:${period}" role="group" aria-label="每 ${period} 个位置一组">${groups.join('')}</div>`;
   }
 
   function waitingGraphic({ rows, duration }) {

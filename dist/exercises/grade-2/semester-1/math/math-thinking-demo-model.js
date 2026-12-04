@@ -429,18 +429,22 @@
 
   function flags({ total, red, yellow, redStart, yellowStart }, preset) {
     if (redStart > total || yellowStart > total) return '第一次发旗的位置要在队伍里。';
+    let period = red;
+    while (period % yellow !== 0) period += red;
+    const groupByPeriod = period < total;
     const numbers = range(total).map(index => index + 1);
     const gets = (index, start, gap) => index >= start && (index - start) % gap === 0;
-    const display = phase => ({ kind: 'flags', highlight: phase === 3, people: numbers.map(index => ({
+    const display = phase => ({ kind: 'flags', highlight: phase === 3, period: phase === 3 && groupByPeriod ? period : 0, people: numbers.map(index => ({
       index, red: phase >= 1 && gets(index, redStart, red), yellow: phase >= 2 && gets(index, yellowStart, yellow),
     })) });
     const both = numbers.filter(index => gets(index, redStart, red) && gets(index, yellowStart, yellow));
+    const result = both.length ? (preset.first ? `第一次重合在第 ${both[0]} 人。` : `第 ${both.join('、')} 人，共 ${both.length} 人。`)
+      : '这列队伍里没有同时拿到两种旗的人。';
     return [
       frame('先给每个人编号', `从 1 数到 ${total}。`, display(0)),
       frame('沿队伍发红旗', `从第 ${redStart} 人起，每次向后走 ${red} 个位置。`, display(1)),
       frame('再沿队伍发黄旗', `从第 ${yellowStart} 人起，每次向后走 ${yellow} 个位置。`, display(2)),
-      frame('找同时拿到两种旗的人', both.length ? (preset.first ? `第一次重合在第 ${both[0]} 人。` :
-        `第 ${both.join('、')} 人，共 ${both.length} 人。`) : '这列队伍里没有同时拿到两种旗的人。', display(3)),
+      frame('找同时拿到两种旗的人', `${groupByPeriod ? `每 ${period} 个位置一组。` : ''}${result}`, display(3)),
     ];
   }
 

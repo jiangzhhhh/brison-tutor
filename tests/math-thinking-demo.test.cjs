@@ -49,6 +49,29 @@ test('图示随推理改变，展示增减、天平筛选与等待区间', () =>
   assert.deepEqual(sorted.rows.map(row => row[2]), [0, 2, 7]);
 });
 
+test('两色旗发完后按共同周期对齐，发旗步骤和重合编号保持正确', () => {
+  const definition = demo('flags-thirty');
+  const { build, defaults } = definition;
+  const overlaps = ({ people }) => people.filter(({ red, yellow }) => red && yellow).map(({ index }) => index);
+  const frames = build(defaults);
+  assert.deepEqual(frames.map(frame => frame.visual.period), [0, 0, 0, 12]);
+  assert.deepEqual(overlaps(frames[1].visual), []);
+  assert.deepEqual(overlaps(frames[2].visual), [1, 13, 25]);
+  assert.deepEqual(overlaps(frames.at(-1).visual), [1, 13, 25]);
+  const offset = build({ ...defaults, yellowStart: 2 }).at(-1);
+  assert.equal(offset.visual.period, 12);
+  assert.deepEqual(overlaps(offset.visual), [10, 22]);
+  const smaller = build({ ...defaults, red: 2, yellow: 3 }).at(-1);
+  assert.equal(smaller.visual.period, 6);
+  assert.deepEqual(overlaps(smaller.visual), [1, 7, 13, 19, 25]);
+  const alternating = build({ ...defaults, red: 2, yellow: 2, yellowStart: 2 }).at(-1);
+  assert.equal(alternating.visual.period, 2);
+  assert.deepEqual(overlaps(alternating.visual), []);
+  const short = build({ ...defaults, total: 12 }).at(-1);
+  assert.equal(short.visual.period, 0);
+  assert.deepEqual(overlaps(short.visual), [1]);
+});
+
 test('倒推把每个动作拆开，切到正推时经过同一组数量', () => {
   const { defaults, build } = demo('reverse-apples');
   const counts = frames => frames.map(({ visual }) => visual.count);
