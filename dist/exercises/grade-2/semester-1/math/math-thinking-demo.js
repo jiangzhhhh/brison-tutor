@@ -177,6 +177,19 @@
     <span class="demo-ball demo-scale-ghost" data-scale-ghost aria-hidden="true" hidden></span>`;
   }
 
+  function candyGameMarkup() {
+    return `<div class="demo-candy-board" data-candy-board>
+      <div class="demo-candy-tray">
+        <div class="demo-candy-tray-label"><span data-pinyin>哥哥</span><strong data-candy-count="older"></strong></div>
+        <div class="demo-candy-pile" data-candy-pile="older" role="group" aria-label="哥哥的糖果"></div>
+      </div>
+      <div class="demo-candy-tray">
+        <div class="demo-candy-tray-label"><span data-pinyin>弟弟</span><strong data-candy-count="younger"></strong></div>
+        <div class="demo-candy-pile" data-candy-pile="younger" role="group" aria-label="弟弟的糖果"></div>
+      </div>
+    </div>`;
+  }
+
   function stonesGraphic({ count, pair, moved, name }) {
     const dots = (amount, start) => Array.from({ length: amount }, (_, index) => `<i data-motion="stone-${start + index}"></i>`).join('');
     return `<div class="demo-stones">
@@ -488,6 +501,7 @@
     let cakeCursor = [0.5, 0.5];
     const find = selector => dialog.querySelector(selector);
     const annotate = node => window.PinyinAid.annotate(node);
+    const candyPile = side => find(`[data-candy-pile="${side}"]`);
 
     function save() {
       const snapshot = { params: { ...active.params }, index: active.index };
@@ -495,7 +509,149 @@
       if (active.stoneGame) snapshot.stoneGame = active.stoneGame;
       if (active.scaleGame) snapshot.scaleGame = active.scaleGame;
       if (active.cakeGame) snapshot.cakeGame = active.cakeGame;
+      if (active.definition.candyGame) {
+        snapshot.candyTransfers = active.candyTransfers;
+        if (active.candySelected.length) snapshot.candySelected = active.candySelected;
+        if (active.candyLastBatch) snapshot.candyLastBatch = active.candyLastBatch;
+      }
       onSave(active.id, snapshot);
+    }
+
+    function drawCandyPile(pile, ids, paired, owner) {
+      const keep = new Set(ids);
+      const pieces = new Map();
+      for (const piece of [...pile.children]) {
+        const id = Number(piece.dataset.candyId);
+        if (keep.has(id)) pieces.set(id, piece);
+        else piece.remove();
+      }
+      ids.forEach((id, index) => {
+        let item = pieces.get(id);
+        if (!item) {
+          item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'demo-candy-slot';
+          item.dataset.candyId = id;
+          const piece = document.createElement('span');
+          piece.className = 'demo-candy-piece';
+          item.append(piece);
+        }
+        const number = index + 1;
+        const piece = item.firstElementChild;
+        piece.textContent = number;
+        piece.classList.toggle('surplus', index >= paired);
+        item.setAttribute('aria-label', `选择${owner}的 ${number} 号糖果`);
+        item.setAttribute('aria-pressed', String(active.candySelected.includes(id)));
+        const current = pile.children[index];
+        if (current !== item) pile.insertBefore(item, current ?? null);
+      });
+    }
+
+    function describeCandyGap(gap) {
+      if (gap === 0) return '一样多';
+      return `${gap > 0 ? '哥哥' : '弟弟'}多 ${Math.abs(gap)} 颗`;
+    }
+
+    function drawCandyGame() {
+      const { params, candyTransfers, candySelected, candyLastBatch } = active;
+      const piles = model.candyPiles(params, candyTransfers);
+      const older = piles.older.length;
+      const younger = piles.younger.length;
+      const gap = older - younger;
+      const amount = Math.abs(candyLastBatch);
+      const fromOlder = candyLastBatch > 0;
+      find('[data-candy-count="older"]').textContent = `${older} 颗`;
+      find('[data-candy-count="younger"]').textContent = `${younger} 颗`;
+      drawCandyPile(candyPile('older'), piles.older, younger, '哥哥');
+      drawCandyPile(candyPile('younger'), piles.younger, older, '弟弟');
+      const status = find('[data-demo-frame]');
+      const currentGap = describeCandyGap(gap);
+      status.querySelector('h3').textContent = currentGap;
+      const previousGap = describeCandyGap(gap + 2 * candyLastBatch);
+      const feedback = amount ? `${fromOlder ? '哥哥给弟弟' : '弟弟给哥哥'} ${amount} 颗。${previousGap} → ${currentGap}。` : '';
+      const goal = params.targetGap ? `目标是哥哥多 ${params.targetGap} 颗。` : '';
+      status.querySelector('p').textContent = `${goal}${feedback || '从任意一边选糖，可以多选。'}`;
+      find('[data-candy-counts]').textContent = `哥哥 ${older} 颗，弟弟 ${younger} 颗。`;
+      const confirm = find('[data-candy-give]');
+      const selectedCount = candySelected.length;
+      const source = model.candySelectionSide(piles, candySelected);
+      if (source === 'younger') confirm.textContent = '给哥哥';
+      else confirm.textContent = selectedCount ? `给弟弟 ${selectedCount} 颗` : '确认给出';
+      confirm.setAttribute('aria-disabled', String(selectedCount === 0));
+      find('[data-candy-reset]').setAttribute('aria-disabled', String(amount === 0 && selectedCount === 0));
+      annotate(status);
+      annotate(find('.demo-controls'));
+    }
+
+    function selectCandy(side, id) {
+      const { params, candyTransfers, candySelected } = active;
+      const piles = model.candyPiles(params, candyTransfers);
+      const selected = piles[side].includes(candySelected[0]) ? candySelected : [];
+      active.candySelected = selected.includes(id) ? selected.filter(candy => candy !== id) : [...selected, id];
+      drawCandyGame();
+      save();
+    }
+
+    function animateCandyTransfers(starts, destination) {
+      const body = find('.demo-body');
+      const scrollTop = body.scrollTop;
+      destination.lastElementChild.firstElementChild.scrollIntoView({ block: 'nearest' });
+      const viewport = body.getBoundingClientRect();
+      const tray = destination.getBoundingClientRect();
+      const scroll = body.scrollTop - scrollTop;
+      starts.forEach(({ id, x, y }, index) => {
+        const candy = destination.querySelector(`[data-candy-id="${id}"] .demo-candy-piece`);
+        const bounds = candy.getBoundingClientRect();
+        if (bounds.top < Math.max(viewport.top, tray.top) - 1 || bounds.bottom > Math.min(viewport.bottom, tray.bottom) + 1) return;
+        const startY = Math.max(viewport.top + bounds.height / 2, Math.min(viewport.bottom - bounds.height / 2, y - scroll));
+        const flying = candy.cloneNode(true);
+        flying.classList.add('flying');
+        flying.setAttribute('aria-hidden', 'true');
+        flying.style.left = `${bounds.left}px`;
+        flying.style.top = `${bounds.top}px`;
+        find('[data-candy-board]').append(flying);
+        const flight = animator.fly(flying, { x: x - bounds.width / 2, y: startY - bounds.height / 2 }, Math.min(index, 5) * 65);
+        if (!flight) {
+          flying.remove();
+          return;
+        }
+        const slot = candy.parentElement;
+        slot.style.visibility = 'hidden';
+        const finish = () => {
+          flying.remove();
+          slot.style.visibility = '';
+        };
+        flight.finished.then(finish, finish);
+      });
+    }
+
+    function changeCandyMove(transfers, starts = [], from) {
+      animator.cancel();
+      active.candyTransfers = transfers;
+      active.candySelected = [];
+      active.candyLastBatch = from === 'younger' ? -starts.length : starts.length;
+      drawCandyGame();
+      if (starts.length) animateCandyTransfers(starts, candyPile(from === 'older' ? 'younger' : 'older'));
+      else {
+        candyPile('older').scrollTop = 0;
+        candyPile('younger').scrollTop = 0;
+      }
+      save();
+    }
+
+    function giveCandy() {
+      const { params, candyTransfers, candySelected } = active;
+      const side = model.candySelectionSide(model.candyPiles(params, candyTransfers), candySelected);
+      if (!side) return;
+      const source = candyPile(side);
+      const { top, bottom } = source.getBoundingClientRect();
+      const starts = candySelected.map(id => {
+        const piece = source.querySelector(`[data-candy-id="${id}"] .demo-candy-piece`);
+        const { x, y, width, height } = piece.getBoundingClientRect();
+        return { id, x: x + width / 2, y: Math.max(top, Math.min(bottom, y + height / 2)) };
+      });
+      const moves = side === 'older' ? candySelected : candySelected.map(id => -id);
+      changeCandyMove([...candyTransfers, ...moves], starts, side);
     }
 
     function cakePoint(board, event) {
@@ -934,6 +1090,10 @@
     }
 
     function draw(previous) {
+      if (active.definition.candyGame) {
+        drawCandyGame();
+        return;
+      }
       if (active.cakeGame) {
         drawCakeGame();
         return;
@@ -997,8 +1157,17 @@
       active.params = params;
       active.index = 0;
       active.frames = frames;
+      if (definition.candyGame) {
+        animator.cancel();
+        active.candyTransfers = [];
+        active.candySelected = [];
+        active.candyLastBatch = 0;
+        candyPile('older').scrollTop = 0;
+        candyPile('younger').scrollTop = 0;
+      }
       draw();
       save();
+      return true;
     }
 
     function chooseLabel(button) {
@@ -1076,28 +1245,38 @@
       const game = active.stoneGame;
       const weighingGame = active.scaleGame;
       const cakeGame = active.cakeGame;
+      const candyGame = definition.candyGame;
+      if (candyGame) {
+        active.candyTransfers = model.candyTransfersFromSnapshot(snapshot);
+        active.candySelected = [].concat(snapshot.candySelected ?? []);
+        active.candyLastBatch = snapshot.candyLastBatch ?? Math.sign(active.candyTransfers.at(-1) ?? 0);
+      }
+      const gameSettings = game || cakeGame || candyGame;
+      const showQuestionBelow = weighingGame || cakeGame;
       cakeCursor = [0.5, 0.5];
       dialog.classList.toggle('demo-scale-dialog', Boolean(weighingGame));
       dialog.classList.toggle('demo-cake-dialog', Boolean(cakeGame));
+      dialog.classList.toggle('demo-candy-dialog', Boolean(candyGame));
       const displayedFields = weighingGame ? [] : cakeGame ? fields.filter(field => field.id === 'cuts')
         : game ? fields.filter(field => field.id !== 'opponent') : fields;
       const original = `<details class="demo-original"><summary data-pinyin>查看题目</summary><p data-pinyin>${html(question.prompt)}</p></details>`;
       dialog.innerHTML = `
         <header class="demo-header"><h2 id="thinking-demo-title" data-pinyin>${game ? '轮流拿石子' : html(question.title)}</h2>
           <button class="secondary" type="button" data-demo-close autofocus>关闭</button></header>
-        <div class="demo-body" role="region" aria-label="${game || weighingGame || cakeGame ? '游戏内容' : '演示内容'}" tabindex="0">
-          ${weighingGame || cakeGame ? '' : original}
-          ${displayedFields.length ? `<details class="demo-parameters"><summary data-pinyin>${game || cakeGame ? '游戏设置' : '演示参数'}</summary>
+        <div class="demo-body" role="region" aria-label="${gameSettings || weighingGame ? '游戏内容' : '演示内容'}" tabindex="0">
+          ${showQuestionBelow ? '' : original}
+          ${displayedFields.length ? `<details class="demo-parameters"><summary data-pinyin>${gameSettings ? '游戏设置' : '演示参数'}</summary>
             <form data-demo-form><div class="demo-fields">${displayedFields.map(field => fieldMarkup(field, cakeGame ? cakeGame.limit : (game ?? params)[field.id])).join('')}</div>
-            <button class="secondary" type="submit">${game || cakeGame ? '应用设置并开局' : '应用参数'}</button></form></details>` : ''}
+            <button class="secondary" type="submit">${gameSettings ? '应用设置并开局' : '应用参数'}</button></form></details>` : ''}
           <p class="demo-error" data-demo-error data-pinyin role="alert" hidden></p>
           ${directional ? `<div class="demo-directions" role="group" aria-label="推算方向">
             <button class="secondary" type="button" data-demo-direction="0" data-pinyin>倒推</button>
             <button class="secondary" type="button" data-demo-direction="1" data-pinyin>正推</button>
           </div>` : ''}
           <section class="demo-step${weighingGame ? ' demo-scale-step' : ''}${cakeGame ? ' demo-cake-step' : ''}">
-            <div data-demo-frame role="status" aria-atomic="true"><h3 data-pinyin></h3><p data-pinyin></p></div>
-            <div data-demo-visual>${cakeGame ? cakeGameMarkup() : weighingGame ? scaleGameMarkup() : game ? `<div class="demo-stone-field" style="--stone-turn-duration:${stoneTurnDuration}ms">
+            <div data-demo-frame role="status" aria-atomic="true"><h3 data-pinyin></h3><p data-pinyin></p>
+              ${candyGame ? '<span class="sr-only" data-candy-counts></span>' : ''}</div>
+            <div data-demo-visual>${candyGame ? candyGameMarkup() : cakeGame ? cakeGameMarkup() : weighingGame ? scaleGameMarkup() : game ? `<div class="demo-stone-field" style="--stone-turn-duration:${stoneTurnDuration}ms">
               <div class="demo-stone-board" role="group" aria-label="桌上的石子">
                 <div class="demo-stone-lane demo-stone-remainder">
                   <div class="demo-stone-grid"></div>
@@ -1112,10 +1291,12 @@
               <button class="secondary demo-stone-first" type="button" data-demo-stone-first data-pinyin hidden>从 1 颗开始</button>
             </div>` : ''}</div>
           </section>
-          ${weighingGame || cakeGame ? original : ''}
+          ${showQuestionBelow ? original : ''}
         </div>
         <footer class="demo-controls${game ? ' demo-stone-controls' : ''}${weighingGame ? ' demo-scale-controls' : ''}">
-          ${cakeGame ? `<span class="meta" data-cake-position data-pinyin></span>
+          ${candyGame ? `<div class="demo-buttons demo-candy-actions"><button class="secondary" type="button" data-candy-reset data-pinyin>重来</button>
+          <button class="primary" type="button" data-candy-give data-pinyin>确认给出</button></div>`
+          : cakeGame ? `<span class="meta" data-cake-position data-pinyin></span>
           <div class="demo-buttons demo-cake-actions"><button class="secondary" type="button" data-cake-reset data-pinyin>重来</button>
           <button class="secondary" type="button" data-cake-undo data-pinyin>撤销一刀</button></div>`
           : weighingGame ? `<div class="demo-buttons demo-scale-actions" data-pinyin>
@@ -1135,6 +1316,9 @@
       if (form && !game && !cakeGame) updateFields(form);
       dialog.showModal();
       draw();
+      if (candyGame && active.candySelected.length) {
+        find('[data-candy-pile] [aria-pressed="true"]').scrollIntoView({ block: 'nearest' });
+      }
       annotate(dialog);
       if (weighingGame && !snapshot.scaleGame) save();
     }
@@ -1149,6 +1333,13 @@
         return;
       }
       if (!active) return;
+      if (active.definition.candyGame) {
+        if (button.getAttribute('aria-disabled') === 'true') return;
+        if (button.hasAttribute('data-candy-id')) selectCandy(button.parentElement.dataset.candyPile, Number(button.dataset.candyId));
+        if (button.hasAttribute('data-candy-give')) giveCandy();
+        if (button.hasAttribute('data-candy-reset')) changeCandyMove([]);
+        return;
+      }
       if (active.cakeGame) {
         if (button.getAttribute('aria-disabled') === 'true') return;
         if (button.hasAttribute('data-cake-reset')) editCakeGame([]);
@@ -1193,7 +1384,7 @@
       const form = event.target.closest('[data-demo-form]');
       if (!form) return;
       syncRange(event.target);
-      if (active.stoneGame || active.cakeGame) return;
+      if (active.stoneGame || active.cakeGame || active.definition.candyGame) return;
       stop();
       updateControls();
       updateFields(form);
@@ -1220,13 +1411,16 @@
         return;
       }
       stop();
-      updateControls();
+      if (!active.definition.candyGame) updateControls();
       const params = { ...active.params };
       for (const { id } of active.definition.fields) {
         const field = form.elements[id];
         if (!field.disabled) params[id] = Number(field.value);
       }
-      changeParameters(params);
+      if (changeParameters(params) && active.definition.candyGame) {
+        form.closest('details').open = false;
+        find('[data-candy-give]').focus({ preventScroll: true });
+      }
     });
     dialog.addEventListener('close', () => {
       // 上一次关闭事件可能在下一次打开之后才派发。

@@ -100,6 +100,59 @@ test('种树演示按已知条件展示树、间隔和路长，直路与环路�
   assert.match(zeroTrees.at(-1).detail, /剩 0 棵/);
 });
 
+test('给糖果可双向多选、越过目标和给完，合计不变且可恢复进度', () => {
+  const definition = demo('balance-candies');
+  const params = definition.defaults;
+  const saved = { params, index: 0 };
+  assert.ok(model.validSnapshot(definition, saved));
+  for (let moved = 0; moved <= 6; moved++) {
+    const state = model.balanceTransfer(params, moved);
+    assert.deepEqual(state, { giver: 24 - moved, receiver: 12 + moved, gap: 12 - moved * 2, limit: 6 });
+    assert.ok(model.validSnapshot(definition, { ...saved, candyMoved: moved }));
+  }
+  assert.deepEqual(model.candyCounts(params, 8), { giver: 16, receiver: 20, gap: -4 });
+  assert.deepEqual(model.candyCounts(params, 24), { giver: 0, receiver: 36, gap: -36 });
+  assert.equal(model.candyCounts(params, 25), null);
+  assert.equal(model.validSnapshot(definition, { ...saved, candyMoved: 25 }), false);
+  assert.ok(model.validSnapshot(definition, { ...saved, candyTransfers: [1, 2, 3, 4, 5, 6, 7, 8], candyLastBatch: 8, candySelected: [9, 10] }));
+  const candyTransfers = [4, 21];
+  assert.ok(model.validSnapshot(definition, { ...saved, candyTransfers }));
+  assert.ok(model.validSnapshot(definition, { ...saved, candyTransfers, candySelected: 7 }));
+  assert.ok(model.validSnapshot(definition, { ...saved, candyTransfers, candySelected: [7, 9], candyLastBatch: 2 }));
+  assert.ok(model.validSnapshot(definition, { ...saved, candyTransfers, candySelected: [1, 2, 3, 5, 6] }));
+  assert.equal(model.validSnapshot(definition, { ...saved, candyTransfers, candySelected: [7, 7] }), false);
+  assert.equal(model.validSnapshot(definition, { ...saved, candyTransfers, candySelected: [7, 4] }), false);
+  assert.equal(model.validSnapshot(definition, { ...saved, candyTransfers, candyLastBatch: 3 }), false);
+  assert.ok(model.validSnapshot(definition, { ...saved, candyTransfers, candySelected: [4, 25] }));
+  assert.equal(model.validSnapshot(definition, { ...saved, candyTransfers, candySelected: 37 }), false);
+  assert.ok(model.validSnapshot(definition, { ...saved, candyMoved: 6, candySelected: 7 }));
+  assert.ok(model.validSnapshot(definition, { ...saved, candyMoved: 6, candySelected: [24] }));
+  assert.equal(model.validSnapshot(definition, { ...saved, candyTransfers: [4, 4] }), false);
+  assert.equal(model.validSnapshot(definition, { ...saved, candyTransfers: [25] }), false);
+  assert.equal(model.validSnapshot(definition, { ...saved, candyMoved: 1, candyTransfers }), false);
+  const piles = model.candyPiles(params, candyTransfers);
+  assert.equal(piles.older.length, 22);
+  assert.ok(!piles.older.includes(4) && !piles.older.includes(21));
+  assert.deepEqual(piles.younger.slice(-2), candyTransfers);
+  const reversedTransfers = [...candyTransfers, -4, -25];
+  const reversed = model.candyPiles(params, reversedTransfers);
+  assert.deepEqual(reversed.older.slice(-2), [4, 25]);
+  assert.equal(reversed.older.length, 24);
+  assert.equal(reversed.younger.length, 12);
+  assert.equal(new Set([...reversed.older, ...reversed.younger]).size, 36);
+  assert.equal(model.candySelectionSide(reversed, [4, 25]), 'older');
+  assert.equal(model.candySelectionSide(reversed, [21, 26]), 'younger');
+  assert.ok(model.validSnapshot(definition, { ...saved, candyTransfers: reversedTransfers, candyLastBatch: -2, candySelected: [4, 25] }));
+  assert.equal(model.validSnapshot(definition, { ...saved, candyTransfers: reversedTransfers, candyLastBatch: 2 }), false);
+  assert.equal(model.validSnapshot(definition, { ...saved, candyTransfers: reversedTransfers, candyLastBatch: -3 }), false);
+  assert.equal(model.candyPiles(params, [...reversedTransfers, -25]), null);
+  assert.deepEqual(model.candyPiles(params, [...reversedTransfers, 25, 4]).younger.slice(-2), [25, 4]);
+  assert.equal(model.balanceTransfer({ more: 24, less: 13, targetGap: 0 }, 0), null);
+  assert.deepEqual(model.balanceTransfer({ ...params, targetGap: 4 }, 4), { giver: 20, receiver: 16, gap: 4, limit: 4 });
+  assert.equal(model.balanceTransfer({ ...params, targetGap: 4 }, candyTransfers.length + 3), null);
+  assert.deepEqual(model.candyCounts({ ...params, targetGap: 4 }, 5), { giver: 19, receiver: 17, gap: 2 });
+});
+
 test('倒推把每个动作拆开，切到正推时经过同一组数量', () => {
   const { defaults, build } = demo('reverse-apples');
   const counts = frames => frames.map(({ visual }) => visual.count);

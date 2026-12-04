@@ -39,7 +39,7 @@
       const target = shape(element);
       const x = start.x - target.x;
       const y = start.y - target.y;
-      animate(element, [
+      return animate(element, [
         { transform: `translate(${x}px,${y}px)`, opacity: 0.88 },
         { transform: `translate(${x * 0.42 + 12}px,${y * 0.42 - 9}px)`, offset: 0.55 },
         { transform: 'translate(0,0)', opacity: 1 },
@@ -195,7 +195,7 @@
       paintRequest = requestAnimationFrame(tick);
     }
 
-    return { capture, play, paint, cancel };
+    return { capture, play, paint, cancel, fly };
   }
 
   window.MathThinkingDemoMotion = { createAnimator };

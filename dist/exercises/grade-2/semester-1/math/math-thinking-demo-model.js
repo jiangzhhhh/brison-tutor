@@ -575,10 +575,51 @@
     ];
   }
 
-  function balance({ more, less, targetGap }, preset) {
-    const difference = more - less;
-    const moved = (difference - targetGap) / 2;
-    if (moved < 0 || !Number.isInteger(moved)) return '需要原来的差不少于目标差，并且两者相差偶数。';
+  function candyCounts({ more, less }, moved) {
+    if (!Number.isInteger(moved) || moved < 0 || moved > more) return null;
+    const giver = more - moved;
+    const receiver = less + moved;
+    return { giver, receiver, gap: giver - receiver };
+  }
+
+  function balanceTransfer(params, moved) {
+    const { more, less, targetGap } = params;
+    const limit = (more - less - targetGap) / 2;
+    const counts = candyCounts(params, moved);
+    if (!counts || !Number.isInteger(limit) || moved > limit) return null;
+    return { ...counts, limit };
+  }
+
+  function candyPiles({ more, less }, transfers) {
+    const older = new Set(range(more).map(index => index + 1));
+    const younger = new Set(range(less).map(index => more + index + 1));
+    // 正数从哥哥移给弟弟，负数从弟弟移给哥哥。
+    for (const move of transfers) {
+      if (!Number.isInteger(move)) return null;
+      const id = Math.abs(move);
+      const fromOlder = move > 0;
+      const source = fromOlder ? older : younger;
+      const destination = fromOlder ? younger : older;
+      if (!source.delete(id)) return null;
+      destination.add(id);
+    }
+    return { older: [...older], younger: [...younger] };
+  }
+
+  function candySelectionSide(piles, selected) {
+    if (!selected.length || new Set(selected).size !== selected.length) return undefined;
+    return ['older', 'younger'].find(side => selected.every(id => piles[side].includes(id)));
+  }
+
+  function candyTransfersFromSnapshot({ params, candyTransfers, candyMoved = 0 }) {
+    return candyTransfers ?? range(candyMoved).map(index => params.more - index);
+  }
+
+  function balance(params, preset) {
+    const initial = balanceTransfer(params, 0);
+    if (!initial) return '需要原来的差不少于目标差，并且两者相差偶数。';
+    const { more, less, targetGap } = params;
+    const { gap: difference, limit: moved } = initial;
     const unit = preset.unit ?? '颗';
     const giver = preset.giver ?? '哥哥';
     const show = amount => quantity([[giver, more - amount], ['弟弟', less + amount, 'active', amount]], unit,
@@ -663,6 +704,7 @@
         fields, defaults, directional: group === 'reverse', stoneGame: group === 'stones' && question.original,
         scaleGame: group === 'weighing' && question.original,
         cakeGame: group === 'cake' && question.original,
+        candyGame: group === 'balance' && question.original,
         build: params => build(params, { ...preset, until: params.height === defaults.height && params.up === defaults.up &&
           params.down === defaults.down ? preset.until : undefined }),
       };
@@ -692,10 +734,25 @@
     if (!validParams(demo, snapshot?.params) || !Number.isInteger(snapshot.index) || snapshot.index < 0) return false;
     const frames = demo.build(snapshot.params);
     if (!Array.isArray(frames) || snapshot.index >= frames.length) return false;
-    const { labelSelection, stoneGame, scaleGame, cakeGame } = snapshot;
+    const { labelSelection, stoneGame, scaleGame, cakeGame, candyMoved, candyTransfers, candySelected, candyLastBatch } = snapshot;
     if (stoneGame !== undefined && (!demo.stoneGame || !validStoneGame(stoneGame))) return false;
     if (scaleGame !== undefined && (!demo.scaleGame || !validScaleGame(scaleGame))) return false;
     if (cakeGame !== undefined && (!demo.cakeGame || !validCakeGame(cakeGame))) return false;
+    if ([candyMoved, candyTransfers, candySelected, candyLastBatch].some(value => value !== undefined)) {
+      if (!demo.candyGame || (candyMoved !== undefined && !candyCounts(snapshot.params, candyMoved)) ||
+          (candyTransfers !== undefined && !Array.isArray(candyTransfers))) return false;
+      const transfers = candyTransfersFromSnapshot(snapshot);
+      if (candyMoved !== undefined && candyMoved !== transfers.length) return false;
+      const piles = candyPiles(snapshot.params, transfers);
+      if (!piles) return false;
+      const selected = candySelected === undefined ? [] : [].concat(candySelected);
+      if (selected.length && !candySelectionSide(piles, selected)) return false;
+      if (candyLastBatch !== undefined) {
+        const amount = Math.abs(candyLastBatch);
+        if (!Number.isInteger(candyLastBatch) || amount < 1 || amount > transfers.length ||
+            !transfers.slice(-amount).every(move => Math.sign(move) === Math.sign(candyLastBatch))) return false;
+      }
+    }
     if (labelSelection === undefined) return true;
     if (frames[0].visual?.kind !== 'label-picker' || !labelSelection || typeof labelSelection !== 'object' || Array.isArray(labelSelection)) return false;
     const { exploredBox, pick } = labelSelection;
@@ -705,7 +762,7 @@
 
   const model = { create, validParams, validSnapshot, startStones, remainingStones, stoneTrial, hasPlayedStoneTotal, playStoneRound, validStoneSettings,
     scaleBalls, startScaleGame, canArrangeScale, moveScaleBall, canWeighScale, weighScale, continueScale, submitScaleGuess, scaleResult,
-    cakeCutFromDrag, cakeLayout };
+    cakeCutFromDrag, cakeLayout, balanceTransfer, candyCounts, candyPiles, candySelectionSide, candyTransfersFromSnapshot };
   if (typeof module === 'object' && module.exports) module.exports = model;
   else window.MathThinkingDemoModel = model;
 })();
