@@ -97,7 +97,7 @@
 
     function animateKeyed(root, before) {
       const after = capture(root);
-      let flagTime = 0;
+      let motionTime = 0;
       for (const element of root.querySelectorAll('[data-motion]')) {
         const key = element.dataset.motion;
         const old = before.get(key);
@@ -126,7 +126,15 @@
               { transform: 'translateY(-12px)', opacity: 0 },
               { opacity: 1, offset: .45 },
               { transform: 'translateY(0)', opacity: 1 },
-            ], duration, delay)) flagTime = Math.max(flagTime, delay + duration);
+            ], duration, delay)) motionTime = Math.max(motionTime, delay + duration);
+            continue;
+          }
+          if (effect === 'road-tree' || effect === 'road-line' || effect === 'road-mark') {
+            const duration = Number(element.dataset.motionDuration);
+            const frames = effect === 'road-line' ? [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }]
+              : effect === 'road-tree' ? [{ opacity: 0, transform: 'translateY(-17px)' }, { opacity: 1, transform: 'translateY(0)' }]
+                : [{ opacity: 0 }, { opacity: 1 }];
+            if (animate(element, frames, duration, delay)) motionTime = Math.max(motionTime, delay + duration);
             continue;
           }
           if (effect === 'reveal') {
@@ -150,7 +158,7 @@
           ], 420, delay);
         }
       }
-      return flagTime;
+      return motionTime;
     }
 
     function play(root, before, previous, current) {
@@ -159,7 +167,7 @@
         animateApples(root, current);
         return 0;
       }
-      const flagTime = animateKeyed(root, before);
+      const motionTime = animateKeyed(root, before);
       if (current?.transfer?.kind === 'balance') balanceUnits(root, previous, current, before);
       const clue = root.querySelector('.demo-fruit-clue');
       if (clue && previous?.kind === 'label-picker') {
@@ -169,7 +177,7 @@
           fly(symbol, shape(picked), 110);
         }
       }
-      return flagTime;
+      return motionTime;
     }
 
     function paint(render, duration = 650) {

@@ -568,12 +568,48 @@
   background: conic-gradient(from var(--arc-start), var(--project-primary) var(--arc-length), transparent 0deg);
   mask-image: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 0);
 }
-.demo-tree { position: absolute; min-width: 7px; min-height: 7px; border-radius: 50%; transform: translate(-50%, -50%); font-size: clamp(12px, 3vw, 18px); }
-.demo-tree.endpoint { outline: 1px solid var(--project-primary); outline-offset: 1px; }
-.demo-road.dense .demo-tree { font-size: 0; background: var(--project-primary); }
-.demo-road.dense .demo-tree.empty { background: var(--project-surface); border: 1px solid var(--project-muted); }
+.demo-tree, .demo-road-point { position: absolute; transform: translate(-50%, -50%); }
+.demo-road-point { width: 7px; height: 7px; border: 1px solid var(--project-muted); border-radius: 50%; background: var(--project-surface); }
+.demo-road-point.endpoint { width: 10px; height: 10px; border-color: var(--project-primary); }
+.demo-tree-drop { position: relative; display: block; }
+.demo-tree-number {
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--project-primary);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.demo-tree-glyph { display: block; font-size: clamp(12px, 3vw, 18px); line-height: 1; }
+.demo-road.dense .demo-tree-glyph { width: 7px; height: 7px; border-radius: 50%; font-size: 0; background: var(--project-primary); }
+.demo-road.dense .demo-tree-number { font-size: 10px; }
+.demo-road.measured.dense .demo-tree-number { top: calc(-13px - var(--tree-number-row) * 13px); }
 .demo-road-gap { position: absolute; left: 0; bottom: 1px; height: 8px; border: solid var(--project-primary); border-width: 0 1px 1px; transform-origin: left center; }
 .demo-road-labels { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; font-size: 12px; }
+.demo-road.measured { --road-tree-top: 33px; height: calc(64px + var(--road-label-rows) * 15px); }
+.demo-road.measured::before { top: var(--road-tree-top); border-top: 2px solid var(--project-border); }
+.demo-road-measure { position: absolute; top: 53px; height: 3px; background: var(--project-primary); transform-origin: left center; }
+.demo-road-distance {
+  --road-row: var(--road-label-row);
+  position: absolute;
+  top: calc(58px + var(--road-row) * 15px);
+  transform: translateX(-50%);
+  color: var(--project-ink);
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.demo-road-distance::before {
+  position: absolute;
+  top: calc(-7px - var(--road-row) * 15px);
+  left: 50%;
+  height: 7px;
+  border-left: 1px solid var(--project-primary);
+  content: '';
+}
 
 .demo-chain { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 5px; }
 .demo-chain-person { display: grid; place-items: center; min-height: 56px; padding: 3px 2px; border: 1px solid var(--project-border); border-radius: 8px; background: var(--project-surface); }
@@ -660,6 +696,8 @@
 .demo-climb-history [data-climb-log] { max-height: 140px; overflow: auto; }
 @media (max-width: 560px) {
   .demo-controls, .demo-controls.demo-stone-controls { grid-template-columns: minmax(0, 1fr); }
+  .demo-road.measured { height: calc(64px + var(--road-label-narrow-rows) * 15px); }
+  .demo-road-distance { --road-row: var(--road-label-narrow-row); font-size: 11px; }
 }
 @media (max-width: 440px) {
   .demo-fields { grid-template-columns: minmax(0, 1fr); }

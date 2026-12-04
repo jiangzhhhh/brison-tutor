@@ -72,6 +72,34 @@ test('两色旗发完后按共同周期对齐，发旗步骤和重合编号保�
   assert.deepEqual(overlaps(short.visual), [1]);
 });
 
+test('种树演示按已知条件展示树、间隔和路长，直路与环路按端点规则计数', () => {
+  const { build, defaults } = demo('spacing-seven');
+  const visuals = params => build(params).map(frame => frame.visual);
+  const treeCount = visual => visual.markers.filter(marker => marker.kind === 'tree').length;
+  for (const [ends, trees] of [[0, 5], [1, 6], [2, 7], [3, 6]]) {
+    const knownTrees = visuals({ ...defaults, ends, number: trees });
+    const knownLength = visuals({ ...defaults, ends, known: 1, number: 30 });
+    assert.deepEqual(knownTrees.map(treeCount), [0, trees, trees]);
+    assert.deepEqual(knownLength.map(treeCount), [0, 0, trees]);
+    assert.deepEqual(knownTrees.map(stage => stage.plant), [false, true, true]);
+    assert.deepEqual(knownLength.map(stage => stage.plant), [false, false, true]);
+    assert.deepEqual(knownTrees.map(stage => stage.visibleLength), [null, null, 30]);
+    assert.deepEqual(knownLength.map(stage => stage.visibleLength), [30, 30, 30]);
+    const endPositions = ends === 3 ? [0] : [0, 6];
+    for (const frames of [knownTrees, knownLength]) {
+      assert.deepEqual(frames.map(stage => stage.divide), [false, true, true]);
+      assert.deepEqual(frames[0].markers, endPositions.map(index => ({ index, kind: 'endpoint' })));
+      assert.ok(frames.every(stage => stage.intervals === 6));
+    }
+    const unplanted = [[0, 6], [6], [], []][ends];
+    assert.deepEqual(knownLength[2].markers.filter(marker => marker.kind === 'point').map(marker => marker.index), unplanted);
+    assert.ok(!knownLength[1].description.includes('棵树'));
+  }
+  const zeroTrees = build({ ...defaults, known: 1, number: 5, ends: 0 });
+  assert.equal(treeCount(zeroTrees.at(-1).visual), 0);
+  assert.match(zeroTrees.at(-1).detail, /剩 0 棵/);
+});
+
 test('倒推把每个动作拆开，切到正推时经过同一组数量', () => {
   const { defaults, build } = demo('reverse-apples');
   const counts = frames => frames.map(({ visual }) => visual.count);

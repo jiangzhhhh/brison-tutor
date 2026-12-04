@@ -225,29 +225,56 @@
     }).join('')}</div>`;
   }
 
-  function roadGraphic({ intervals, gap, ends, phase, lengthKnown }) {
-    const ring = ends === 3;
+  function roadGraphic({ intervals, gap, ring, divide, plant, markers, visibleLength, description }) {
     const arc = 360 / intervals;
-    const gaps = phase >= 1 ? Array.from({ length: intervals }, (_, index) => {
+    const measureAlong = plant && !ring;
+    const beat = Math.max(160, Math.min(530, 3200 / intervals));
+    const plantingStart = 280;
+    const treeDuration = measureAlong ? beat * .48 : Math.min(270, beat * .7);
+    const lineDuration = beat * .36;
+    const labelDuration = beat * .16;
+    const dropAt = index => plantingStart + index * beat;
+    const plantedAt = index => dropAt(index) + treeDuration;
+    const narrowRows = intervals <= 6 ? 1 : Math.ceil(intervals / 5);
+    const rows = Math.ceil(intervals / 12);
+    const roadMotion = (key, index, effect, delay, duration) =>
+      `data-motion="${key}-${index}" data-motion-effect="${effect}" data-motion-delay="${delay}" data-motion-duration="${duration}"`;
+    const gaps = divide && !measureAlong ? Array.from({ length: intervals }, (_, index) => {
       const delay = Math.min(index * 45, 420);
       return ring ? `<i class="demo-road-arc" data-motion="gap-${index}" data-motion-effect="reveal" data-motion-delay="${delay}"
         style="--arc-start:${index * arc + 3}deg;--arc-length:${arc - 6}deg"></i>`
         : `<div class="demo-road-gap" data-motion="gap-${index}" data-motion-effect="draw" data-motion-delay="${delay}"
           style="left:${index * 100 / intervals}%;width:${100 / intervals}%"></div>`;
     }).join('') : '';
-    const markers = Array.from({ length: intervals + Number(!ring) }, (_, index) => {
-      const empty = (ends === 0 && index === 0) || (ends < 2 && index === intervals);
+    let treeNumber = 0;
+    const points = markers.map(({ index, kind }) => {
       const angle = 2 * Math.PI * index / intervals;
       const left = ring ? 50 + Math.sin(angle) * 42 : index / intervals * 100;
-      const top = ring ? 50 - Math.cos(angle) * 42 : 50;
-      return `<span class="demo-tree${empty ? ' empty' : ''}${phase === 0 && (index === 0 || index === intervals) ? ' endpoint' : ''}"
-        style="left:${left}%;top:${top}%">${empty ? '○' : '🌳'}</span>`;
+      const top = ring ? `${50 - Math.cos(angle) * 42}%` : measureAlong ? 'var(--road-tree-top)' : '50%';
+      const position = `style="left:${left}%;top:${top}"`;
+      if (kind !== 'tree') {
+        return `<span class="demo-road-point${kind === 'endpoint' ? ' endpoint' : ''}" ${position}></span>`;
+      }
+      const number = ++treeNumber;
+      return `<span class="demo-tree" ${position}><span class="demo-tree-drop" ${roadMotion('tree', index, 'road-tree', dropAt(index), treeDuration)}>
+        <span class="demo-tree-number" style="--tree-number-row:${(number - 1) % 2}">${number}</span><span class="demo-tree-glyph">🌳</span>
+      </span></span>`;
     }).join('');
-    const finish = lengthKnown || phase === 2 ? `${intervals * gap} 米` : '终点';
-    return `<div role="img" aria-label="${intervals} 个间隔，每段 ${gap} 米，${['两端不栽', '只栽起点', '两端都栽', '绕一圈'][ends]}">
-      <div class="demo-road${ring ? ' ring' : ''}${intervals > 12 ? ' dense' : ''}" aria-hidden="true">${gaps}${markers}</div>
-      <div class="demo-road-labels" aria-hidden="true"><span>${ring ? '起点也是终点' : '0 米'}</span>
-        ${phase >= 1 ? `<span>每段 ${gap} 米</span>` : ''}<span>${ring && finish === '终点' ? '' : finish}</span></div>
+    const units = measureAlong ? markers.map(({ index }) => {
+      const left = index * 100 / intervals;
+      const segment = index < intervals ? `<i class="demo-road-measure"
+        ${roadMotion('distance-line', index, 'road-line', plantedAt(index + 1), lineDuration)} style="left:${left}%;width:${100 / intervals}%"></i>` : '';
+      const labelAt = plantedAt(index) + (index === 0 ? 0 : lineDuration);
+      return `${segment}<span class="demo-road-distance" ${roadMotion('distance', index, 'road-mark', labelAt, labelDuration)}
+        style="left:${left}%;--road-label-row:${index % rows};--road-label-narrow-row:${index % narrowRows}">${index * gap} m</span>`;
+    }).join('') : '';
+    const finish = visibleLength === null ? ring ? '' : '终点' : `${visibleLength} 米`;
+    return `<div role="img" aria-label="${description}">
+      <div class="demo-road${ring ? ' ring' : ''}${intervals > 12 ? ' dense' : ''}${measureAlong ? ' measured' : ''}"
+        ${measureAlong ? `style="--road-label-rows:${rows};--road-label-narrow-rows:${narrowRows}"` : ''}
+        aria-hidden="true">${gaps}${points}${units}</div>
+      ${measureAlong ? '' : `<div class="demo-road-labels" aria-hidden="true"><span>${ring ? '起点也是终点' : '0 米'}</span>
+        ${divide ? `<span>每段 ${gap} 米</span>` : ''}<span>${finish}</span></div>`}
     </div>`;
   }
 
@@ -938,8 +965,8 @@
       }
       annotate(status);
       annotate(place);
-      const flagTime = before ? animator.play(place, before, previous, current.visual) : 0;
-      autoReadyAt = flagTime ? performance.now() + flagTime + 350 : 0;
+      const motionTime = before ? animator.play(place, before, previous, current.visual) : 0;
+      autoReadyAt = motionTime ? performance.now() + motionTime + 350 : 0;
     }
 
     function advance(delta) {

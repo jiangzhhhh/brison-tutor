@@ -537,16 +537,41 @@
   }
 
   function spacing({ known, number: value, gap, ends }) {
-    const endCount = ends === 3 ? 1 : ends;
-    const intervals = known ? value / gap : value - endCount + 1;
-    if (!Number.isInteger(intervals) || intervals < 1 || intervals > 24) return '请让路长能被间隔整除，并保留 1 到 24 个间隔。';
-    const count = intervals + endCount - 1;
+    const ring = ends === 3;
+    const extraPosition = Number(!ring);
+    const omitted = ring ? 0 : 2 - ends;
+    const intervals = known ? value / gap : value + omitted - extraPosition;
+    if (!Number.isInteger(intervals) || intervals < 1 || intervals > 24) {
+      return known ? '请让路长能被每段长度整除，分成 1 到 24 段。' : '请调整棵数，让路上有 1 到 24 个间隔。';
+    }
+    const positions = intervals + extraPosition;
+    const count = positions - omitted;
     const length = intervals * gap;
-    const road = phase => ({ kind: 'road', intervals, gap, ends, phase, lengthKnown: !!known });
+    const rule = ['两端都不栽树', '起点栽树，终点不栽', '两端都栽树', '绕一圈回到起点'][ends];
+    const road = ({ divide = false, plant = false, measure = Boolean(known) } = {}) => {
+      const visibleLength = measure ? length : null;
+      const markers = range(positions).flatMap(index => {
+        const endpoint = index === 0 || index === intervals;
+        if (!divide && !endpoint) return [];
+        const empty = (ends === 0 && index === 0) || (ends < 2 && index === intervals);
+        const kind = plant && !empty ? 'tree' : divide ? 'point' : 'endpoint';
+        return [{ index, kind }];
+      });
+      const description = [ring ? '环形路' : '直路', rule, measure ? `全长 ${length} 米` : '',
+        divide ? `${intervals} 个间隔，每段 ${gap} 米` : '', plant ? `${count} 棵树` : ''].filter(Boolean).join('，');
+      return { kind: 'road', ring, intervals, gap, divide, plant, markers, visibleLength, description };
+    };
+    const given = known ? `全长 ${length} 米，每段 ${gap} 米。` : `有 ${count} 棵树，每段 ${gap} 米。`;
+    const countGaps = ring ? `每棵树后面各接一个间隔，共 ${intervals} 个间隔。`
+      : `${omitted ? `也数上 ${omitted} 个不栽树的端点，共 ${positions} 个位置。` : ''}${positions}－1＝${intervals} 个间隔。`;
+    const countTrees = ring ? `${intervals} 个间隔对应 ${count} 棵树。`
+      : `${intervals}＋1＝${positions} 个位置。${omitted ? `去掉 ${omitted} 个不栽树的位置，剩 ${count} 棵。` : `两端都栽，共 ${count} 棵。`}`;
     return [
-      frame('先看看首尾怎么栽', ends === 3 ? '绕一圈会回到同一棵树。' : ends === 0 ? '首尾两个位置都不栽。' : ends === 1 ? '栽起点，终点不栽。' : '两端都栽树。', road(0)),
-      frame('数的是相邻位置之间的一段', known ? `${length}÷${gap}＝${intervals} 个间隔` : `${count} 棵树对应 ${intervals} 个间隔`, road(1)),
-      frame(known ? '根据端点要求数棵数' : '把所有间隔的长度加起来', known ? `${count} 棵` : `${intervals}×${gap}＝${length} 米`, road(2)),
+      frame('先看道路和栽树要求', `${given}${rule}。`, road()),
+      frame(known ? '按每段的长度分路' : '沿路一棵棵种', known ? `${length}÷${gap}＝${intervals} 个间隔。` : `每向前 ${gap} 米，到下一个位置。`,
+        road({ divide: true, plant: !known })),
+      frame(known ? '根据端点要求种树' : '数间隔，算路长', known ? countTrees : `${countGaps}${intervals}×${gap}＝${length} 米。`,
+        road({ divide: true, plant: true, measure: true })),
     ];
   }
 
