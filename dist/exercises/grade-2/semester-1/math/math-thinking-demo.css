@@ -596,6 +596,46 @@
 .demo-grid span { aspect-ratio: 1; border-right: 1px solid var(--project-primary); border-bottom: 1px solid var(--project-primary); }
 .demo-grid .marked { background: var(--project-soft); box-shadow: inset 0 0 0 1px var(--project-primary); }
 .demo-cake { display: block; max-width: 100%; height: auto; margin-inline: auto; }
+.thinking-demo.demo-cake-dialog { height: min(620px, calc(100dvh - 24px)); }
+.demo-cake-step { margin-block-start: 10px; padding-block: 8px; }
+.demo-cake-step [data-demo-frame] { text-align: center; }
+.demo-cake-step [data-demo-frame] p { font-size: 14px; line-height: 1.5; }
+.demo-cake-step [data-demo-visual]:not(:empty) { margin-top: 4px; }
+.demo-cake-board {
+  display: block;
+  width: min(100%, 330px);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  border-radius: 20px;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+.demo-cake-board[data-complete="true"] { cursor: default; touch-action: auto; }
+.demo-cake-board:focus-visible { outline: 2px solid var(--project-focus); outline-offset: -2px; }
+.demo-cake-plate { fill: var(--project-surface); stroke: var(--project-border); stroke-width: 2; }
+.demo-cake-edge { fill: none; stroke: #a16c47; stroke-width: 3; stroke-linejoin: round; }
+.demo-cake-board [data-tone="0"] { fill: #f8e2be; }
+.demo-cake-board [data-tone="1"] { fill: #f7cfca; }
+.demo-cake-board [data-tone="2"] { fill: #f8eacb; }
+.demo-cake-board [data-tone="3"] { fill: #dce7cb; }
+.demo-cake-board [data-tone="4"] { fill: #efdbe9; }
+.demo-cake-board [data-tone="5"] { fill: #f4d9b1; }
+.demo-cake-board line { stroke: #9f694d; stroke-width: 2; stroke-linecap: round; }
+.demo-cake-board line.demo-cake-latest { stroke: var(--project-primary); stroke-width: 2.8; }
+.demo-cake-board line.demo-cake-preview { stroke: var(--project-primary); stroke-width: 2.5; stroke-dasharray: 6 5; }
+.demo-cake-board circle { fill: var(--project-surface); stroke: var(--project-primary); stroke-width: 2; }
+.demo-cake-board text {
+  fill: var(--project-ink);
+  stroke: #fff9f0;
+  stroke-width: 2.3;
+  paint-order: stroke fill;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-weight: 750;
+  pointer-events: none;
+}
+.demo-buttons.demo-cake-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .demo-climb svg { width: min(100%, 248px); height: auto; margin-inline: auto; }
 .demo-climb-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 0; text-align: center; }
 .demo-climb-stats dd { margin: 0; font-size: 18px; font-weight: 650; }

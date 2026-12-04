@@ -131,6 +131,36 @@ test('第一次称重后可直接拿下球，第二次沿用盘面且保留第�
   assert.strictEqual(model.moveScaleBall(guessed, 1, 'table'), guessed);
 });
 
+test('切蛋糕按直线的实际交点分块，支持竖切、平行切和共点', () => {
+  const cut = model.cakeCutFromDrag;
+  const horizontal = cut([0.2, 0.4], [0.8, 0.4]);
+  const vertical = cut([0.5, -0.1], [0.5, 1.1]);
+  const diagonal = cut([0, 0.2], [1, 0.8]);
+  assert.deepEqual(horizontal, [[0, 0.4], [1, 0.4]]);
+  assert.deepEqual(vertical, [[0.5, 0], [0.5, 1]]);
+  assert.deepEqual(cut([0.8, 0.4], [0.2, 0.4]), horizontal);
+  assert.equal(cut([0.5, 0.4], [0.504, 0.4]), null);
+  assert.equal(cut([-0.2, 0.4], [-0.1, 0.4]), null);
+  assert.equal(cut([0, 0], [1, 0]), null);
+  const general = model.cakeLayout([horizontal, vertical, diagonal]);
+  assert.deepEqual(general.counts, [1, 2, 4, 7]);
+  assert.deepEqual(model.cakeLayout([horizontal, cut([0, 0.6], [1, 0.6]), cut([0, 0.8], [1, 0.8])]).counts, [1, 2, 3, 4]);
+  assert.deepEqual(model.cakeLayout([cut([0, 0.5], [1, 0.5]), vertical, cut([0, 0], [1, 1])]).counts, [1, 2, 4, 6]);
+  assert.deepEqual(model.cakeLayout([horizontal, horizontal]).counts, [1, 2, 2]);
+  const areas = general.pieces.map(points => points.reduce((sum, [x, y], index) => {
+    const [nextX, nextY] = points[(index + 1) % points.length];
+    return sum + x * nextY - y * nextX;
+  }, 0) / 2);
+  assert.ok(areas.every(area => area > 0));
+  assert.ok(Math.abs(areas.reduce((sum, area) => sum + area, 0) - 1) < 1e-9);
+  const definition = demo('cake-three');
+  const original = { params: definition.defaults, index: 2 };
+  assert.ok(model.validSnapshot(definition, original));
+  assert.ok(model.validSnapshot(definition, { ...original, cakeGame: { limit: 3, cuts: [horizontal, vertical, diagonal] } }));
+  assert.equal(model.validSnapshot(definition, { ...original, cakeGame: { limit: 2, cuts: [horizontal, horizontal] } }), false);
+  assert.equal(model.validSnapshot(definition, { ...original, cakeGame: { limit: 2, cuts: [[[0.1, 0.2], [0.9, 0.2]]] } }), false);
+});
+
 test('从相反标签盒摸水果可以有两种摆法，换混合标签盒就只剩一种', () => {
   const { defaults, build } = demo('labels-insufficient');
   assert.equal(build(defaults).at(-1).visual.rows.length, 2);

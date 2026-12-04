@@ -334,6 +334,41 @@
     }
   }
 
+  const cakeInset = 22;
+  const cakeSize = 256;
+  const cakeViewSize = cakeSize + cakeInset * 2;
+  const cakeCoord = value => cakeInset + value * cakeSize;
+
+  function cakeGameMarkup() {
+    return `<p class="sr-only" id="cake-keyboard-help">用方向键移动光标，按回车选两点切一刀。</p>
+      <svg class="demo-cake-board" data-cake-board viewBox="0 0 ${cakeViewSize} ${cakeViewSize}" tabindex="0"
+        role="group" aria-label="方形蛋糕" aria-describedby="cake-keyboard-help">
+        <g aria-hidden="true">
+          <rect class="demo-cake-plate" x="9" y="9" width="282" height="282" rx="22" />
+          <g data-cake-pieces></g>
+          <rect class="demo-cake-edge" x="${cakeInset}" y="${cakeInset}" width="${cakeSize}" height="${cakeSize}" />
+          <g data-cake-lines></g><g data-cake-labels></g><g data-cake-guide></g>
+        </g>
+      </svg>`;
+  }
+
+  function cakeLine([start, end], className = '') {
+    return `<line class="${className}" x1="${cakeCoord(start[0])}" y1="${cakeCoord(start[1])}"
+      x2="${cakeCoord(end[0])}" y2="${cakeCoord(end[1])}" />`;
+  }
+
+  function cakeLabel(points, index) {
+    const x = points.reduce((sum, point) => sum + point[0], 0) / points.length;
+    const y = points.reduce((sum, point) => sum + point[1], 0) / points.length;
+    const radius = Math.min(...points.map(([ax, ay], side) => {
+      const [bx, by] = points[(side + 1) % points.length];
+      const length = Math.hypot(bx - ax, by - ay);
+      return length ? Math.abs((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / length : Infinity;
+    }));
+    const size = Math.max(8, Math.min(23, radius * cakeSize * 1.55));
+    return `<text data-cake-number="${index + 1}" x="${cakeCoord(x)}" y="${cakeCoord(y)}" font-size="${size}">${index + 1}</text>`;
+  }
+
   // 竹竿、猴子图形和刻度坐标沿用分享版的原图。
   const climbArt = `<div class="demo-climb">
     <dl class="demo-climb-stats">
@@ -415,6 +450,9 @@
     let stoneTurnTimer = null;
     let scaleDrag = null;
     let ignoreScaleClick = false;
+    let cakeDrag = null;
+    let cakeAnchor = null;
+    let cakeCursor = [0.5, 0.5];
     const find = selector => dialog.querySelector(selector);
     const annotate = node => window.PinyinAid.annotate(node);
 
@@ -423,8 +461,132 @@
       if (Object.keys(active.labelSelection).length) snapshot.labelSelection = { ...active.labelSelection };
       if (active.stoneGame) snapshot.stoneGame = active.stoneGame;
       if (active.scaleGame) snapshot.scaleGame = active.scaleGame;
+      if (active.cakeGame) snapshot.cakeGame = active.cakeGame;
       onSave(active.id, snapshot);
     }
+
+    function cakePoint(board, event) {
+      const rect = board.getBoundingClientRect();
+      return [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height]
+        .map(fraction => (fraction * cakeViewSize - cakeInset) / cakeSize);
+    }
+
+    function drawCakeGuide(board, start = null, end = null) {
+      const guide = board.querySelector('[data-cake-guide]');
+      const cut = start && end && model.cakeCutFromDrag(start, end);
+      const dot = point => `<circle cx="${cakeCoord(point[0])}" cy="${cakeCoord(point[1])}" r="4" />`;
+      guide.innerHTML = `${cut ? cakeLine(cut, 'demo-cake-preview') : ''}${start ? dot(start) : ''}${end ? dot(end) : ''}`;
+    }
+
+    function drawCakeGame(layout = model.cakeLayout(active.cakeGame.cuts)) {
+      const { cuts, limit } = active.cakeGame;
+      const { pieces, counts } = layout;
+      const board = find('[data-cake-board]');
+      board.dataset.complete = String(cuts.length >= limit);
+      board.querySelector('[data-cake-pieces]').innerHTML = pieces.map((points, index) =>
+        `<polygon data-cake-piece="${index + 1}" data-tone="${index % 6}" points="${points.map(point => point.map(cakeCoord).join(',')).join(' ')}" />`).join('');
+      board.querySelector('[data-cake-lines]').innerHTML = cuts.map((cut, index) =>
+        cakeLine(cut, index === cuts.length - 1 ? 'demo-cake-latest' : '')).join('');
+      board.querySelector('[data-cake-labels]').innerHTML = pieces.map(cakeLabel).join('');
+      drawCakeGuide(board);
+      const status = find('[data-demo-frame]');
+      status.querySelector('h3').textContent = `共 ${pieces.length} 块`;
+      status.querySelector('p').textContent = active.cakeFeedback || (cuts.length
+        ? `第 ${cuts.length} 刀多切出 ${counts.at(-1) - counts.at(-2)} 块。${cuts.length === limit ? '已经切完。' : ''}`
+        : '在蛋糕上拖出一刀，也可以点两处。');
+      const controls = find('.demo-controls');
+      controls.querySelector('[data-cake-position]').textContent = `已切 ${cuts.length} / ${limit} 刀`;
+      for (const button of controls.querySelectorAll('button')) button.setAttribute('aria-disabled', String(!cuts.length));
+      annotate(status);
+      annotate(controls);
+    }
+
+    function cancelCakeCut() {
+      const gesture = cakeDrag;
+      cakeDrag = null;
+      cakeAnchor = null;
+      if (gesture?.board.hasPointerCapture(gesture.id)) gesture.board.releasePointerCapture(gesture.id);
+      const board = find('[data-cake-board]');
+      if (board) drawCakeGuide(board);
+    }
+
+    function submitCakeCut(start, end) {
+      cancelCakeCut();
+      const game = active.cakeGame;
+      const cut = model.cakeCutFromDrag(start, end);
+      const cuts = cut && [...game.cuts, cut];
+      const layout = cuts && model.cakeLayout(cuts);
+      if (!layout || layout.counts.at(-1) === layout.counts.at(-2)) {
+        active.cakeFeedback = '这条线没有切出新的一块，换个位置试试。';
+        drawCakeGame();
+        return;
+      }
+      active.cakeGame = { ...game, cuts };
+      active.cakeFeedback = '';
+      drawCakeGame(layout);
+      save();
+    }
+
+    function setCakePoint(board, point) {
+      if (cakeAnchor) submitCakeCut(cakeAnchor, point);
+      else {
+        cakeAnchor = point;
+        drawCakeGuide(board, point);
+      }
+    }
+
+    function editCakeGame(cuts, limit = active.cakeGame.limit) {
+      cancelCakeCut();
+      active.cakeGame = { cuts, limit };
+      active.cakeFeedback = '';
+      drawCakeGame();
+      save();
+    }
+
+    dialog.addEventListener('pointerdown', event => {
+      const board = event.target.closest('[data-cake-board]');
+      if (!board || cakeDrag || !event.isPrimary || event.button !== 0 || board.dataset.complete === 'true') return;
+      cakeDrag = { board, id: event.pointerId, start: cakePoint(board, event), moved: false };
+      board.setPointerCapture(event.pointerId);
+    });
+    dialog.addEventListener('pointermove', event => {
+      if (cakeDrag?.id !== event.pointerId) return;
+      const { board, start } = cakeDrag;
+      const end = cakePoint(board, event);
+      if (!cakeDrag.moved && Math.hypot(end[0] - start[0], end[1] - start[1]) < 0.045) return;
+      cakeDrag.moved = true;
+      drawCakeGuide(board, start, end);
+    });
+    dialog.addEventListener('pointerup', event => {
+      if (cakeDrag?.id !== event.pointerId) return;
+      const { board, start, moved } = cakeDrag;
+      const end = cakePoint(board, event);
+      cakeDrag = null;
+      if (moved || Math.hypot(end[0] - start[0], end[1] - start[1]) >= 0.045) submitCakeCut(start, end);
+      else setCakePoint(board, end);
+    });
+    for (const name of ['pointercancel', 'lostpointercapture']) {
+      dialog.addEventListener(name, event => {
+        if (cakeDrag?.id === event.pointerId) cancelCakeCut();
+      });
+    }
+    dialog.addEventListener('keydown', event => {
+      const board = event.target.closest('[data-cake-board]');
+      if (!board || board.dataset.complete === 'true') return;
+      const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      const direction = arrows[event.key];
+      if (direction) {
+        event.preventDefault();
+        cakeCursor = cakeCursor.map((value, axis) => Math.max(0, Math.min(1, value + direction[axis] * 0.05)));
+        drawCakeGuide(board, cakeAnchor, cakeCursor);
+      } else if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        if (!event.repeat) setCakePoint(board, cakeCursor);
+      } else if (event.key === 'Escape' && (cakeAnchor || cakeDrag)) {
+        event.preventDefault();
+        cancelCakeCut();
+      }
+    });
 
     function drawScaleGame() {
       const { light, rounds, draft, chosen, guess } = active.scaleGame;
@@ -724,6 +886,7 @@
 
     function stop() {
       cancelScaleDrag();
+      if (cakeDrag || cakeAnchor) cancelCakeCut();
       clearTimeout(timer);
       timer = null;
       clearTimeout(stoneTurnTimer);
@@ -738,6 +901,10 @@
     }
 
     function draw(previous) {
+      if (active.cakeGame) {
+        drawCakeGame();
+        return;
+      }
       if (active.scaleGame) {
         drawScaleGame();
         return;
@@ -872,27 +1039,32 @@
         active.stoneResultRestored = Boolean(snapshot.stoneGame && model.stoneTrial(snapshot.stoneGame));
       }
       if (definition.scaleGame) active.scaleGame = snapshot.scaleGame ?? model.startScaleGame();
+      if (definition.cakeGame) active.cakeGame = snapshot.cakeGame ?? { limit: params.cuts, cuts: [] };
       const game = active.stoneGame;
       const weighingGame = active.scaleGame;
+      const cakeGame = active.cakeGame;
+      cakeCursor = [0.5, 0.5];
       dialog.classList.toggle('demo-scale-dialog', Boolean(weighingGame));
-      const displayedFields = weighingGame ? [] : game ? fields.filter(field => field.id !== 'opponent') : fields;
+      dialog.classList.toggle('demo-cake-dialog', Boolean(cakeGame));
+      const displayedFields = weighingGame ? [] : cakeGame ? fields.filter(field => field.id === 'cuts')
+        : game ? fields.filter(field => field.id !== 'opponent') : fields;
       const original = `<details class="demo-original"><summary data-pinyin>查看题目</summary><p data-pinyin>${html(question.prompt)}</p></details>`;
       dialog.innerHTML = `
         <header class="demo-header"><h2 id="thinking-demo-title" data-pinyin>${game ? '轮流拿石子' : html(question.title)}</h2>
           <button class="secondary" type="button" data-demo-close autofocus>关闭</button></header>
-        <div class="demo-body" role="region" aria-label="${game || weighingGame ? '游戏内容' : '演示内容'}" tabindex="0">
-          ${weighingGame ? '' : original}
-          ${displayedFields.length ? `<details class="demo-parameters"><summary data-pinyin>${game ? '游戏设置' : '演示参数'}</summary>
-            <form data-demo-form><div class="demo-fields">${displayedFields.map(field => fieldMarkup(field, (game ?? params)[field.id])).join('')}</div>
-            <button class="secondary" type="submit">${game ? '应用设置并开局' : '应用参数'}</button></form></details>` : ''}
+        <div class="demo-body" role="region" aria-label="${game || weighingGame || cakeGame ? '游戏内容' : '演示内容'}" tabindex="0">
+          ${weighingGame || cakeGame ? '' : original}
+          ${displayedFields.length ? `<details class="demo-parameters"><summary data-pinyin>${game || cakeGame ? '游戏设置' : '演示参数'}</summary>
+            <form data-demo-form><div class="demo-fields">${displayedFields.map(field => fieldMarkup(field, cakeGame ? cakeGame.limit : (game ?? params)[field.id])).join('')}</div>
+            <button class="secondary" type="submit">${game || cakeGame ? '应用设置并开局' : '应用参数'}</button></form></details>` : ''}
           <p class="demo-error" data-demo-error data-pinyin role="alert" hidden></p>
           ${directional ? `<div class="demo-directions" role="group" aria-label="推算方向">
             <button class="secondary" type="button" data-demo-direction="0" data-pinyin>倒推</button>
             <button class="secondary" type="button" data-demo-direction="1" data-pinyin>正推</button>
           </div>` : ''}
-          <section class="demo-step${weighingGame ? ' demo-scale-step' : ''}">
+          <section class="demo-step${weighingGame ? ' demo-scale-step' : ''}${cakeGame ? ' demo-cake-step' : ''}">
             <div data-demo-frame role="status" aria-atomic="true"><h3 data-pinyin></h3><p data-pinyin></p></div>
-            <div data-demo-visual>${weighingGame ? scaleGameMarkup() : game ? `<div class="demo-stone-field" style="--stone-turn-duration:${stoneTurnDuration}ms">
+            <div data-demo-visual>${cakeGame ? cakeGameMarkup() : weighingGame ? scaleGameMarkup() : game ? `<div class="demo-stone-field" style="--stone-turn-duration:${stoneTurnDuration}ms">
               <div class="demo-stone-board" role="group" aria-label="桌上的石子">
                 <div class="demo-stone-lane demo-stone-remainder">
                   <div class="demo-stone-grid"></div>
@@ -907,10 +1079,13 @@
               <button class="secondary demo-stone-first" type="button" data-demo-stone-first data-pinyin hidden>从 1 颗开始</button>
             </div>` : ''}</div>
           </section>
-          ${weighingGame ? original : ''}
+          ${weighingGame || cakeGame ? original : ''}
         </div>
         <footer class="demo-controls${game ? ' demo-stone-controls' : ''}${weighingGame ? ' demo-scale-controls' : ''}">
-          ${weighingGame ? `<div class="demo-buttons demo-scale-actions" data-pinyin>
+          ${cakeGame ? `<span class="meta" data-cake-position data-pinyin></span>
+          <div class="demo-buttons demo-cake-actions"><button class="secondary" type="button" data-cake-reset data-pinyin>重来</button>
+          <button class="secondary" type="button" data-cake-undo data-pinyin>撤销一刀</button></div>`
+          : weighingGame ? `<div class="demo-buttons demo-scale-actions" data-pinyin>
           <button class="secondary" type="button" data-scale-reset>再玩一局</button>
           <button class="secondary" type="button" data-scale-continue>再称一次</button>
           <button class="primary" type="button" data-scale-submit></button></div>`
@@ -924,7 +1099,7 @@
           <button class="secondary" type="button" data-demo-reset>重来</button></div>`}
         </footer>`;
       const form = find('[data-demo-form]');
-      if (form && !game) updateFields(form);
+      if (form && !game && !cakeGame) updateFields(form);
       dialog.showModal();
       draw();
       annotate(dialog);
@@ -941,6 +1116,12 @@
         return;
       }
       if (!active) return;
+      if (active.cakeGame) {
+        if (button.getAttribute('aria-disabled') === 'true') return;
+        if (button.hasAttribute('data-cake-reset')) editCakeGame([]);
+        if (button.hasAttribute('data-cake-undo')) editCakeGame(active.cakeGame.cuts.slice(0, -1));
+        return;
+      }
       if (active.scaleGame) {
         if (!ignoreScaleClick || event.detail === 0) handleScaleClick(button);
         return;
@@ -979,7 +1160,7 @@
       const form = event.target.closest('[data-demo-form]');
       if (!form) return;
       syncRange(event.target);
-      if (active.stoneGame) return;
+      if (active.stoneGame || active.cakeGame) return;
       stop();
       updateControls();
       updateFields(form);
@@ -988,6 +1169,15 @@
       const form = event.target.closest('[data-demo-form]');
       if (!form) return;
       event.preventDefault();
+      if (active.cakeGame) {
+        const input = form.elements.cuts;
+        const limit = Number(input.value);
+        if (!Number.isInteger(limit) || limit < Number(input.min) || limit > Number(input.max)) return;
+        form.closest('details').open = false;
+        editCakeGame([], limit);
+        find('[data-cake-board]').focus();
+        return;
+      }
       if (active.stoneGame) {
         const { total, limit } = form.elements;
         const settings = { total: Number(total.value), limit: Number(limit.value) };

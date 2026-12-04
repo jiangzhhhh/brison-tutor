@@ -15,6 +15,7 @@
   const permutations = [[1, 2, 0], [2, 0, 1]];
   const labelPossibilities = fruit.map((_, box) => permutations.map(order => order[box]).sort((a, b) => a - b));
   const stoneFields = [number('total', '石子总数', 7, 1, 30), number('limit', '每次最多拿', 2, 1, 30)];
+  const cakeCutField = number('cuts', '切几刀', 3, 1, 8);
   const scaleBalls = Object.freeze(range(9).map(index => index + 1));
   const scaleLimit = 2;
   const scaleResult = ({ left, right }, light) => left.includes(light) ? 'left' : right.includes(light) ? 'right' : 'level';
@@ -342,6 +343,90 @@
     return steps;
   }
 
+  const cakeEpsilon = 1e-9;
+  const cakeSquare = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const cakeDistance = ([ax, ay], [bx, by]) => Math.hypot(bx - ax, by - ay);
+
+  function cakeCutFromDrag(start, end) {
+    if (cakeDistance(start, end) < 0.045) return null;
+    const direction = end.map((value, axis) => value - start[axis]);
+    let enter = -Infinity;
+    let exit = Infinity;
+    for (const [axis, origin] of start.entries()) {
+      const delta = direction[axis];
+      if (Math.abs(delta) < cakeEpsilon) {
+        if (origin <= 0 || origin >= 1) return null;
+        continue;
+      }
+      const first = -origin / delta;
+      const last = (1 - origin) / delta;
+      enter = Math.max(enter, Math.min(first, last));
+      exit = Math.min(exit, Math.max(first, last));
+    }
+    if (Math.min(1, exit) - Math.max(0, enter) <= cakeEpsilon) return null;
+    const cut = [enter, exit].map(t => start.map((origin, axis) => {
+      const value = origin + t * direction[axis];
+      return value <= cakeEpsilon ? 0 : value >= 1 - cakeEpsilon ? 1 : value;
+    }));
+    return cut.sort(([ax, ay], [bx, by]) => ax - bx || ay - by);
+  }
+
+  function splitCakePolygon(points, [[ax, ay], [bx, by]]) {
+    const signs = points.map(([x, y]) => (bx - ax) * (y - ay) - (by - ay) * (x - ax));
+    if (!signs.some(side => side > cakeEpsilon) || !signs.some(side => side < -cakeEpsilon)) return null;
+    const halves = [[], []];
+    for (const [index, point] of points.entries()) {
+      const side = signs[index];
+      const next = (index + 1) % points.length;
+      const after = signs[next];
+      if (side >= -cakeEpsilon) halves[0].push(point);
+      if (side <= cakeEpsilon) halves[1].push(point);
+      if (side > cakeEpsilon && after < -cakeEpsilon || side < -cakeEpsilon && after > cakeEpsilon) {
+        const cross = point.map((value, axis) => value + side / (side - after) * (points[next][axis] - value));
+        halves[0].push(cross);
+        halves[1].push(cross);
+      }
+    }
+    return halves;
+  }
+
+  function cakePolygonArea(points) {
+    return points.reduce((area, [x, y], index) => {
+      const [nextX, nextY] = points[(index + 1) % points.length];
+      return area + x * nextY - y * nextX;
+    }, 0) / 2;
+  }
+
+  function cakeLayout(cuts) {
+    const pieces = [cakeSquare];
+    const counts = [1];
+    for (const cut of cuts) {
+      const before = pieces.length;
+      for (let index = 0; index < before; index++) {
+        const halves = splitCakePolygon(pieces[index], cut);
+        if (!halves) continue;
+        halves.sort((a, b) => cakePolygonArea(b) - cakePolygonArea(a));
+        pieces[index] = halves[0];
+        pieces.push(halves[1]);
+      }
+      counts.push(pieces.length);
+    }
+    return { pieces, counts };
+  }
+
+  function validCakeGame(game) {
+    const { limit, cuts } = game ?? {};
+    if (!Number.isInteger(limit) || limit < cakeCutField.min || limit > cakeCutField.max ||
+        !Array.isArray(cuts) || cuts.length > limit) return false;
+    function edgePoint(point) {
+      return Array.isArray(point) && point.length === 2 && point.every(value => Number.isFinite(value) && value >= 0 && value <= 1) &&
+        point.some(value => value === 0 || value === 1);
+    }
+    if (!cuts.every(cut => Array.isArray(cut) && cut.length === 2 && cut.every(edgePoint) && cakeDistance(...cut) > cakeEpsilon)) return false;
+    const { counts } = cakeLayout(cuts);
+    return counts.slice(1).every((count, index) => count > counts[index]);
+  }
+
   function flags({ total, red, yellow, redStart, yellowStart }, preset) {
     if (redStart > total || yellowStart > total) return '第一次发旗的位置要在队伍里。';
     const numbers = range(total).map(index => index + 1);
@@ -522,7 +607,7 @@
     labels: { build: labels, fields: [select('box', '摸哪张标签的盒', 2, fruit), select('fruit', '摸到什么', 0, fruit.slice(0, 2))] },
     weighing: { build: weighing, fields: [number('total', '球数', 9, 2, 27), number('each', '第一次两盘各放几个', 3, 1, 13), number('light', '假设轻球的编号', 8, 1, 27)] },
     stones: { build: stones, fields: [...stoneFields, number('opponent', '对手每次拿', 1, 1, 6)] },
-    cake: { build: cake, fields: [number('cuts', '切几刀', 3, 1, 8), select('mode', '切线摆法', 0, ['交点各不相同', '互相平行', '都经过中心', '第三刀平行于第一刀'])] },
+    cake: { build: cake, fields: [cakeCutField, select('mode', '切线摆法', 0, ['交点各不相同', '互相平行', '都经过中心', '第三刀平行于第一刀'])] },
     flags: { build: flags, fields: [number('total', '排队人数', 30, 1, 60), number('red', '红旗步长', 3, 1, 12), number('yellow', '黄旗步长', 4, 1, 12),
       number('redStart', '红旗从第几人开始', 1, 1, 60), number('yellowStart', '黄旗从第几人开始', 1, 1, 60)] },
     queue: { build: queue, fields: [number('a', '甲（分钟）', 5, 1, 20), number('b', '乙（分钟）', 8, 1, 20), number('c', '丙（0 表示无人）', 2, 0, 20),
@@ -548,6 +633,7 @@
       return {
         fields, defaults, directional: group === 'reverse', stoneGame: group === 'stones' && question.original,
         scaleGame: group === 'weighing' && question.original,
+        cakeGame: group === 'cake' && question.original,
         build: params => build(params, { ...preset, until: params.height === defaults.height && params.up === defaults.up &&
           params.down === defaults.down ? preset.until : undefined }),
       };
@@ -577,9 +663,10 @@
     if (!validParams(demo, snapshot?.params) || !Number.isInteger(snapshot.index) || snapshot.index < 0) return false;
     const frames = demo.build(snapshot.params);
     if (!Array.isArray(frames) || snapshot.index >= frames.length) return false;
-    const { labelSelection, stoneGame, scaleGame } = snapshot;
+    const { labelSelection, stoneGame, scaleGame, cakeGame } = snapshot;
     if (stoneGame !== undefined && (!demo.stoneGame || !validStoneGame(stoneGame))) return false;
     if (scaleGame !== undefined && (!demo.scaleGame || !validScaleGame(scaleGame))) return false;
+    if (cakeGame !== undefined && (!demo.cakeGame || !validCakeGame(cakeGame))) return false;
     if (labelSelection === undefined) return true;
     if (frames[0].visual?.kind !== 'label-picker' || !labelSelection || typeof labelSelection !== 'object' || Array.isArray(labelSelection)) return false;
     const { exploredBox, pick } = labelSelection;
@@ -588,7 +675,8 @@
   }
 
   const model = { create, validParams, validSnapshot, startStones, remainingStones, stoneTrial, hasPlayedStoneTotal, playStoneRound, validStoneSettings,
-    scaleBalls, startScaleGame, canArrangeScale, moveScaleBall, canWeighScale, weighScale, continueScale, submitScaleGuess, scaleResult };
+    scaleBalls, startScaleGame, canArrangeScale, moveScaleBall, canWeighScale, weighScale, continueScale, submitScaleGuess, scaleResult,
+    cakeCutFromDrag, cakeLayout };
   if (typeof module === 'object' && module.exports) module.exports = model;
   else window.MathThinkingDemoModel = model;
 })();
