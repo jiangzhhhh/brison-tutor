@@ -4,17 +4,21 @@
   const bridge = window.ProgressBridge;
   const exercise = window.EXERCISES.find(item => item.id === bridge.exerciseId);
   const { currentKey, schemaVersion, bankVersion } = exercise.storage;
-  const groups = window.MathPatternsBank;
+  const groups = window.MathThinkingBank ?? window.MathPatternsBank;
   const paperGroups = new Map((window.MathPatternsPaper ?? []).map(group => [group.id, group]));
-  const { createStreak, emptyWork, isObject, validSteps, validWork } = window.MathPatternsModel;
-  const streak = exercise.id === 'math-patterns-streak' ? createStreak(groups) : null;
+  const { createStreak, createUpgradedStreak, emptyWork, isObject, validSteps, validWork } = window.MathPatternsModel;
+  const earlierThinking = window.MathThinkingBankV1;
+  const streak = !exercise.parentId ? null : earlierThinking
+    ? createUpgradedStreak(groups, earlierThinking, bankVersion) : createStreak(groups);
   const originalGroups = ['near-ten', 'cuts'];
-  const groupsByPreviousVersion = new Map(streak ? [] : [
+  const groupsByPreviousVersion = new Map(exercise.id !== 'math-patterns' ? [] : [
     ['2026-12-03.1', new Set(originalGroups)],
     ['2026-12-03.2', new Set([...originalGroups, 'nine-patterns', 'near-ten-transfer', 'cuts-length', 'interval-transfer'])],
     ['2026-12-03.3', new Set(groups.map(group => group.id))]
   ]);
-  const previousIds = new Set(groups.flatMap(group => group.questions.slice(0, 6).map(question => question.id)));
+  if (earlierThinking) groupsByPreviousVersion.set('1.0', new Set(earlierThinking.map(group => group.id)));
+  const previousIds = new Set((earlierThinking ?? groups).flatMap(group =>
+    (earlierThinking ? group.questions : group.questions.slice(0, 6)).map(question => question.id)));
   const backupKeyFor = version => `${currentKey}:backup:${version}`;
   const backupKeys = new Set([...groupsByPreviousVersion.keys()].map(backupKeyFor));
   const questions = new Map(groups.flatMap(group => group.questions.map(question => [question.id, { question, group }])));
@@ -26,7 +30,7 @@
       if (envelope.exerciseId !== exercise.id || envelope.schemaVersion !== schemaVersion ||
           envelope.bankVersion !== expectedBankVersion || !isDate(envelope.updatedAt)) return false;
       const data = envelope.data;
-      if (streak) return streak.validData(data);
+      if (streak) return earlierThinking && expectedBankVersion === '1.0' ? streak.validPrevious(data) : streak.validData(data);
       if (!isObject(data) || !isObject(data.records) ||
           (data.currentQuestionId !== null && (!questions.has(data.currentQuestionId) ||
             !Object.hasOwn(data.records, data.currentQuestionId)))) return false;
@@ -133,11 +137,20 @@
     return `<div class="pattern-diagram">${figures}</div>`;
   }
 
+  function gridDiagram(grid) {
+    if (!grid) return '';
+    return `<div class="pattern-grid" role="img" aria-label="${grid.rows} 行 ${grid.columns} 列方格图"
+      style="--columns:${grid.columns}">${'<span></span>'.repeat(grid.rows * grid.columns)}</div>`;
+  }
+
   function completedSteps(question, record) {
     if (!record.confirmed) return '';
     const rows = question.steps.slice(0, record.confirmed).map(step => {
       let index = 0;
-      const expression = step.expression.replaceAll('□', () => step.answers[index++]);
+      const expression = step.expression.replaceAll('□', () => {
+        const answer = step.answers[index++];
+        return step.choices ? step.choices[answer] : answer;
+      });
       return `<li><span data-pinyin>${escape(expression)}</span>${diagram(step.diagram)}</li>`;
     }).join('');
     return `<ol class="pattern-confirmed" aria-label="已完成的步骤">${rows}</ol>`;
@@ -145,7 +158,9 @@
 
   function stepForm(step, record, isFinalStep) {
     const parts = step.expression.split('□');
-    const fields = parts.map((text, index) => {
+    const fields = step.choices ? step.choices.map((text, index) => `<label class="pattern-choice">
+      <input type="radio" name="0" value="${index}" ${record.draft[0] === String(index) ? 'checked' : ''} aria-describedby="step-hint">
+      <span data-pinyin>${escape(text)}</span></label>`).join('') : parts.map((text, index) => {
       const input = index < step.answers.length
         ? `<input id="blank-${index}" name="${index}" aria-label="第 ${index + 1} 空"
             aria-describedby="step-hint" inputmode="numeric" maxlength="3" autocomplete="off"
@@ -157,7 +172,7 @@
     return `<form id="step-form">
       <fieldset class="pattern-step">
         <legend id="step-title" tabindex="-1" data-pinyin>${escape(step.prompt)}</legend>
-        <div class="pattern-equation pattern-inputs">${fields}</div>
+        <div class="${step.choices ? 'pattern-choices' : 'pattern-equation pattern-inputs'}">${fields}</div>
       </fieldset>
       <p id="step-hint" class="pattern-hint" role="status" data-pinyin>${escape(hint)}</p>
       <div class="actions"><button class="primary" type="submit">${isFinalStep ? '提交答案' : '下一步'}</button></div>
@@ -192,7 +207,9 @@
         </button></li>`;
       }).join('');
       const supplement = paperGroups.get(group.id);
-      const interactive = `${group.questions.filter(question => !question.original).length} 道变式${group.questions.some(question => question.original) ? '＋原题' : ''}`;
+      const variants = group.questions.filter(question => !question.original).length;
+      const original = exercise.id === 'math-patterns' && group.questions.some(question => question.original) ? '＋原题' : '';
+      const interactive = `${variants} 道变式${original}`;
       const paper = supplement ? ` · ${supplement.items.length} 组纸笔题` : '';
       return questionGroup(group.id, `${group.title} · ${interactive}${paper}`, `<ul>${rows}</ul>${paperQuestions(supplement)}`);
     }).join('');
@@ -223,7 +240,7 @@
         <div class="question-meta"><span class="meta" data-pinyin>${escape(group.title)} · 第 ${position}${total} 题</span>
           ${step ? `<span class="meta">第 ${record.confirmed + 1} / ${question.steps.length} 步</span>` : ''}</div>
         <h2 class="question-title" id="question-title" tabindex="-1" data-pinyin>${escape(question.title)}</h2>
-        <p class="pattern-prompt" data-pinyin>${escape(question.prompt)}</p>${completedSteps(question, record)}
+        <p class="pattern-prompt" data-pinyin>${escape(question.prompt)}</p>${gridDiagram(question.grid)}${completedSteps(question, record)}
         ${step ? stepForm(step, record, record.confirmed === question.steps.length - 1) : result}
       </section>`;
   }
@@ -232,7 +249,7 @@
     const { round, history } = state;
     if (!round) return `<section class="card" aria-labelledby="round-heading">
       <h2 id="round-heading">随机闯关</h2>
-      <p data-pinyin>八类变式混合出题。每类连续独立答对两道不同的题就达标，本轮会移出这一类。订正过的题会中断本类的连对。</p>
+      <p data-pinyin>${groups.length} 类变式混合出题。每类连续独立答对两道不同的题就达标，本轮会移出这一类。订正过的题会中断本类的连对。</p>
       <div class="actions"><button class="primary" type="button" data-action="round-start">开始练习</button></div>
     </section>`;
     const completion = round.completedAt === null ? '' : `<section class="card pattern-round-summary" aria-labelledby="completion-title">
@@ -312,6 +329,9 @@
     const { draft } = currentWork();
     if (field.value) draft[field.name] = field.value;
     else delete draft[field.name];
+    if (field.type === 'radio') {
+      field.form.querySelectorAll('input[aria-invalid]').forEach(input => input.removeAttribute('aria-invalid'));
+    }
     field.removeAttribute('aria-invalid');
     save();
   });
@@ -322,16 +342,17 @@
     const { steps } = questions.get(currentId()).question;
     const record = currentWork();
     const step = steps[record.confirmed];
-    const fields = [...event.target.querySelectorAll('input')];
+    const inputs = [...event.target.querySelectorAll('input')];
+    const fields = step.choices ? inputs.filter(input => input.checked) : inputs;
     const values = fields.map(field => field.value.normalize('NFKC'));
     const missing = values.findIndex(value => !/^[0-9]{1,3}$/.test(value));
     const wrong = fields.filter((_, index) => Number(values[index]) !== step.answers[index]);
     const hint = $('step-hint');
 
-    if (missing !== -1) {
-      hint.textContent = '请在每个空里填一个数。';
+    if (missing !== -1 || !fields.length) {
+      hint.textContent = step.choices ? '请选择一个答案。' : '请在每个空里填一个数。';
       window.PinyinAid.annotate(hint);
-      fields[missing].focus();
+      (fields[missing] ?? inputs[0]).focus();
       return;
     }
     if (wrong.length) {

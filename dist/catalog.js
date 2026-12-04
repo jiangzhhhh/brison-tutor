@@ -130,6 +130,36 @@ window.EXERCISES = [
     path: 'exercises/grade-2/semester-1/math/math-patterns-streak.html'
   },
   {
+    id: 'math-thinking',
+    storage: {
+      currentKey: 'brison-tutor:progress:math-thinking:v1', schemaVersion: 1,
+      bankVersion: '1.1', legacyPrefixes: ['brison-tutor:progress:math-thinking:']
+    },
+    grade: 2, semester: 1, subject: 'math',
+    title: '数学思维', progressTitle: '数学思维 · 分类练习',
+    description: '15 类推理与数量关系题，每类有 1 道例题和 10 道变式。支持分类练习和随机闯关。',
+    tags: ['逻辑推理', '排除法', '倒推', '数图形'],
+    path: 'exercises/grade-2/semester-1/math/math-thinking.html'
+  },
+  {
+    id: 'math-thinking-streak', parentId: 'math-thinking',
+    storage: {
+      currentKey: 'brison-tutor:progress:math-thinking-streak:v1', schemaVersion: 1,
+      bankVersion: '1.1', legacyPrefixes: ['brison-tutor:progress:math-thinking-streak:']
+    },
+    title: '数学思维 · 随机闯关',
+    path: 'exercises/grade-2/semester-1/math/math-thinking-streak.html'
+  },
+  {
+    id: 'fruit-labels', parentId: 'math-thinking',
+    storage: {
+      currentKey: 'brison-tutor:progress:fruit-labels:v1', schemaVersion: 1,
+      bankVersion: '1.0', legacyPrefixes: ['brison-tutor:progress:fruit-labels:']
+    },
+    title: '三个错标签 · 旧记录',
+    path: 'exercises/grade-2/semester-1/math/fruit-labels.html'
+  },
+  {
     id: 'math-streak', parentId: 'math-focus',
     storage: {
       currentKey: 'brison-tutor:progress:math-streak:v1', schemaVersion: 1, bankVersion: '2026-11-21.1', legacyPrefixes: [],

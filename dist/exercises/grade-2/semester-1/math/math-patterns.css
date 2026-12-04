@@ -37,6 +37,35 @@
 .pattern-inputs input:focus-visible { outline: 3px solid var(--project-focus); outline-offset: 2px; }
 .pattern-hint { color: var(--project-danger); line-height: 1.7; }
 .pattern-hint:empty { margin: 0; }
+
+.pattern-choices { display: grid; gap: 8px; }
+.pattern-choice {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--project-border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.pattern-choice input { flex: 0 0 auto; accent-color: var(--project-primary); }
+.pattern-choice:has(:checked) { border-color: var(--project-primary); background: var(--project-soft); }
+.pattern-choice:has([aria-invalid="true"]) { border-color: var(--project-danger); }
+.pattern-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), 32px);
+  width: fit-content;
+  margin-bottom: 20px;
+  border-top: 1px solid var(--project-primary);
+  border-left: 1px solid var(--project-primary);
+  background: var(--project-soft);
+}
+.pattern-grid span {
+  aspect-ratio: 1;
+  border-right: 1px solid var(--project-primary);
+  border-bottom: 1px solid var(--project-primary);
+}
 @media (max-width: 560px) {
   .pattern-prompt { font-size: 19px; }
   .pattern-equation { font-size: 20px; }

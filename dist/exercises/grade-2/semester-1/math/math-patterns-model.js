@@ -14,7 +14,8 @@
     if (!isObject(work) || !Number.isInteger(work.confirmed) || work.confirmed < 0 || work.confirmed > steps.length) return false;
     const step = steps[work.confirmed];
     return isObject(work.draft) && Object.entries(work.draft).every(([key, value]) =>
-      /^\d$/.test(key) && Number(key) < (step?.answers.length ?? 0) && typeof value === 'string' && value.length <= 3
+      /^\d$/.test(key) && Number(key) < (step?.answers.length ?? 0) && typeof value === 'string' &&
+      (step.choices ? /^[0-9]$/.test(value) && Number(value) < step.choices.length : value.length <= 3)
     ) && validSteps(work.wrongSteps, Math.min(work.confirmed + 1, steps.length));
   }
 
@@ -111,10 +112,34 @@
         (data.round === null ? !data.history.length : validRound(data.round));
     }
 
-    return { target, start, commit, advance, validData, countMastered: round => mastered(replay(round)) };
+    return { target, start, commit, advance, validRound, validData, countMastered: round => mastered(replay(round)) };
   }
 
-  const model = { isObject, emptyWork, validWork, validSteps, createStreak };
+  function createUpgradedStreak(groups, previousGroups, bankVersion) {
+    const current = createStreak(groups);
+    const previous = createStreak(previousGroups);
+    const engine = round => round?.bankVersion === undefined ? previous :
+      round.bankVersion === bankVersion ? current : null;
+    const validRound = round => engine(round)?.validRound(round) === true;
+
+    return {
+      start(data, now, random) {
+        const started = current.start(data, now, random);
+        if (started) started.round.bankVersion = bankVersion;
+        return started;
+      },
+      commit: (round, now) => engine(round).commit(round, now),
+      advance: (round, random) => engine(round).advance(round, random),
+      countMastered: round => engine(round).countMastered(round),
+      validPrevious: data => previous.validData(data) && data.round?.bankVersion === undefined &&
+        data.history.every(round => round.bankVersion === undefined),
+      validData: data => Array.isArray(data?.history) &&
+        data.history.every(round => validRound(round) && round.completedAt !== null) &&
+        (data.round === null ? !data.history.length : validRound(data.round)),
+    };
+  }
+
+  const model = { isObject, emptyWork, validWork, validSteps, createStreak, createUpgradedStreak };
   if (typeof module === 'object' && module.exports) module.exports = model;
   else window.MathPatternsModel = model;
 })();
