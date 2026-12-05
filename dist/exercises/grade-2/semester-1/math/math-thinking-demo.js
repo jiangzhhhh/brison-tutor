@@ -806,7 +806,7 @@
       const heading = finished ? guess === light ? '找到了轻球' : '选错了'
         : draft ? `第 ${rounds.length + 1} 次称重` : scaleResults[tilt];
       const instruction = finished ? `${light} 号球最轻。`
-        : draft ? '拖球上秤，或点球再点盘。两盘一样多。'
+        : draft ? '拖球上秤，或点球再点盘。'
           : canArrange ? '拖球可再称，也可选球提交答案。' : '选出轻球，再提交答案。';
       status.dataset.state = finished ? guess === light ? 'correct' : 'wrong' : draft ? 'arrange' : 'weighed';
       if (status.dataset.heading !== heading) {
@@ -817,8 +817,14 @@
       }
       const history = find('[data-scale-history]');
       history.hidden = !rounds.length;
-      history.innerHTML = rounds.map((round, index) => `<li data-pinyin><strong>第 ${index + 1} 次 · ${scaleResults[model.scaleResult(round, light)]}</strong>
-        <span>左盘 ${round.left.join('、')} 号，右盘 ${round.right.join('、')} 号</span></li>`).join('');
+      history.innerHTML = rounds.map((round, index) => {
+        const pans = ['left', 'right'].map(side => {
+          const balls = round[side];
+          return `${scaleZones[side]}${balls.length ? ` ${balls.join('、')} 号` : '无球'}`;
+        });
+        return `<li data-pinyin><strong>第 ${index + 1} 次 · ${scaleResults[model.scaleResult(round, light)]}</strong>
+          <span>${pans.join('，')}</span></li>`;
+      }).join('');
       const primary = find('[data-scale-submit]');
       primary.textContent = draft ? '称一下' : '提交答案';
       primary.setAttribute('aria-disabled', String(draft ? !model.canWeighScale(active.scaleGame) : finished || chosen === null));

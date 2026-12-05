@@ -196,7 +196,6 @@ test('称球游戏随机抽球，按实际摆放给出结果，两次称重后�
     assert.equal(opening.light, light);
     assert.strictEqual(model.weighScale(opening), opening);
     const left = put(opening, [5, 6, 4], 'left');
-    assert.strictEqual(model.weighScale(left), left);
     const setup = put(left, [9, 7, 8], 'right');
     assert.deepEqual(model.moveScaleBall(setup, 6, 'table').draft.left, [5, 4]);
     assert.deepEqual(model.moveScaleBall(setup, 6, 'right').draft, { left: [5, 4], right: [9, 7, 8, 6] });
@@ -219,6 +218,31 @@ test('称球游戏随机抽球，按实际摆放给出结果，两次称重后�
   }
 });
 
+test('称球游戏允许两盘球数不等，球少的一盘升高且记录可以恢复', () => {
+  const definition = demo('weighing-nine');
+  const saved = { params: definition.defaults, index: 2 };
+  const layouts = [
+    [{ left: [1, 2], right: [3] }, 'right'],
+    [{ left: [1], right: [2, 3] }, 'left'],
+    [{ left: [1], right: [] }, 'right'],
+    [{ left: [], right: [1] }, 'left'],
+  ];
+  for (const light of model.scaleBalls) {
+    const opening = model.startScaleGame(() => (light - 0.5) / 9);
+    for (const [draft, tilt] of layouts) {
+      const game = { ...opening, draft };
+      assert.equal(model.canWeighScale(game), true);
+      const weighed = model.weighScale(game);
+      assert.deepEqual(weighed.rounds, [draft]);
+      assert.equal(model.scaleResult(weighed.rounds[0], light), tilt);
+      assert.ok(model.validSnapshot(definition, { ...saved, scaleGame: JSON.parse(JSON.stringify(weighed)) }));
+    }
+  }
+  const opening = model.startScaleGame(() => 0);
+  const emptyRound = { ...opening, draft: null, rounds: [opening.draft] };
+  assert.equal(model.validSnapshot(definition, { ...saved, scaleGame: emptyRound }), false);
+});
+
 test('第一次称重后可直接拿下球，第二次沿用盘面且保留第一次的记录', () => {
   const opening = model.startScaleGame(() => 0);
   const first = model.weighScale({ ...opening, draft: { left: [1, 2], right: [3, 4] } });
@@ -227,9 +251,8 @@ test('第一次称重后可直接拿下球，第二次沿用盘面且保留第�
   const takenOff = model.moveScaleBall({ ...first, chosen: 1 }, 2, 'table');
   assert.deepEqual(takenOff.draft, { left: [1], right: [3, 4] });
   assert.equal(takenOff.chosen, null);
-  assert.equal(model.canWeighScale(takenOff), false);
-  const next = model.weighScale(model.moveScaleBall(takenOff, 4, 'table'));
-  assert.deepEqual(next.rounds, [{ left: [1, 2], right: [3, 4] }, { left: [1], right: [3] }]);
+  const next = model.weighScale(takenOff);
+  assert.deepEqual(next.rounds, [{ left: [1, 2], right: [3, 4] }, { left: [1], right: [3, 4] }]);
   assert.strictEqual(model.moveScaleBall(next, 1, 'table'), next);
   const guessed = model.submitScaleGuess(first, 1);
   assert.strictEqual(model.moveScaleBall(guessed, 1, 'table'), guessed);

@@ -18,7 +18,11 @@
   const cakeCutField = number('cuts', '切几刀', 3, 1, 8);
   const scaleBalls = Object.freeze(range(9).map(index => index + 1));
   const scaleLimit = 2;
-  const scaleResult = ({ left, right }, light) => left.includes(light) ? 'left' : right.includes(light) ? 'right' : 'level';
+  function scaleResult({ left, right }, light) {
+    // 轻球仍有重量，少一个球造成的重量差总比轻球造成的差更大。
+    if (left.length !== right.length) return left.length < right.length ? 'left' : 'right';
+    return left.includes(light) ? 'left' : right.includes(light) ? 'right' : 'level';
+  }
 
   const presets = {
     'reverse-extra-before-half': { rounds: 1, extra1: 2, count: 5, order: 1 },
@@ -205,7 +209,7 @@
   }
 
   function canWeighScale({ draft }) {
-    return Boolean(draft && draft.left.length && draft.left.length === draft.right.length);
+    return Boolean(draft && (draft.left.length || draft.right.length));
   }
 
   function weighScale(game) {
