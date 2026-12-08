@@ -133,7 +133,7 @@ window.EXERCISES = [
     id: 'reversed-digits',
     storage: {
       currentKey: 'brison-tutor:progress:reversed-digits:v1', schemaVersion: 1,
-      bankVersion: '1.5', legacyPrefixes: ['brison-tutor:progress:reversed-digits:']
+      bankVersion: '1.6', legacyPrefixes: ['brison-tutor:progress:reversed-digits:']
     },
     grade: 2, semester: 1, subject: 'math',
     title: '交换数位找规律',

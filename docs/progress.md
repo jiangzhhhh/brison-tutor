@@ -41,7 +41,7 @@
 | 长度与距离 · 随机闯关 | `brison-tutor:progress:math-length-streak:v1` | `schemaVersion: 1` | `2026-11-29.2` | `brison-tutor:progress:math-length-streak:` |
 | 数学广角 · 分类练习 | `brison-tutor:progress:math-patterns:v1` | `schemaVersion: 1` | `2026-12-03.4` | `brison-tutor:progress:math-patterns:` |
 | 数学广角 · 随机闯关 | `brison-tutor:progress:math-patterns-streak:v1` | `schemaVersion: 1` | `2026-12-03.4` | `brison-tutor:progress:math-patterns-streak:` |
-| 交换数位找规律 | `brison-tutor:progress:reversed-digits:v1` | `schemaVersion: 1` | `1.5` | `brison-tutor:progress:reversed-digits:` |
+| 交换数位找规律 | `brison-tutor:progress:reversed-digits:v1` | `schemaVersion: 1` | `1.6` | `brison-tutor:progress:reversed-digits:` |
 | 数学思维 · 分类练习 | `brison-tutor:progress:math-thinking:v1` | `schemaVersion: 1` | `1.1` | `brison-tutor:progress:math-thinking:` |
 | 数学思维 · 随机闯关 | `brison-tutor:progress:math-thinking-streak:v1` | `schemaVersion: 1` | `1.1` | `brison-tutor:progress:math-thinking-streak:` |
 | 三个错标签 · 旧记录 | `brison-tutor:progress:fruit-labels:v1` | `schemaVersion: 1` | `1.0` | `brison-tutor:progress:fruit-labels:` |
@@ -100,6 +100,8 @@
 `1.4` 将换位相减分为有步骤题和隐藏步骤题。从已保存的四步题作答顺序计算连对。连续独立答对两道后，将本轮尚未开始的有步骤题换成相同数字对的隐藏步骤题。刷新、下一轮和复习都沿用达标状态。
 
 `1.5` 在达标后的题中加入根据差倒推十位、个位的两种填空，沿用相同数字对和达标状态。尚未作答的题可接入新题型，已开始作答的题和历史记录沿用原题。升级前核验并备份原记录。
+
+`1.6` 以有步骤题每一步首次提交都正确作为连对依据。提示继续单独记录，答错订正会中断连对。恢复旧版时根据原作答重新计算，已达标的练习切换后续未开始题目的类型。
 
 ## 浏览器边界
 

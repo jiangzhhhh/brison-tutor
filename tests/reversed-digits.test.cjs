@@ -171,7 +171,7 @@ test('升级刚开始的旧轮次时，用原题的目标数字对换成统一�
   assert.equal(validData(started), true);
 });
 
-test('有步骤题连对两次才隐藏步骤，提示或订正会中断连对', () => {
+test('有步骤题连续两次首次答对才隐藏步骤，订正会中断连对', () => {
   const round = startRound(null, false, () => 0.5);
   const state = { round, history: [] };
   const ids = Array.from(round.items, item => item.id);
@@ -185,13 +185,13 @@ test('有步骤题连对两次才隐藏步骤，提示或订正会中断连对',
   submit(1, { wrong: [1] });
   assert.equal(guidedStreak(state), 0);
   submit(2, { hints: [0] });
-  assert.equal(guidedStreak(state), 0);
-  submit(3);
+  assert.equal(guidedStreak(state), 1);
   assert.equal(hideStepsWhenReady(state), state);
-  submit(4);
+  submit(3);
   const hidden = hideStepsWhenReady(state);
   assert.equal(guidedStreak(hidden), 2);
-  assert.deepEqual(Array.from(hidden.round.items.slice(0, 5), item => item.id), ids.slice(0, 5));
+  assert.deepEqual(Array.from(hidden.round.items.slice(0, 4), item => item.id), ids.slice(0, 4));
+  assert.equal(hidden.round.items[4].id, ids[4].replace(/^guided-/, 'difference-').replace(/-v3$/, ''));
   assert.equal(hidden.round.items[5].id, ids[5].replace(/^guided-/, 'inverse-').replace(/-v3$/, ''));
   assert.equal(getQuestion(hidden.round.items[5].id).steps.length, 1);
   assert.equal(validData(hidden), true);

@@ -112,7 +112,7 @@
       for (const { id, work } of savedRound.items) {
         const question = getQuestion(id);
         if (question.kind !== 'guided' || question.steps.length !== 4 || work.stage !== question.steps.length) continue;
-        streak = independent(work) ? streak + 1 : 0;
+        streak = work.wrong.length === 0 ? streak + 1 : 0;
         if (streak === requiredStreak) return streak;
       }
     }

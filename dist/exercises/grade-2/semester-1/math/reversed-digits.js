@@ -6,7 +6,7 @@
   const { currentKey, schemaVersion, bankVersion } = exercise.storage;
   const { labels, getQuestion, startRound, independent, requiredStreak, guidedStreak, hideStepsWhenReady,
     validData, upgradeRound } = window.ReversedDigits;
-  const previousBankVersions = ['1.4', '1.3', '1.2', '1.1', '1.0'];
+  const previousBankVersions = ['1.5', '1.4', '1.3', '1.2', '1.1', '1.0'];
 
   function validRecord(raw, version = bankVersion) {
     try {
