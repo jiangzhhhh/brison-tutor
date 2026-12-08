@@ -41,6 +41,7 @@
 | 长度与距离 · 随机闯关 | `brison-tutor:progress:math-length-streak:v1` | `schemaVersion: 1` | `2026-11-29.2` | `brison-tutor:progress:math-length-streak:` |
 | 数学广角 · 分类练习 | `brison-tutor:progress:math-patterns:v1` | `schemaVersion: 1` | `2026-12-03.4` | `brison-tutor:progress:math-patterns:` |
 | 数学广角 · 随机闯关 | `brison-tutor:progress:math-patterns-streak:v1` | `schemaVersion: 1` | `2026-12-03.4` | `brison-tutor:progress:math-patterns-streak:` |
+| 交换数位找规律 | `brison-tutor:progress:reversed-digits:v1` | `schemaVersion: 1` | `1.5` | `brison-tutor:progress:reversed-digits:` |
 | 数学思维 · 分类练习 | `brison-tutor:progress:math-thinking:v1` | `schemaVersion: 1` | `1.1` | `brison-tutor:progress:math-thinking:` |
 | 数学思维 · 随机闯关 | `brison-tutor:progress:math-thinking-streak:v1` | `schemaVersion: 1` | `1.1` | `brison-tutor:progress:math-thinking-streak:` |
 | 三个错标签 · 旧记录 | `brison-tutor:progress:fruit-labels:v1` | `schemaVersion: 1` | `1.0` | `brison-tutor:progress:fruit-labels:` |
@@ -89,6 +90,16 @@
 同一练习可在目录中登记独立的子模式。包含 `parentId` 的记录由进度管理照常读取和清理。标点应用、中文阅读专项和乘除意义与运算顺序的分类模式以 `?mode=classified` 打开，在桥接脚本用 `data-classified-exercise` 指向分类 ID；直接打开原地址仍可恢复随机进度。
 
 分类题目列表按稳定题目 ID 保存草稿与提交记录。应用题分类练习和乘除分类保留原有分组记录，按题目 ID 读取旧草稿和成绩。中文阅读分类首次写入新列表记录前，把旧轮次原样备份到分类键的 `:backup:rounds`；标点分类从 v1 迁到 v2 时保留原键，并用隐藏标记防止清理后重新恢复已清记录。
+
+交换数位找规律在开局时保存本轮题目 ID 和顺序。步骤草稿、错过的步骤、提示使用和当前题即时保存。重练把上一轮结果移入历史，并选择上一轮没出现过的数字对。选「换数字复习」时，出题数量等于上一轮订正过或用过提示的题数。
+
+`1.1` 增加按数位写乘法，`1.2` 增加把每个十减去一个一进行分组的步骤。恢复 `1.0` 或 `1.1` 时先核验并备份原记录。尚未开始最后一步求差的题可接入新版步骤；已在旧版最后一步作答或使用提示的题，以及已结束的题和历史轮次，沿用其原版题目。
+
+`1.3` 统一使用四步求差题。升级当前轮次时，尚未开始的旧变式用该题所求的数字对改为四步求差。已有作答或提示记录的旧变式按原题继续，历史轮次保留原版题目。升级前核验并备份原记录。
+
+`1.4` 将换位相减分为有步骤题和隐藏步骤题。从已保存的四步题作答顺序计算连对。连续独立答对两道后，将本轮尚未开始的有步骤题换成相同数字对的隐藏步骤题。刷新、下一轮和复习都沿用达标状态。
+
+`1.5` 在达标后的题中加入根据差倒推十位、个位的两种填空，沿用相同数字对和达标状态。尚未作答的题可接入新题型，已开始作答的题和历史记录沿用原题。升级前核验并备份原记录。
 
 ## 浏览器边界
 
