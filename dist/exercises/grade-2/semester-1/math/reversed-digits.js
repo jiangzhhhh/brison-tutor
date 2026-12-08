@@ -130,12 +130,15 @@
   function renderQuestion({ id, work }) {
     const question = getQuestion(id);
     const equations = [question.heading].flat().map(line => `<span>${line}</span>`).join('');
+    const questionTitle = ['guided', 'difference'].includes(question.kind)
+      ? `<h2 class="equations" tabindex="-1">${equations}</h2>`
+      : `${heading(labels[question.kind])}<div class="equations">${equations}</div>`;
     const earlier = question.steps.slice(0, work.stage).map(step => `<p data-pinyin>${step.solved}</p>`).join('');
     const answered = work.stage === question.steps.length;
     const streak = question.kind === 'guided' ? guidedStreak(state) : 0;
     const streakText = question.kind === 'guided' && question.steps.length === 4 && (answered || streak > 0)
-      ? `<p role="status" data-pinyin>${streak === requiredStreak ? '有步骤题已连对两道，接下来做隐藏步骤题。' : `有步骤题已连对 ${streak} / ${requiredStreak} 道。`}</p>` : '';
-    return panel(`${heading(labels[question.kind])}<div class="equations">${equations}</div>
+      ? `<p role="status" data-pinyin>已连对 ${streak} / ${requiredStreak} 道。</p>` : '';
+    return panel(`${questionTitle}
       ${question.showPlaces && !answered ? placeTable(question.pairs[0]) : ''}
       ${earlier ? `<div class="solved" aria-label="已完成的步骤">${earlier}</div>` : ''}
       ${answered ? `<p role="status" data-pinyin>${work.wrong.length ? '已订正' : '答对了'}</p>
@@ -154,7 +157,7 @@
       const marks = [wrong.length && '已订正', hints.length && '用过提示'].filter(Boolean).join('、') || '首次独立答对';
       const stepMarks = index => hints.includes(index) ? '用过提示' : wrong.includes(index) ? '已订正' : '首次答对';
       const detail = question.kind === 'explain' ? `（计算${stepMarks(0)}，解释${stepMarks(1)}）` : '';
-      const label = typeof question.heading === 'string' ? `${question.heading}（${labels[question.kind]}）` : labels[question.kind];
+      const label = typeof question.heading === 'string' ? question.heading : labels[question.kind];
       return `<li data-pinyin>${label} · ${marks}${detail}</li>`;
     }).join('');
     return panel(`${heading(mode === 'review' ? '复习完成' : '本轮完成')}

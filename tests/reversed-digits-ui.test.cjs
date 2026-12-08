@@ -48,14 +48,25 @@ function openPage(storage = new Map()) {
 test('两道有步骤题都首次答对时，用过提示也会切换为隐藏步骤题', () => {
   const page = openPage();
   for (let i = 0; i < 2; i++) {
-    assert.match(page.app.innerHTML, /<h2[^>]*>有步骤题<\/h2>/);
+    assert.match(page.app.innerHTML, /<h2[^>]*><span>\d+－\d+<\/span><\/h2>/);
+    assert.match(page.app.innerHTML, /比较两个数的十位和个位/);
+    assert.doesNotMatch(page.app.innerHTML, /有步骤|隐藏步骤/);
     page.click('hint');
     page.answerQuestion();
     assert.match(page.app.innerHTML, /答对了/);
+    assert.match(page.app.innerHTML, new RegExp(`已连对 ${i + 1} / 2`));
+    assert.doesNotMatch(page.app.innerHTML, /有步骤|隐藏步骤/);
     page.click('next');
   }
-  assert.match(page.app.innerHTML, /<h2[^>]*>隐藏步骤题<\/h2>/);
+  assert.match(page.app.innerHTML, /填出差，再填 9 乘几/);
+  assert.doesNotMatch(page.app.innerHTML, /place-table|有步骤|隐藏步骤/);
   assert.deepEqual(page.record().data.round.items.slice(0, 2).map(item => item.work.hints), [[0], [0]]);
+  for (let i = 2; i < 6; i++) {
+    page.answerQuestion();
+    page.click('next');
+  }
+  assert.match(page.app.innerHTML, /本轮完成/);
+  assert.doesNotMatch(page.app.innerHTML, /有步骤|隐藏步骤/);
 });
 
 test('恢复 1.5 进度时，已首次答对的提示题可直接解锁隐藏步骤题', () => {
@@ -67,7 +78,8 @@ test('恢复 1.5 进度时，已首次答对的提示题可直接解锁隐藏步
   const saved = JSON.stringify(seed);
   const storage = new Map([[key, saved]]);
   const page = openPage(storage);
-  assert.match(page.app.innerHTML, /<h2[^>]*>隐藏步骤题<\/h2>/);
+  assert.match(page.app.innerHTML, /填出差，再填 9 乘几/);
+  assert.doesNotMatch(page.app.innerHTML, /place-table|有步骤|隐藏步骤/);
   assert.equal(storage.get(`${key}:backup:1.5`), saved);
   assert.equal(page.record().data.round.current, 2);
 });

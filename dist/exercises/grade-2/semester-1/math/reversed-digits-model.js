@@ -2,7 +2,7 @@
   'use strict';
 
   const labels = {
-    guided: '有步骤题', difference: '隐藏步骤题', next: '续写算式', same: '判断差的变化',
+    guided: '换位相减', difference: '换位相减', next: '续写算式', same: '判断差的变化',
     inverse: '倒推个位', 'inverse-tens': '倒推十位', correct: '找错改正', explain: '说出乘数的来历'
   };
   const pair = (a, b) => ({ a, b, large: 10 * a + b, small: 10 * b + a, factor: a - b, difference: 9 * (a - b) });

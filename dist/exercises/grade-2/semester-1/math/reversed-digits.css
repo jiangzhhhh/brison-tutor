@@ -46,12 +46,13 @@ body { margin: 0; }
 .question-card p { margin: 0; }
 .question-card > * + * { margin-top: 16px; }
 
-.equations {
+.question-card .equations {
   padding: 14px 8px;
   border-block: 1px solid var(--project-border);
   text-align: center;
   color: var(--project-primary);
   font-size: clamp(23px, 6.5vw, 36px);
+  font-weight: 400;
   line-height: 1.6;
 }
 

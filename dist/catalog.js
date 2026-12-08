@@ -137,7 +137,7 @@ window.EXERCISES = [
     },
     grade: 2, semester: 1, subject: 'math',
     title: '交换数位找规律',
-    description: '每轮随机练习 6 道两位数换位相减题，连对两道有步骤题后练习直接求差和倒推数字。',
+    description: '每轮随机练习 6 道两位数换位相减题，练习求差和倒推数字。',
     tags: ['数位', '9 的乘法', '随机抽题'],
     path: 'exercises/grade-2/semester-1/math/reversed-digits.html'
   },
