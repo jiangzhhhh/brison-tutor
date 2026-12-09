@@ -118,7 +118,8 @@
   }
 
   function questionText(question) {
-    return `<p class="question" data-pinyin>${escape(question.prompt)}</p>${question.diagram ? '<div data-diagram></div>' : ''}`;
+    const prompt = escape(question.prompt).replace(/[○□]/g, '<span class="question-blank" role="img" aria-label="待填空格"></span>');
+    return `<p class="question" data-pinyin>${prompt}</p>${question.diagram ? '<div data-diagram></div>' : ''}`;
   }
 
   function draw(container, question) {
@@ -389,7 +390,7 @@
     } else if (trial.current) {
       const step = seatReview.stepsFor(trial).find(item => item.id === trial.current.stepId);
       showSeatSlide(`第 ${trial.attempts.length + 1} 问 · ${step.title}`,
-        `<p class="question" data-pinyin>${escape(step.prompt)}</p>${answerFields(step, trial.current.answers, `seat-${step.id}`)}`);
+        `${questionText(step)}${answerFields(step, trial.current.answers, `seat-${step.id}`)}`);
       showSeatWaiting(false);
     } else {
       showSeatWaiting(true);

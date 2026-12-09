@@ -1,7 +1,27 @@
 .assessment .diagram { display: block; width: min(100%, 360px); height: auto; margin: 12px 0 16px; color: var(--project-ink); }
 .assessment .diagram.face { width: min(100%, 240px); }
 .assessment .diagram.objects { font-size: 2rem; letter-spacing: .48em; padding-inline-start: .32em; }
+.assessment .question-blank {
+  display: inline-block;
+  inline-size: 1.9em;
+  block-size: 1.45em;
+  margin-inline: .15em;
+  border: 2px dashed var(--project-muted);
+  border-radius: 5px;
+  vertical-align: middle;
+}
 .assessment .fields { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-start; }
+.assessment .fields:not(:has(> fieldset)) { align-items: flex-end; }
+.assessment .option { position: relative; }
+.assessment .option > input[type="radio"] {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: 0;
+  clip-path: inset(50%);
+}
+.assessment .option:has(> input:checked) { box-shadow: inset 0 0 0 1px var(--project-primary); }
+.assessment .option:has(> input:focus-visible) { outline: 2px solid var(--project-focus); outline-offset: 2px; }
 .assessment .numeric { display: grid; gap: 6px; }
 .assessment .numeric input { border: 1px solid var(--project-muted); border-radius: 12px; width: 9ch; min-height: 46px; padding: 6px 10px; font-size: 20px; color: var(--project-ink); background: var(--project-surface); }
 .assessment .rating { font-size: 14px; color: var(--project-primary); }
@@ -49,6 +69,8 @@
   background: var(--project-primary);
   vertical-align: super;
 }
+#practice-summary { overflow-wrap: anywhere; }
+#practice-summary .rows { grid-template-columns: minmax(0, 1fr); }
 .assessment .performance-legend {
   display: flex;
   flex-wrap: wrap;
