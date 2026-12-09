@@ -490,12 +490,35 @@
     void continueSeatTrial(visibleSeatRecords);
   }
 
-  function summarizeGroup(group, rows) {
-    const stats = { correct: 0, wrong: 0, blank: 0, total: 0 };
+  function groupCounts(rows) {
+    const stats = { correct: 0, wrong: 0, blank: 0, total: 0, covered: 0 };
     for (const row of rows) {
-      for (const status of Object.keys(stats)) stats[status] += row.counts[status];
+      for (const status of ['correct', 'wrong', 'blank', 'total']) stats[status] += row.counts[status];
+      if (row.counts.total) stats.covered++;
     }
+    return stats;
+  }
+
+  function summarizeGroup(group, rows) {
+    const stats = groupCounts(rows);
     return `${group} · ${stats.total ? statText(stats) : '未测'}`;
+  }
+
+  function renderPerformanceChart(rows) {
+    const groups = [...new Set(rows.map(row => row.group))];
+    const items = groups.map(group => {
+      const types = rows.filter(row => row.group === group);
+      const counts = groupCounts(types);
+      const result = counts.total ? `答对 ${counts.correct} / ${counts.total} 题` : '未测';
+      return `<li>
+        <div class="performance-label"><h3 data-pinyin>${escape(group)}</h3><span data-pinyin>${result}</span></div>
+        ${counts.total ? bar(counts) : '<div class="performance-empty" aria-hidden="true"></div>'}
+        <small class="muted" data-pinyin>已测 ${counts.covered} / ${types.length} 类</small>
+      </li>`;
+    }).join('');
+    return card(`${heading('板块表现')}
+      <div class="performance-legend"><span data-pinyin>答对</span><span data-pinyin>答错</span></div>
+      <ul class="performance-chart">${items}</ul>`);
   }
 
   function seatResult(history, trials) {
@@ -529,6 +552,7 @@
           `<p class="muted" data-pinyin>${!total.total ? '答几道题后，这里会显示学习情况。' : adaptiveClient ?
             '正在整理学习情况。' : '下方是作答记录。'}</p>`}</div>
         <div class="actions"><a class="primary route-link" href="#">${pinyin('继续练习')}</a></div>`),
+      renderPerformanceChart(rows),
       seatSection,
       card(`${heading('题型分布')}${groupedRows(rows, row => `<li><h3 data-pinyin>${escape(row.title)}</h3>
         ${row.counts.total ? `<small data-pinyin>${statText(row.counts)}</small>${bar(row.counts)}` : '<small data-pinyin>未测</small>'}</li>`, summarizeGroup)}`)
