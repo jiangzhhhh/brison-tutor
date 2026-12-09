@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const bank = require('../dist/exercises/grade-2/semester-1/math/math-assessment-bank.js');
 const model = require('../dist/exercises/grade-2/semester-1/math/math-assessment-model.js');
+const seat = require('../dist/exercises/grade-2/semester-1/math/math-seat-review.js');
 
 const start = '2026-12-09T00:00:00Z';
 const end = '2026-12-09T00:20:00Z';
@@ -12,6 +13,306 @@ function finish(state, answers) {
   state.draft.answers = answers;
   return model.submit(state, end);
 }
+
+function submitSeatStep(trial, id, values) {
+  assert.ok(seat.select(trial, id, 'local'));
+  values.forEach((value, index) => assert.ok(seat.update(trial, index, value)));
+  assert.ok(seat.complete(trial));
+}
+
+test('连续练习越过旧题数上限，暂停建议也保留后续题目', () => {
+  const state = model.emptyState();
+  state.draft = model.startStream(null, [], options);
+  const initial = model.adaptiveRequest(state.draft, [], options);
+  assert.equal(initial.streaming, true);
+  assert.equal(initial.coverageSlots, undefined);
+  const next = initial.candidates.slice(0, initial.slots).map(item => item.id);
+  assert.ok(model.applyAdaptivePlan(state.draft, initial, { action: 'pause', ids: next, reason: '可以接着练尺子题。' }));
+  assert.equal(state.draft.adaptive.advice, '可以接着练尺子题。');
+  assert.equal(state.draft.adaptive.stop, null);
+
+  for (let index = 0; index < 80; index++) {
+    const round = state.draft;
+    const id = round.questionIds[round.current];
+    round.answers[id] = correct(id);
+    assert.ok(model.confirmAdaptive(round));
+    assert.equal(round.adaptive.stop, null);
+    const visible = round.questionIds[round.current];
+    const archived = model.archiveStream(state, end);
+    if (archived && visible) assert.equal(state.draft.questionIds[0], visible);
+    model.refillAdaptive(state.draft, state.history, options);
+    const request = model.adaptiveRequest(state.draft, state.history, options);
+    assert.ok(model.applyAdaptivePlan(state.draft, request, undefined));
+    assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+  }
+  const report = model.practiceContext(state);
+  assert.equal(report.total.total, 80);
+  assert.equal(report.total.correct, 80);
+  assert.equal(report.recent.length, 16);
+  assert.ok(state.draft.questionIds[state.draft.current]);
+});
+
+test('连续练习恢复旧卷的当前答案，并用旧记录和已答题汇总学习情况', () => {
+  const state = model.emptyState();
+  state.draft = model.startRound('review', [], options);
+  const prior = state.draft.questionIds[0];
+  finish(state, { [prior]: correct(prior) });
+  const previous = model.startRound('review', state.history, options);
+  const current = previous.questionIds.find(id => bank.getQuestion(id).fields.length > 1);
+  previous.current = previous.questionIds.indexOf(current);
+  previous.answers[current] = correct(current).map((value, pos) => pos ? '' : value);
+  state.draft = model.startStream(previous, state.history, options);
+  assert.equal(state.draft.questionIds[state.draft.current], current);
+  assert.deepEqual(state.draft.answers[current], previous.answers[current]);
+  assert.equal(model.practiceContext(state).total.total, 1);
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+  state.draft.answers[current] = correct(current);
+  assert.ok(model.confirmAdaptive(state.draft));
+  assert.equal(model.practiceContext(state).total.total, 2);
+});
+
+test('固定卷切换智能测验后，历史作答进入请求，当前题和部分答案保留原题', () => {
+  const state = model.emptyState();
+  const fixed = model.startRound('review', [], options);
+  const view = fixed.questionIds.filter(id => bank.getQuestion(id).typeId === 'view');
+  assert.ok(view.length > 2);
+  for (const id of view) fixed.answers[id] = correct(id);
+  const partial = fixed.questionIds.find(id => !view.includes(id) && bank.getQuestion(id).fields.length > 1);
+  fixed.answers[partial] = [correct(partial)[0], ...correct(partial).slice(1).map(() => '')];
+  const current = fixed.questionIds.find(id => id !== partial && !view.includes(id));
+  fixed.current = fixed.questionIds.indexOf(current);
+  fixed.answers[current] = correct(current);
+  model.recordActivity(fixed, partial, 'visits');
+
+  const round = state.draft = model.promoteDraft(fixed);
+  assert.equal(round.mode, 'adaptive');
+  assert.equal(round.startedAt, fixed.startedAt);
+  assert.equal(round.current, view.length);
+  assert.deepEqual(round.questionIds, [...view, current, partial]);
+  assert.deepEqual(round.answers, fixed.answers);
+  assert.deepEqual(round.activity[partial], fixed.activity[partial]);
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+
+  const request = model.adaptiveRequest(round, [], options);
+  assert.deepEqual(request.answers.map(item => item.id), view);
+  assert.equal(request.current, current);
+  assert.ok(request.candidates.every(item => bank.getQuestion(item.id).typeId !== 'view' && item.id !== partial));
+  const distinct = [...new Map(request.candidates.filter(item => item.coverage).map(item => [item.type, item.id])).values()];
+  assert.ok(model.applyAdaptivePlan(round, request, { action: 'continue', ids: distinct.slice(0, request.slots) }));
+  assert.equal(round.adaptive.source, 'agent');
+  assert.deepEqual(round.questionIds.slice(0, round.adaptive.carried), [...view, current, partial]);
+  assert.ok(model.confirmAdaptive(round));
+  assert.equal(round.questionIds[round.current], partial);
+  assert.deepEqual(round.answers[partial], fixed.answers[partial]);
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+});
+
+test('转入智能测验后先完成保留的草稿，再按覆盖与原有题型上限结束', () => {
+  const state = model.emptyState();
+  const fixed = model.startRound('review', [], options);
+  const partial = fixed.questionIds.find(id => bank.getQuestion(id).fields.length > 1);
+  for (const id of fixed.questionIds) fixed.answers[id] = id === partial ? correct(id).map((value, index) => index ? '' : value) : correct(id);
+  fixed.current = fixed.questionIds.findIndex(id => id !== partial &&
+    fixed.questionIds.filter(other => bank.getQuestion(other).typeId === bank.getQuestion(id).typeId).length > 1);
+  const round = state.draft = model.promoteDraft(fixed);
+  assert.ok(model.validData(state));
+  assert.equal(round.questionIds.length, fixed.questionIds.length);
+  const initial = model.adaptiveRequest(round, [], options);
+  assert.equal(initial.canStop, false);
+  assert.ok(model.applyAdaptivePlan(round, initial, { action: 'stop', ids: [] }));
+  assert.equal(round.adaptive.stop, null);
+  assert.equal(round.adaptive.source, 'local');
+
+  const quota = new Map();
+  for (const id of fixed.questionIds) {
+    const type = bank.getQuestion(id).typeId;
+    quota.set(type, (quota.get(type) ?? 0) + 1);
+  }
+  while (!round.adaptive.stop) {
+    model.refillAdaptive(round, [], options);
+    const id = round.questionIds[round.current];
+    assert.ok(id);
+    round.answers[id] = correct(id);
+    assert.ok(model.confirmAdaptive(round));
+    assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+    if (!round.adaptive.stop) assert.ok(model.applyAdaptivePlan(round, model.adaptiveRequest(round, [], options), null));
+  }
+  assert.equal(model.finishAdaptive(state, null, end), 0);
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+  const counts = model.summarize(state.history[0]).distribution;
+  for (const [type, amount] of quota) assert.equal(counts[type].total, Math.max(2, amount));
+});
+
+function finishSeatDiagnosticRound(step, answer) {
+  const question = bank.seating.build('compare', { tables: 6, seats: 4, closed: 2, occupied: 0, arriving: 20 });
+  const state = model.emptyState();
+  const round = state.draft = {
+    mode: 'adaptive', blueprint: 'adaptive-1', bankVersion: bank.bankVersion, startedAt: start, finishedAt: null,
+    questionIds: [question.id], answers: { [question.id]: ['不够'] }, current: 0,
+    adaptive: { reviewed: -1, stop: null, source: null, summary: null }
+  };
+  assert.ok(model.confirmAdaptive(round));
+  submitSeatStep(round.adaptive.seatReview.current, step, [answer]);
+  assert.equal(seat.finish(round.adaptive.seatReview, end), 0);
+  assert.ok(model.applyAdaptivePlan(round, model.adaptiveRequest(round, [], options), { action: 'stop', ids: [] }));
+  assert.equal(model.finishAdaptive(state, null, end), 0);
+  const restored = JSON.parse(JSON.stringify(state));
+  assert.ok(model.validData(restored));
+  return restored;
+}
+
+test('下一轮根据已归档的座位错因选出不同的同问法复测题', () => {
+  for (const [step, answer, finding] of [['tables', '6', 'table-count'], ['comparison', '＞', 'comparison']]) {
+    const { history } = finishSeatDiagnosticRound(step, answer);
+    assert.equal(history[0].adaptive.seatReview.history[0].finding.code, finding);
+    const next = { ...options, now: '2026-12-10T00:00:00Z' };
+    for (const mode of ['adaptive', 'review', 'focus']) {
+      const round = model.startRound(mode, history, next);
+      const id = round.questionIds.find(id => bank.getQuestion(id).typeId === 'enough');
+      if (mode === 'adaptive') assert.equal(round.questionIds[0], id, `智能测验首题应落实 ${finding} 复测`);
+      const question = bank.getQuestion(id);
+      assert.equal(question.form, 'seating-compare');
+      assert.notEqual(bank.seating.numberKey(question.scenario), bank.seating.numberKey(bank.getQuestion(history[0].questionIds[0]).scenario));
+      const { capacity, sign } = bank.seating.solve(question.scenario);
+      if (finding === 'table-count') {
+        assert.ok(question.scenario.arriving > capacity && question.scenario.arriving <= capacity + question.scenario.seats);
+      } else assert.equal(sign, '＝');
+      assert.ok(model.validData({ history, draft: round }));
+    }
+  }
+});
+
+test('换数字连对只通过复测，跳过换问法仍未测，实际交卷才计入迁移', () => {
+  const state = finishSeatDiagnosticRound('tables', '6');
+  const day = date => `2026-12-${date}T00:00:00Z`;
+  function submitForm(date, form, answer = correct) {
+    state.draft = model.startRound('review', state.history, { ...options, now: day(date) });
+    const id = state.draft.questionIds.find(id => bank.getQuestion(id).scenario?.form === form);
+    assert.ok(id);
+    state.draft.answers[id] = answer(id);
+    assert.notEqual(model.submit(state, day(date)), null);
+    assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+    return id;
+  }
+
+  const firstRetest = submitForm(10, 'compare');
+  const secondRetest = submitForm(11, 'compare');
+  const beforeMigration = model.seatDiagnostic(state.history);
+  assert.equal(beforeMigration.original[0].status, 'wrong');
+  assert.deepEqual(beforeMigration.retest.map(item => [item.id, item.status]), [[firstRetest, 'correct'], [secondRetest, 'correct']]);
+  assert.equal(beforeMigration.issue, undefined);
+  assert.deepEqual(beforeMigration.migration, []);
+  assert.equal(beforeMigration.migrationPassed, false);
+  const smart = model.startRound('adaptive', state.history, { ...options, now: day(12) });
+  assert.equal(bank.getQuestion(smart.questionIds[0]).scenario.form, 'shortage');
+
+  const wrongMigration = submitForm(12, 'shortage', () => ['0']);
+  submitForm(13, 'shortage');
+  submitForm(14, 'compare');
+  const afterSameFormPractice = model.seatDiagnostic(state.history);
+  assert.deepEqual(afterSameFormPractice.migration.map(item => [item.id, item.status]), [[wrongMigration, 'wrong']]);
+  assert.equal(afterSameFormPractice.migrationPassed, false);
+
+  const correctMigration = submitForm(15, 'shortage');
+  const finalReport = model.seatDiagnostic(state.history);
+  assert.deepEqual(finalReport.migration.map(item => [item.id, item.status]), [[wrongMigration, 'wrong'], [correctMigration, 'correct']]);
+  assert.equal(finalReport.migrationPassed, true);
+  assert.deepEqual(model.seatDiagnostic(state.history.slice(0, 3)), beforeMigration);
+});
+
+test('只移动停用标记不算换数字，固定卷的错答追问也能驱动下轮定向出题', () => {
+  const state = model.emptyState();
+  const round = state.draft = model.startRound('review', [], options);
+  const id = round.questionIds.find(id => bank.getQuestion(id).scenario?.form === 'compare');
+  const question = bank.getQuestion(id);
+  finish(state, { [id]: [question.fields[0].expected === '够' ? '不够' : '够'] });
+  assert.ok(model.recordProbe(state.history[0], id, String(question.scenario.tables), end));
+  const duplicate = bank.seating.build('compare', { ...question.scenario, closed: (question.scenario.closed + 1) % question.scenario.tables });
+  const report = model.seatDiagnostic([...state.history, {
+    questionIds: [duplicate.id], answers: { [duplicate.id]: correct(duplicate.id) }, finishedAt: '2026-12-10T00:00:00Z'
+  }]);
+  assert.equal(report.issue.finding, 'table-count');
+  assert.equal(report.retest.length, 0);
+  assert.equal(report.migration.length, 0);
+  const next = model.startRound('review', state.history, options);
+  const target = next.questionIds.map(bank.getQuestion).find(question => question.typeId === 'enough');
+  const { shortage } = bank.seating.solve(target.scenario);
+  assert.ok(shortage > 0 && shortage <= target.scenario.seats);
+});
+
+test('智能测验初测未覆盖所有题型时拒绝提前结束', () => {
+  const round = model.startRound('adaptive', [], options);
+  const id = round.questionIds[round.current];
+  round.answers[id] = correct(id);
+  assert.ok(model.confirmAdaptive(round));
+  const request = model.adaptiveRequest(round, [], options);
+  assert.ok(model.applyAdaptivePlan(round, request, { action: 'stop', ids: [] }));
+  assert.equal(round.adaptive.stop, null, '还有未测题型时不能接受结束决定');
+});
+
+test('智能测验在本地接管时返回不合规的规则和实际选题数', () => {
+  const round = model.startRound('adaptive', [], options);
+  for (const id of round.questionIds.slice(0, 2)) {
+    round.answers[id] = correct(id);
+    assert.ok(model.confirmAdaptive(round));
+  }
+  const request = model.adaptiveRequest(round, [], options);
+  const distinct = items => [...new Map(items.map(item => [item.type, item.id])).values()];
+  const uncovered = distinct(request.candidates.filter(item => item.coverage));
+  const tested = distinct(request.candidates.filter(item => !item.coverage));
+  assert.equal(request.coverageSlots, 2);
+  assert.equal(request.slots, 3);
+  assert.equal(tested.length, 2);
+
+  function decision(action, ids) {
+    const copy = structuredClone(round);
+    let rejections;
+    assert.ok(model.applyAdaptivePlan(copy, request, { action, ids }, details => { rejections = details; }));
+    assert.equal(copy.adaptive.source, rejections ? 'local' : 'agent');
+    return rejections;
+  }
+
+  assert.deepEqual(decision('continue', [...tested, uncovered[0]]), [{
+    rule: 'insufficient_coverage', required: 2, actual: 1, coverageIds: [uncovered[0]]
+  }]);
+  assert.deepEqual(decision('continue', [uncovered[0], uncovered[1], 'outside-candidate-pool']), [{
+    rule: 'question_outside_candidates', positions: [3]
+  }]);
+  assert.deepEqual(decision('continue', uncovered.slice(0, 2)), [{ rule: 'wrong_question_count', required: 3, actual: 2 }]);
+  assert.deepEqual(decision('continue', [uncovered[0], uncovered[1], uncovered[0]]), [{ rule: 'duplicate_question', positions: [3] }]);
+  assert.deepEqual(decision('stop', []), [{ rule: 'coverage_pending', remaining: request.coverageRemaining }]);
+  const duplicateType = request.candidates.filter(item => item.type === request.candidates.find(item => item.id === uncovered[0]).type);
+  const sameTypePair = [...new Set(duplicateType.map(item => item.id))].slice(0, 2);
+  assert.equal(sameTypePair.length, 2);
+  assert.deepEqual(decision('continue', [...sameTypePair, uncovered[1]]), [{ rule: 'duplicate_question_type', groups: [sameTypePair] }]);
+  assert.equal(decision('continue', uncovered.slice(0, 3)), undefined);
+});
+
+test('即使 Agent 每次优先追测错题，所有题型都保留基础出题机会', () => {
+  const round = model.startRound('adaptive', [], options);
+  const tested = new Map();
+  while (!round.adaptive.stop && round.current < bank.types.length * 2) {
+    const id = round.questionIds[round.current];
+    const question = bank.getQuestion(id);
+    round.answers[id] = question.fields.map(field =>
+      field.options ? field.options.find(option => option !== field.expected) : String(field.expected + 1));
+    assert.ok(model.confirmAdaptive(round));
+    const review = round.adaptive.seatReview;
+    if (review?.current) {
+      submitSeatStep(review.current, 'tables', [String(question.scenario.tables)]);
+      assert.notEqual(seat.finish(review, end), null);
+    }
+    tested.set(question.typeId, (tested.get(question.typeId) ?? 0) + 1);
+    if (round.adaptive.stop) break;
+    const request = model.adaptiveRequest(round, [], options);
+    const ids = [...request.candidates].sort((left, right) =>
+      Number(right.type === request.answers.at(-1).type) - Number(left.type === request.answers.at(-1).type))
+      .slice(0, request.slots).map(item => item.id);
+    assert.ok(model.applyAdaptivePlan(round, request, { action: 'continue', ids }));
+  }
+  assert.equal(tested.size, bank.types.length, '错题加测不能挤掉其他题型的基础题');
+  assert.ok([...tested.values()].every(count => count <= 2), '同一题型的加测次数有独立上限');
+});
 
 test('智能测验锁定已看到的题，用最新作答替换缓冲区，并先保存总结再交卷', () => {
   const state = model.emptyState();
@@ -31,20 +332,46 @@ test('智能测验锁定已看到的题，用最新作答替换缓冲区，并�
   const second = round.questionIds[round.current];
   assert.equal(model.applyAdaptivePlan(round, initial, { action: 'continue', ids: initial.buffer }), false);
   const afterFirst = request();
-  const newBuffer = afterFirst.candidates.filter(item => !afterFirst.buffer.includes(item.id)).slice(0, 3).map(item => item.id);
+  const retest = afterFirst.candidates.find(item => !item.coverage);
+  const firstTests = [...new Map(afterFirst.candidates.filter(item => item.coverage && !afterFirst.buffer.includes(item.id))
+    .map(item => [item.type, item.id])).values()];
+  const newBuffer = [retest.id, ...firstTests.slice(0, 2)];
   assert.ok(model.applyAdaptivePlan(round, afterFirst, { action: 'continue', ids: newBuffer }));
+  assert.equal(round.adaptive.source, 'agent');
   assert.deepEqual(round.questionIds, [first, second, ...newBuffer]);
   assert.equal(confirm(), second);
-  const third = round.questionIds[round.current];
+  while (!request().canStop) {
+    assert.ok(model.applyAdaptivePlan(round, request(), undefined));
+    confirm();
+  }
+  const displayed = round.questionIds[round.current];
+  assert.ok(displayed);
   assert.ok(model.applyAdaptivePlan(round, request(), { action: 'stop', ids: [] }));
-  assert.deepEqual(round.questionIds, [first, second, third]);
+  assert.equal(round.questionIds.at(-1), displayed);
+  assert.equal(round.questionIds.length, round.current + 1);
   assert.equal(model.finishAdaptive(state, null), null);
-  assert.equal(confirm(), third);
+  assert.equal(confirm(), displayed);
   assert.ok(model.validData(state));
-  const summary = { overview: '先检查不同问法。', findings: [{ ids: [third], observation: '答对一道。', practice: '换情境复测。' }] };
+  const summary = { overview: '先检查不同问法。', findings: [{ ids: [displayed], observation: '答对一道。', practice: '换情境复测。' }] };
   assert.equal(model.finishAdaptive(state, summary, end), 0);
   assert.equal(state.draft, null);
   assert.deepEqual(state.history[0].adaptive.summary, { source: 'agent', ...summary });
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+});
+
+test('旧版智能测验仍能在覆盖不足时恢复原有进度和历史', () => {
+  const state = model.emptyState();
+  const round = state.draft = model.startRound('adaptive', [], options);
+  round.blueprint = 'adaptive-1';
+  round.questionIds.slice(0, 2).forEach(id => { round.answers[id] = correct(id); });
+  const heldAnswer = round.answers[round.questionIds[1]];
+  assert.ok(model.confirmAdaptive(round));
+  assert.ok(model.applyAdaptivePlan(round, model.adaptiveRequest(round, [], options), { action: 'stop', ids: [] }));
+  assert.equal(round.adaptive.stop, 'agent');
+  assert.deepEqual(round.answers[round.questionIds[round.current]], heldAnswer);
+  assert.ok(model.validData(state));
+  assert.ok(model.confirmAdaptive(round));
+  assert.equal(model.finishAdaptive(state, null, end), 0);
   assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
 });
 
@@ -258,7 +585,6 @@ test('交卷答复、交互次数和追问分别保存，旧版测验可继续�
 });
 
 test('座位试做的原答和归因保留，完整摸底使用独立进度', () => {
-  const seat = require('../dist/exercises/grade-2/semester-1/math/math-seat-review.js');
   const state = model.emptyState();
   state.draft = model.startRound('full', [], options);
   state.seatReview = seat.empty();
@@ -284,7 +610,6 @@ test('座位试做的原答和归因保留，完整摸底使用独立进度', ()
 });
 
 test('重点复测使用座位题归因加出一道变式，换题独立答对后恢复普通配额', () => {
-  const seat = require('../dist/exercises/grade-2/semester-1/math/math-seat-review.js');
   const state = model.emptyState();
   for (let index = 0; index < 4; index++) {
     state.draft = model.startRound('full', state.history, options);
@@ -330,7 +655,6 @@ test('重点复测使用座位题归因加出一道变式，换题独立答对�
 });
 
 test('选错算式先回查读图，分步都答对时保留待复测证据', () => {
-  const seat = require('../dist/exercises/grade-2/semester-1/math/math-seat-review.js');
   const makeWrongTrial = () => {
     const trial = seat.start([], options);
     const field = seat.questionFor(trial).fields[0];
@@ -353,4 +677,163 @@ test('选错算式先回查读图，分步都答对时保留待复测证据', ()
   const retest = makeWrongTrial();
   for (const id of ['comparison', 'tables', 'capacity']) completeStep(retest, id);
   assert.deepEqual(seat.evaluate(retest), { code: 'needs-retest' });
+});
+
+test('座位场景原题与 Review 共用数量关系，支持恰好坐满、换数字与换问法', () => {
+  const { seating } = bank;
+  const scene = { tables: 6, seats: 4, closed: 2, occupied: 0, arriving: 20 };
+  const compare = seating.build('compare', scene);
+  assert.match(compare.explanation, /恰好坐满/);
+  assert.equal(model.grade(compare, ['够']), 'correct');
+  assert.deepEqual(bank.getQuestion(compare.id), compare);
+  assert.equal(bank.getQuestion('enough:seat-v1:compare:6-4-6-0-20'), undefined);
+  const records = seat.empty();
+  const trial = records.current = seat.startForQuestion(compare.id, '不够', start);
+  const steps = seat.stepsFor(trial);
+  assert.deepEqual(steps.map(step => step.fields.at(-1).expected), [5, 20, '＝']);
+  submitSeatStep(trial, 'comparison', ['＜']);
+  assert.equal(seat.finish(records, end), 0);
+  const same = records.current = seat.start(records.history, options);
+  const retest = seat.questionFor(same);
+  assert.equal(retest.form, compare.form);
+  assert.equal(seating.solve(retest.scenario).sign, '＝');
+  assert.notEqual(seating.solve(retest.scenario).capacity, 20);
+  assert.ok(seat.updateOriginal(same, '够'));
+  same.original = same.draft;
+  assert.equal(seat.finish(records, end), 1);
+  const migration = records.current = seat.start(records.history, options);
+  const changed = seat.questionFor(migration);
+  assert.equal(changed.form, 'seating-shortage');
+  assert.match(changed.prompt, /已经坐了.+又来了/);
+  const solved = seating.solve(changed.scenario);
+  assert.equal(changed.fields[0].expected, solved.shortage);
+  assert.equal(seat.stepsFor(migration).find(step => step.id === 'free').fields[0].expected, solved.free);
+  assert.ok(seat.updateOriginal(migration, String(solved.shortage + 1)));
+  migration.original = migration.draft;
+  submitSeatStep(migration, 'free', [String(solved.free)]);
+  assert.ok(seat.select(migration, 'shortage', 'agent'));
+  assert.ok(seat.update(migration, 0, String(solved.shortage)));
+  assert.ok(seat.validData(JSON.parse(JSON.stringify(records))));
+});
+
+test('旧座位图的历史追问仍可按原题和原答案恢复', () => {
+  const legacy = bank.getQuestion('enough:transfer-table-out-of-use-6-4-short');
+  const trial = seat.startForQuestion(legacy.id, '够', start);
+  assert.equal(seat.stepsFor(trial).find(step => step.id === 'comparison').fields[0].expected, '＜');
+  submitSeatStep(trial, 'comparison', ['＞']);
+  const record = { current: trial, history: [] };
+  assert.equal(seat.finish(record, end), 0);
+  assert.ok(seat.validData(JSON.parse(JSON.stringify(record))));
+});
+
+test('智能测验可抽到实时生成的座位题，追问后为 Agent 提供复测和迁移候选', () => {
+  const state = model.emptyState();
+  const round = state.draft = model.startRound('adaptive', [], options);
+  function confirm(value) {
+    const id = round.questionIds[round.current];
+    round.answers[id] = value ?? correct(id);
+    assert.ok(model.confirmAdaptive(round));
+  }
+  // 让当前题稳定为非座位题，便于检查缓冲区的选择顺序。
+  const initial = model.adaptiveRequest(round, [], options);
+  assert.notEqual(bank.getQuestion(initial.current).typeId, 'enough');
+  const boundary = initial.candidates.find(item => item.seatVariant === 'boundary');
+  assert.ok(boundary?.id.startsWith('enough:seat-v1:'));
+  const different = [...new Map(initial.candidates.filter(item => item.type !== boundary.type).map(item => [item.type, item.id])).values()];
+  assert.ok(model.applyAdaptivePlan(round, initial, { action: 'continue', ids: [boundary.id, ...different.slice(0, 2)] }));
+  confirm();
+  assert.equal(round.questionIds[round.current], boundary.id);
+  confirm(['不够']);
+  const records = round.adaptive.seatReview;
+  assert.equal(records.current.questionId, boundary.id);
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+  assert.equal(model.confirmAdaptive(round), false);
+  submitSeatStep(records.current, 'comparison', ['＞']);
+  assert.equal(seat.finish(records, end), 0);
+  const request = model.adaptiveRequest(round, [], options);
+  assert.deepEqual(request.seatRetest, { id: boundary.id, finding: 'comparison' });
+  const retest = request.candidates.find(item => item.seatVariant === 'retest');
+  const transfer = request.candidates.find(item => item.seatVariant === 'migration');
+  assert.notEqual(retest.id, boundary.id);
+  assert.notEqual(bank.seating.solve(retest.scenario).capacity, bank.seating.solve(boundary.scenario).capacity);
+  assert.equal(transfer.form, 'seating-shortage');
+  assert.ok(transfer.transfer);
+  const otherTypes = [...new Map(request.candidates.filter(item => item.coverage).map(item => [item.type, item.id])).values()];
+  const sameFormRound = JSON.parse(JSON.stringify(round));
+  assert.ok(model.applyAdaptivePlan(sameFormRound, request, { action: 'continue', ids: [retest.id, ...otherTypes.slice(0, 2)] }));
+  assert.equal(sameFormRound.adaptive.source, 'agent');
+  assert.equal(sameFormRound.questionIds[sameFormRound.current + 1], retest.id);
+  assert.ok(model.applyAdaptivePlan(round, request, { action: 'continue', ids: [transfer.id, ...otherTypes.slice(0, 2)] }));
+  assert.equal(round.adaptive.source, 'agent');
+  assert.equal(round.questionIds[round.current + 1], transfer.id);
+  confirm();
+  assert.equal(round.questionIds[round.current], transfer.id);
+  confirm();
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+});
+
+test('各类基础题可按需生成，已有迁移题位也可生成，已见实例会让位给新题', () => {
+  for (const type of bank.types) {
+    if (type.id === 'enough') continue;
+    const tiers = type.ids.some(id => bank.getQuestion(id).transfer) ? [false, true] : [false];
+    for (const transfer of tiers) {
+      const seen = [];
+      for (let sample = 0; sample < 10; sample++) {
+        const question = bank.variants.generate(type.id, { transfer, seen, random: options.random });
+        assert.ok(question, type.id);
+        assert.equal(question.typeId, type.id);
+        assert.equal(question.transfer, transfer);
+        assert.ok(question.prompt && question.explanation && question.fields.length);
+        assert.ok(!seen.some(item => item.id === question.id), question.id);
+        assert.deepEqual(bank.getQuestion(question.id), question);
+        for (const { expected, options: choices } of question.fields) {
+          if (choices) {
+            assert.equal(new Set(choices).size, choices.length, question.id);
+            assert.ok(choices.includes(expected), question.id);
+          } else assert.ok(Number.isInteger(expected) && expected >= 0 && expected <= 999, question.id);
+        }
+        assert.equal(model.grade(question, correct(question.id)), 'correct');
+        seen.push(question);
+      }
+    }
+  }
+  assert.equal(bank.getQuestion('angle:param-v1:acute:90-45'), undefined);
+  assert.equal(bank.getQuestion('carry:param-v1:exact-ten:08-32'), undefined);
+  assert.equal(bank.getQuestion('intervals:param-v1:no-ends:6-5-0'), undefined);
+});
+
+test('生成题的边界条件、图示和多字段答案符合题意', () => {
+  const expected = {
+    'carry:param-v1:exact-ten:18-32': [50],
+    'borrow:param-v1:zero-ones:70-21': [49],
+    'parentheses:param-v1:subtract-difference:35-24-17': [7, 28],
+    'given-difference:param-v1:reverse-and-sum:36-7-1': [29, 65],
+    'unit-price:param-v1:compare-labels:3-5-6-6': ['一样'],
+    'array:param-v1:missing-dot:4-6-2': [23],
+    'ruler:param-v1:compare-pencil:4-10-4': ['＜'],
+    'segments:param-v1:all-segments:7-2-4': [11],
+    'intervals:param-v1:no-ends:6-5': [5],
+    'clock:param-v1:clock-plus:9-53-12': [10, 5],
+    'elapsed:param-v1:activity-with-break:8-35-18-9-21': [39],
+    'arrangement:param-v1:even-numbers:0-2-5': [3],
+    'view:param-v1:remove-one:0-1-2-0-2': ['●']
+  };
+  for (const [id, values] of Object.entries(expected)) {
+    assert.deepEqual(bank.getQuestion(id).fields.map(answer => answer.expected), values, id);
+  }
+});
+
+test('普通复测和智能出题都为 30 类提供新生成实例并可恢复原题', () => {
+  const state = model.emptyState();
+  state.draft = model.startRound('review', [], options);
+  const questions = state.draft.questionIds.map(bank.getQuestion);
+  const generated = questions.filter(item => item.parameters || item.scenario);
+  assert.equal(new Set(generated.map(item => item.typeId)).size, 30);
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+  assert.deepEqual(JSON.parse(JSON.stringify(state.draft)).questionIds.map(bank.getQuestion), questions);
+
+  const fresh = model.startRound('adaptive', [], options);
+  const request = model.adaptiveRequest(fresh, [], options);
+  const choices = [...request.candidates.map(({ id }) => bank.getQuestion(id)), bank.getQuestion(request.current)];
+  assert.equal(new Set(choices.filter(item => item.parameters || item.scenario).map(item => item.typeId)).size, 30);
 });

@@ -8,6 +8,47 @@
 .assessment .rating.weak { color: var(--project-danger); }
 .assessment .result-question { padding: 12px 0 4px; margin-left: 8px; }
 .assessment .result-question .question { font-size: 18px; margin: 8px 0; }
+.assessment .assessment-view-header { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.assessment .assessment-view-header h2 { margin: 0; }
+.assessment .assessment-view-header button { margin-inline-start: auto; padding-inline: 10px; font-size: 14px; }
+.assessment .assessment-question-heading { display: flex; align-items: center; gap: 6px; }
+.assessment [data-question-source] {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 6px;
+  color: var(--project-muted);
+  font-size: 14px;
+  line-height: 1;
+}
+.assessment [data-question-source]::before { content: '▤'; }
+.assessment [data-question-source="agent"] { color: var(--project-primary); background: var(--project-soft); }
+.assessment [data-question-source="agent"]::before { content: '✦'; }
+.assessment [data-question-source="unavailable"]::before { content: '⊘'; }
+.assessment [data-local-fallback]::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  inline-size: 5px;
+  block-size: 5px;
+  border: 1px solid var(--project-surface);
+  border-radius: 50%;
+  background: currentColor;
+}
+#learning-status-link[data-pause-suggested]::after {
+  content: '';
+  display: inline-block;
+  inline-size: 5px;
+  block-size: 5px;
+  margin-inline-start: 4px;
+  border-radius: 50%;
+  background: var(--project-primary);
+  vertical-align: super;
+}
 .assessment .seat-layout { display: grid; gap: 16px; }
 .assessment .seat-scene .question, .assessment .seat-slide .question { font-size: 20px; margin: 0 0 8px; }
 .assessment .seat-scene .diagram { width: min(100%, 300px); margin: 0; }

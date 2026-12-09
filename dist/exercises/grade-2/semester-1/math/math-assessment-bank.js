@@ -1,9 +1,9 @@
 /* 题型出处见 materials/grade-2/semester-1/math/math-assessment/README.md。 */
 ((root, factory) => {
-  const bank = factory();
-  if (typeof module === 'object' && module.exports) module.exports = bank;
-  else root.MathAssessmentBank = bank;
-})(globalThis, () => {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(require('./math-seating-scenario.js'), require('./math-assessment-variants.js'));
+  } else root.MathAssessmentBank = factory(root.MathSeatingScenario, root.MathAssessmentVariants);
+})(globalThis, (seating, variants) => {
   'use strict';
 
   const calculations = '计算';
@@ -465,5 +465,6 @@
       { diagram: { kind: 'box-view', symbols, players } })];
   })));
 
-  return Object.freeze({ bankVersion: '1.1', types: typeList, getQuestion: id => questions.get(id) });
+  return Object.freeze({ bankVersion: '1.1', types: typeList, seating, variants,
+    getQuestion: id => questions.get(id) ?? seating.read(id) ?? variants.getQuestion(id) });
 });

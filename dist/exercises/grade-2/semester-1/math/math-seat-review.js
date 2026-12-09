@@ -13,39 +13,53 @@
   const sources = ['agent', 'local'];
 
   function start(history, { random = Math.random, now = new Date().toISOString() } = {}) {
-    const pool = bank.types.find(type => type.id === 'enough').ids
-      .filter(id => bank.getQuestion(id).diagram?.kind === 'seating');
-    const seen = new Set(history.map(trial => trial.questionId));
-    const fresh = pool.filter(id => !seen.has(id));
-    const candidates = fresh.length ? fresh : pool.filter(id => id !== history.at(-1)?.questionId);
+    const last = history.at(-1);
+    const previous = questionFor(last ?? {});
+    const scene = bank.seating.scenarioFor(previous);
+    const retest = scene && last.finding.code !== 'original-correct';
+    const form = retest ? scene.form : scene?.form === 'compare' ? 'shortage' : 'compare';
+    const relation = form === 'compare' ? (retest ? bank.seating.solve(scene).sign : '＝') : undefined;
+    const question = bank.seating.generate(form, {
+      random, relation, focus: retest ? last.finding.code : undefined, seen: history.map(questionFor), exclude: [previous]
+    });
+    return startForQuestion(question.id, null, now);
+  }
+
+  function startForQuestion(questionId, original, now = new Date().toISOString()) {
     return {
-      version, questionId: candidates[Math.floor(random() * candidates.length)],
-      startedAt: now, finishedAt: null, draft: '', original: null, current: null, attempts: [], finding: null
+      version, questionId, startedAt: now, finishedAt: null, draft: original ?? '', original,
+      current: null, attempts: [], finding: null
     };
   }
 
   function stepsFor(trial) {
-    const { tables, seats, people } = questionFor(trial).diagram;
-    const usable = tables - 1;
-    const capacity = usable * seats;
-    const correctExpression = `${usable} × ${seats}`;
-    const expressionOptions = [`${tables} × ${seats}`, correctExpression, `${usable} ＋ ${seats}`];
+    const scene = bank.seating.scenarioFor(questionFor(trial));
+    const { tables, seats, occupied, arriving, form } = scene;
+    const { usableTables, capacity, free, shortage, sign, expression } = bank.seating.solve(scene);
+    const expressionOptions = [`${tables} × ${seats}`, expression, `${usableTables} ＋ ${seats}`];
     if (tables % 2) expressionOptions.reverse();
-    const sign = capacity < people ? '＜' : '＞';
-    return [
+    const steps = [
       {
         id: 'tables', title: '找可用桌子', prompt: '图中有几张可以使用的桌子？',
-        fields: [{ label: '可用桌数', expected: usable }]
+        fields: [{ label: '可用桌数', expected: usableTables }]
       },
       {
         id: 'capacity', title: '求座位数', prompt: '求一共有几个可用座位。选一个算式，再填得数。',
-        fields: [{ label: '算式', options: expressionOptions, expected: correctExpression }, { label: '得数', expected: capacity }]
-      },
-      {
-        id: 'comparison', title: '比较座位与人数', prompt: `共有 ${capacity} 个可用座位，来了 ${people} 人。方框里填哪个符号？\n${capacity} □ ${people}`,
-        fields: [{ label: '比较符号', options: ['＜', '＝', '＞'], expected: sign }]
+        fields: [{ label: '算式', options: expressionOptions, expected: expression }, { label: '得数', expected: capacity }]
       }
     ];
+    if (form === 'compare') {
+      steps.push({
+        id: 'comparison', title: '比较座位与人数', prompt: `共有 ${capacity} 个可用座位，来了 ${arriving} 人。方框里填哪个符号？\n${capacity} □ ${arriving}`,
+        fields: [{ label: '比较符号', options: ['＜', '＝', '＞'], expected: sign }]
+      });
+    } else {
+      steps.push({ id: 'free', title: '求空座数', prompt: `共有 ${capacity} 个可用座位，已经坐了 ${occupied} 人。还空几个座位？`,
+        fields: [{ label: '空座数', expected: free }] },
+      { id: 'shortage', title: '求缺少的座位数', prompt: `有 ${free} 个空座，又来了 ${arriving} 人。还有几人没座位？`,
+        fields: [{ label: '没座位的人数', expected: shortage }] });
+    }
+    return steps;
   }
 
   function fieldValid(field, value) {
@@ -54,7 +68,10 @@
   }
 
   function fieldCorrect(field, value) {
-    return filled(value) && (field.options ? value === field.expected : Number(value.normalize('NFKC')) === field.expected);
+    if (!filled(value)) return false;
+    if (field.options) return value === field.expected;
+    const normalized = value.normalize('NFKC').trim();
+    return /^\d+$/.test(normalized) && Number(normalized) === field.expected;
   }
 
   function mark(step, answers) {
@@ -64,13 +81,12 @@
   function evaluate(trial) {
     const question = questionFor(trial);
     if (trial.original === null) return null;
-    if (trial.original === question.fields[0].expected) return { code: 'original-correct' };
+    if (fieldCorrect(question.fields[0], trial.original)) return { code: 'original-correct' };
     const attempts = new Map(trial.attempts.map(attempt => [attempt.stepId, attempt]));
     const steps = stepsFor(trial);
-    const [tables, capacity, comparison] = steps;
+    const [tables, capacity, ...later] = steps;
     const tableAttempt = attempts.get(tables.id);
     const capacityAttempt = attempts.get(capacity.id);
-    const compareAttempt = attempts.get(comparison.id);
 
     if (tableAttempt && !mark(tables, tableAttempt.answers)[0]) return { code: 'table-count', stepId: tables.id };
     if (capacityAttempt) {
@@ -78,7 +94,8 @@
       if (relation && !calculation) return { code: 'calculation', stepId: capacity.id };
       if (!relation && tableAttempt) return { code: 'expression', stepId: capacity.id };
     }
-    if (compareAttempt && !mark(comparison, compareAttempt.answers)[0]) return { code: 'comparison', stepId: comparison.id };
+    const failed = later.find(step => attempts.has(step.id) && !mark(step, attempts.get(step.id).answers)[0]);
+    if (failed) return { code: failed.id, stepId: failed.id };
     return attempts.size === steps.length ? { code: 'needs-retest' } : null;
   }
 
@@ -107,6 +124,12 @@
     return true;
   }
 
+  function updateOriginal(trial, value) {
+    if (!fieldValid(questionFor(trial).fields[0], value)) return false;
+    trial.draft = value;
+    return true;
+  }
+
   function complete(trial) {
     if (!trial.current?.answers.every(filled)) return false;
     const step = stepsFor(trial).find(item => item.id === trial.current.stepId);
@@ -131,6 +154,7 @@
     return {
       question: question.prompt,
       diagram: question.diagram,
+      scenario: bank.seating.scenarioFor(question),
       answer: trial.original,
       expected: question.fields[0].expected,
       observations: trial.attempts.map(({ stepId, answers, correct }) => ({ stepId, answers, correct })),
@@ -139,12 +163,13 @@
   }
 
   function validTrial(trial, finished) {
-    if (!isRecord(trial) || trial.version !== version || questionFor(trial)?.diagram?.kind !== 'seating' ||
+    if (!isRecord(trial) || trial.version !== version || !bank.seating.scenarioFor(questionFor(trial)) ||
         !timestamp(trial.startedAt) || (finished ? !timestamp(trial.finishedAt) : trial.finishedAt !== null) ||
-        !Array.isArray(trial.attempts) || trial.attempts.length > 3) return false;
-    const options = questionFor(trial).fields[0].options;
-    if ((trial.draft !== '' && !options.includes(trial.draft)) ||
-        (trial.original !== null && (!options.includes(trial.original) || trial.original !== trial.draft))) return false;
+        !Array.isArray(trial.attempts) || trial.attempts.length > stepsFor(trial).length) return false;
+    const field = questionFor(trial).fields[0];
+    const validDraft = field.options ? fieldValid(field, trial.draft) : typeof trial.draft === 'string' && trial.draft.length <= 3;
+    if (!validDraft ||
+        (trial.original !== null && (!filled(trial.original) || trial.original !== trial.draft))) return false;
     const replay = { ...trial, current: null, attempts: [], finding: null };
     const checkStep = (attempt, completeStep) => {
       if (!isRecord(attempt) || !Array.isArray(attempt.answers)) return false;
@@ -172,6 +197,6 @@
       (data.current === null || validTrial(data.current, false));
   }
 
-  return Object.freeze({ empty, start, questionFor, stepsFor, evaluate, available, select, update, complete, finish,
+  return Object.freeze({ empty, start, startForQuestion, questionFor, stepsFor, evaluate, available, select, update, updateOriginal, complete, finish,
     requestContext, validData });
 });

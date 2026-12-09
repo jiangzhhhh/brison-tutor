@@ -59,9 +59,9 @@ window.EXERCISES = [
       bankVersion: '1.1', legacyPrefixes: ['brison-tutor:progress:math-assessment:']
     },
     grade: 2, semester: 1, subject: 'math',
-    title: '数学期末摸底',
-    description: '分别测常规题和迁移题，交卷后查看表现并按历史复测。',
-    tags: ['期末', '摸底', '题型分布', '历史测验'],
+    title: '数学期末综合练习',
+    description: '打开接着答，根据作答调整后续题目，随时查看学习情况。',
+    tags: ['期末', '连续练习', '题型分布'],
     path: 'exercises/grade-2/semester-1/math/math-assessment.html'
   },
   {

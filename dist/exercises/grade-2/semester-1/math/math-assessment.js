@@ -24,28 +24,38 @@
   if (bridge.isManagementFrame) return;
 
   const app = document.getElementById('assessment');
-  const historyLink = document.getElementById('history-link');
+  const statusLink = document.getElementById('learning-status-link');
   const notice = document.getElementById('storage-error');
-  const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
-  const statuses = { correct: '正确', wrong: '答错', blank: '未答完' };
+  const adaptiveErrorCodes = new Set(['authorization', 'balance', 'rate_limit', 'timeout', 'network', 'truncated', 'result', 'http']);
   const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
   const pinyin = value => `<span data-pinyin>${escape(value)}</span>`;
   const button = (action, label, style = 'secondary', extra = '') =>
     `<button type="button" class="${style}" data-action="${action}" ${extra}>${pinyin(label)}</button>`;
   const heading = text => `<h2 tabindex="-1" data-pinyin>${escape(text)}</h2>`;
+  const sourceLabels = { agent: 'Agent 出题', local: '本地出题' };
+  const keyStatusLabels = {
+    key_missing: 'API Key 未配置', key: 'API Key 无效', authorization: 'API Key 授权失败', balance: 'API Key 不可用（余额不足）'
+  };
+  const sourceLabel = source => source === 'unavailable' ? keyStatusLabels[adaptiveUnavailable] ?? 'API Key 不可用' : sourceLabels[source];
+  const practiceHeading = (text, source) => `<div class="assessment-view-header">${source ?
+    `<h2 class="assessment-question-heading" tabindex="-1"><span data-question-source="${source}" role="img"
+      aria-label="${sourceLabel(source)}" title="${sourceLabel(source)}"></span>${pinyin(text)}</h2>` : heading(text)}</div>`;
   const card = content => `<section class="card">${content}</section>`;
-  const groupsByType = new Map(bank.types.map(type => [type.id, type.group]));
   let state = model.emptyState();
   let lastSaved = null;
   let blocked = false;
   let pendingUpgrade = false;
-  let view = 'menu';
-  let unansweredOnly = false;
-  let selectedReport = null;
+  let pendingResumedBackup = null;
+  let view;
+  let pendingSummary;
   let seatClient = null;
-  let pendingSeat = null;
+  let visibleSeatRecords = null;
+  const pendingSeat = new WeakSet();
   let adaptiveClient = null;
+  let agentPlanRound = null;
   let pendingAdaptive = null;
+  let adaptiveRetryAt = 0;
+  let adaptiveUnavailable = 'key_missing';
 
   function storageError(message) {
     notice.hidden = false;
@@ -78,17 +88,17 @@
         return;
       }
       const raw = JSON.stringify({ exerciseId: exercise.id, schemaVersion, bankVersion, updatedAt: new Date().toISOString(), data: state });
-      if (pendingUpgrade) {
-        const backupKey = `${currentKey}:backup:1.0`;
+      const backups = [pendingUpgrade && `${currentKey}:backup:1.0`, pendingResumedBackup].filter(Boolean);
+      for (const backupKey of backups) {
         const backup = localStorage.getItem(backupKey);
         if (backup === null) localStorage.setItem(backupKey, lastSaved);
-        if (localStorage.getItem(backupKey) !== lastSaved || !validRecord(raw)) {
-          throw new Error('无法核验数学摸底进度升级');
-        }
+        if (localStorage.getItem(backupKey) !== lastSaved) throw new Error('无法核验数学卷进度备份');
       }
+      if (backups.length && !validRecord(raw)) throw new Error('无法核验数学卷进度升级');
       localStorage.setItem(currentKey, raw);
       lastSaved = raw;
       pendingUpgrade = false;
+      pendingResumedBackup = null;
       notice.hidden = true;
     } catch {
       storageError('进度保存失败，离开页面后可能丢失。');
@@ -115,15 +125,11 @@
   }
 
   function statText(counts) {
-    return `${counts.total} 题 · ${counts.correct} 对 · ${counts.wrong} 错 · ${counts.blank} 未答完`;
+    return `${counts.total} 题 · ${counts.correct} 对 · ${counts.wrong} 错`;
   }
 
   function bar(counts) {
     return `<div class="bar" aria-hidden="true"><span style="flex:${counts.correct}"></span><span style="flex:${counts.wrong}"></span><span style="flex:${counts.blank}"></span></div>`;
-  }
-
-  function measure(round) {
-    return model.summarize(round).total;
   }
 
   function groupedRows(rows, renderRow, renderGroup = group => group) {
@@ -135,86 +141,24 @@
     }).join('');
   }
 
-  function renderPlan(mode) {
-    const length = app.querySelector('#plan-length');
-    const preview = app.querySelector('#plan-distribution').closest('details');
-    const start = app.querySelector('#start-round');
-    preview.hidden = mode === 'adaptive';
-    if (mode === 'adaptive') {
-      length.textContent = `智能测验 · 最多 ${model.adaptiveLimit} 题`;
-      window.PinyinAid.annotate(length);
-      return;
-    }
-    const profile = model.profile(state.history, state.seatReview?.history);
-    const entries = model.plan(mode, profile);
-    const count = entries.reduce((total, entry) => total + entry.count, 0);
-    const types = entries.filter(entry => entry.count).length;
-    const transfers = entries.reduce((total, entry) => total + entry.transfer, 0);
-    const expanded = new Set([...app.querySelectorAll('#plan-distribution details[open]')].map(details => details.dataset.group));
-    length.textContent = count ? `重点复测 · ${types} 类 · ${count} 题 · 其中迁移题 ${transfers} 道` : '本次没有待复测的题。';
-    const distribution = app.querySelector('#plan-distribution');
-    distribution.innerHTML = groupedRows(entries, entry => {
-      const counts = profile[entry.id];
-      const status = state.history.length || entry.status === 'weak' ? ` · ${model.labels[entry.status]}` : '';
-      const quota = entry.transfer ? `（含 ${entry.transfer} 道迁移题）` : '';
-      return `<li>${pinyin(entry.title)}<br><small data-pinyin>本次 ${entry.count} 题${quota}${status}${counts.total ? ` · 历史 ${statText(counts)}` : ''}</small></li>`;
-    });
-    for (const details of distribution.querySelectorAll('details')) details.open = expanded.has(details.dataset.group);
-    start.disabled = count === 0;
-    window.PinyinAid.annotate(app);
-  }
-
-  function renderMenu(focus = false) {
-    view = 'menu';
-    const round = state.draft;
-    const progress = round?.mode === 'adaptive' ? `已确认 ${round.current} 题` : round &&
-      `已答完 ${round.questionIds.length - measure(round).blank} / ${round.questionIds.length} 题`;
-    const current = round ? card(`${heading('继续上次测验')}<p data-pinyin>${escape(model.modes[round.mode])} · ${progress}</p>
-      ${button('continue', '继续练习', 'primary')}`) : card(`${heading('开始测验')}
-      <p id="plan-length" role="status" data-pinyin></p>
-      <details><summary data-pinyin>查看出题分布${state.history.length ? '与掌握情况' : ''}</summary>
-      ${state.history.length ? `<p class="muted" data-pinyin>至少 ${model.minimumMastery} 道不同题跨两次独立答对。含迁移题的题型还需两轮迁移题均答对。</p>` : ''}<div id="plan-distribution"></div></details>
-      <div class="actions">${button('start', '开始测验', 'primary', 'id="start-round"')}</div>`);
-    mount(current, focus);
-    if (!round) renderPlan(adaptiveClient ? 'adaptive' : 'review');
-  }
-
-  function renderHistory() {
-    view = 'history';
-    const history = state.history.length ? `<ul class="rows history-list">${state.history.map((item, index) => {
-      const summary = `${dateFormat.format(new Date(item.finishedAt))} · ${model.modes[item.mode]} · ${statText(measure(item))}`;
-      return `<li><a class="secondary" href="#history/${index + 1}">${pinyin(summary)}</a></li>`;
-    }).reverse().join('')}</ul>` : '<p class="muted" data-pinyin>暂无已提交记录。</p>';
-    mount(card(`${heading('历史测验')}${history}
-      <div class="actions"><a class="secondary route-link" href="#">${pinyin('返回测验首页')}</a></div>`), true);
-  }
-
-  function renderRoute(focus) {
+  function renderRoute() {
     if (location.hash === '#seat-review') {
-      historyLink.removeAttribute('aria-current');
+      statusLink.removeAttribute('aria-current');
       startSeatTrial();
       return;
     }
-    const match = /^#history(?:\/(\d+))?$/.exec(location.hash);
-    if (!match) {
-      historyLink.removeAttribute('aria-current');
-      renderMenu(focus);
+    if (location.hash === '#learning-status' || /^#history(?:\/\d+)?$/.test(location.hash)) {
+      statusLink.setAttribute('aria-current', 'page');
+      renderLearningStatus();
       return;
     }
-    historyLink.setAttribute('aria-current', 'page');
-    const index = Number(match[1]) - 1;
-    if (state.history[index]) renderResult(index, true);
-    else renderHistory();
+    statusLink.removeAttribute('aria-current');
+    resumeAdaptive();
   }
 
   function getCurrent() {
     return bank.getQuestion(state.draft.questionIds[state.draft.current]);
   }
-
-  const hasAnswer = (values = []) => values.some(value => value.trim() !== '');
-  const nextLabel = values => hasAnswer(values) ? '下一题' : '先跳过';
-  const answerLabel = (index, complete, started) =>
-    `第 ${index + 1} 题 · ${complete ? '已答' : started ? '未答完' : '未作答'}`;
 
   function answerFields(question, values, group = 'answer') {
     return `<div class="fields">${question.fields.map((field, index) => field.options ?
@@ -228,73 +172,121 @@
     const round = state.draft;
     const question = bank.getQuestion(round.questionIds[round.current]);
     if (!question) {
-      const message = round.adaptive.stop ? '正在生成测验总结。' : '正在准备下一题。';
-      mount(card(`${heading('智能测验')}<p role="status" data-pinyin>${message}</p>
-        <div class="actions">${button('menu', '返回测验首页')}</div>`), true);
+      const message = '正在准备下一题。';
+      mount(card(`${practiceHeading('数学练习')}<p role="status" data-pinyin>${message}</p>`), true);
       return;
     }
-    mount(card(`${heading(`第 ${round.current + 1} 题`)}${questionText(question)}
+    const number = state.history.filter(model.isStream).reduce((count, item) => count + item.current, round.current + 1);
+    mount(card(`${practiceHeading(`第 ${number} 题`, adaptiveQuestionSource(round))}${questionText(question)}
       <form id="adaptive-answer-form">${answerFields(question, round.answers[question.id] ?? model.emptyAnswers(question))}
       <p class="feedback" id="adaptive-answer-notice" role="alert" data-pinyin></p>
-      <p class="muted" id="adaptive-status" role="status" data-pinyin></p>
-      <div class="actions"><button type="submit" class="primary" data-pinyin>确认答案</button>
-      ${button('menu', '返回测验首页')}</div></form>`), true);
+      <div class="actions"><button type="submit" class="primary" data-pinyin>确认答案</button></div></form>`), true);
     draw(app, question);
+    logAdaptive(round, 'question-shown', { type: question.typeId, form: question.form, transfer: Boolean(question.transfer) });
     updateAdaptiveStatus(round);
   }
 
+  function logAgent(entry) {
+    console.log('[数学智能测验]', { at: new Date().toISOString(), ...entry });
+  }
+
+  function logAdaptive(round, action, fields = {}) {
+    const current = round.questionIds[round.current] ?? null;
+    logAgent({ roundStartedAt: round.startedAt, after: round.current, action, current, before: [],
+      next: round.questionIds.slice(round.current + Number(current !== null)), ...fields });
+  }
+
+  function logAdaptivePlan(round, request, decision, error, applied, rejections) {
+    const source = round.adaptive.source;
+    const action = !applied ? 'stale' : source === 'local' ? 'fallback' : decision?.action === 'pause' ? 'pause-suggested' : 'continue';
+    const candidates = new Set(request.candidates.map(item => item.id));
+    const proposed = Array.isArray(decision?.ids) ? decision.ids.filter(id => candidates.has(id)).slice(0, 4) : undefined;
+    const suggestion = ['continue', 'pause'].includes(decision?.action) ? decision.action : undefined;
+    const reason = typeof decision?.reason === 'string' ? decision.reason.trim().slice(0, 280) : undefined;
+    logAdaptive(round, action, { after: request.answers.length, current: request.current, before: request.buffer,
+      requestId: decision?.requestId, applied, source: applied ? source : undefined, reason, proposed, suggestion, remaining: request.coverageRemaining,
+      reserved: request.coverageSlots, error: error ?? rejections?.[0]?.rule, rejections: error ? undefined : rejections });
+  }
+
+  function adaptiveQuestionSource(round) {
+    if (!adaptiveClient) return 'unavailable';
+    return agentPlanRound === round && round.adaptive.source === 'agent' ? 'agent' : 'local';
+  }
+
   function updateAdaptiveStatus(round) {
-    const status = app.querySelector('#adaptive-status');
-    if (!status) return;
-    const message = round.adaptive.stop ? '答完这题后生成总结。' :
-      round.adaptive.source === 'local' ? '暂用题库继续出题。' : '';
-    if (status.dataset.message === message) return;
-    status.dataset.message = message;
-    status.textContent = message;
-    window.PinyinAid.annotate(status);
+    const icon = app.querySelector('[data-question-source]');
+    const source = adaptiveQuestionSource(round);
+    const fallback = source === 'local' && round.adaptive.source === 'local';
+    if (icon && (icon.dataset.questionSource !== source || icon.hasAttribute('data-local-fallback') !== fallback)) {
+      const label = fallback ? '暂用本地题库' : sourceLabel(source);
+      icon.dataset.questionSource = source;
+      icon.toggleAttribute('data-local-fallback', fallback);
+      icon.setAttribute('aria-label', label);
+      icon.title = label;
+    }
+    updateAdvice(round.adaptive.advice);
+  }
+
+  function updateAdvice(advice) {
+    statusLink.toggleAttribute('data-pause-suggested', Boolean(advice));
+    statusLink.setAttribute('aria-label', advice ? '学习情况，可以休息一下' : '学习情况');
+    const message = app.querySelector('#practice-advice');
+    if (!message) return;
+    message.hidden = !advice;
+    message.textContent = advice ? `可以休息一下。 ${advice}` : '';
+    window.PinyinAid.annotate(message);
+  }
+
+  async function requestAdaptive(operation, request) {
+    const skipped = !adaptiveClient ? adaptiveUnavailable ?? 'unavailable' : Date.now() < adaptiveRetryAt ? 'cooldown' : null;
+    if (skipped) {
+      logAgent({ action: 'agent-skipped', operation, error: skipped,
+        retryAfterMs: skipped === 'cooldown' ? Math.max(0, adaptiveRetryAt - Date.now()) : undefined });
+      return { error: skipped };
+    }
+    try {
+      return { value: await request(adaptiveClient) };
+    } catch (error) {
+      const code = adaptiveErrorCodes.has(error?.code) ? error.code : 'network';
+      if (code === 'authorization' || code === 'balance') {
+        adaptiveClient = null;
+        adaptiveUnavailable = code;
+        logAgent({ action: 'agent-disabled', operation, error: code });
+      } else if (code === 'rate_limit') {
+        adaptiveRetryAt = Date.now() + 10_000;
+        logAgent({ action: 'agent-cooldown', operation, error: code, retryAfterMs: 10_000 });
+      }
+      return { error: code };
+    }
   }
 
   async function assessAdaptive() {
     const round = state.draft;
-    if (round?.mode !== 'adaptive' || pendingAdaptive === round) return;
+    if (!model.isStream(round) || pendingAdaptive === round) return;
     pendingAdaptive = round;
     const currentRound = () => state.draft === round && !bridge.invalidated;
     try {
-      while (currentRound()) {
-        if (round.adaptive.stop) {
-          if (round.current < round.questionIds.length) return;
-          let summary;
-          try {
-            summary = await adaptiveClient?.summarizeAssessment({ answers: model.adaptiveEvidence(round) });
-          } catch {
-            // 总结接口失败时用实际作答生成本地总结。
-          }
-          if (!currentRound()) return;
-          const index = model.finishAdaptive(state, summary);
-          await save();
-          if (view === 'adaptive') {
-            location.hash = `history/${index + 1}`;
-          } else if (view === 'menu') renderMenu();
-          return;
-        }
+      while (currentRound() && !round.adaptive.seatReview?.current) {
         if (round.adaptive.reviewed === round.current) return;
         const request = model.adaptiveRequest(round, state.history, { seatTrials: state.seatReview?.history });
-        let decision;
-        try {
-          decision = await adaptiveClient?.planAssessment(request);
-        } catch {
-          // 保留已经准备的题，并从本地题库补充。
-        }
+        const last = request.answers.at(-1);
+        logAdaptive(round, 'plan-input', { last: last && { id: last.id, type: last.type, form: last.form, status: last.status },
+          canStop: request.canStop, slots: request.slots, reserved: request.coverageSlots, remaining: request.coverageRemaining,
+          seatRetest: request.seatRetest, candidates: request.candidates.map(({ id, type, form, coverage, seatVariant }) =>
+            ({ id, type, form, coverage, seatVariant })) });
+        const { value: decision, error } = await requestAdaptive('plan', client => client.planAssessment(request));
         if (!currentRound()) return;
-        if (!model.applyAdaptivePlan(round, request, decision)) continue;
+        let rejections;
+        const applied = model.applyAdaptivePlan(round, request, decision, details => { rejections = details; });
+        logAdaptivePlan(round, request, decision, error, applied, rejections);
+        if (!applied) continue;
+        agentPlanRound = round.adaptive.source === 'agent' ? round : null;
         save();
-        if (view === 'adaptive') {
-          if (request.current === null) renderAdaptive();
-          else updateAdaptiveStatus(round);
-        }
+        if (view === 'adaptive' && request.current === null) renderAdaptive();
+        else updateAdaptiveStatus(round);
       }
     } finally {
-      pendingAdaptive = null;
+      if (pendingAdaptive === round) pendingAdaptive = null;
     }
   }
 
@@ -308,12 +300,28 @@
   }
 
   function resumeAdaptive() {
+    const previous = state.draft;
+    if (!model.isStream(previous)) {
+      state.draft = model.startStream(previous, state.history, { seatTrials: state.seatReview?.history });
+      if (previous) pendingResumedBackup = `${currentKey}:backup:stream:${previous.startedAt}`;
+      save();
+    }
+    const archived = model.archiveStream(state);
+    const round = state.draft;
+    const records = round.adaptive.seatReview;
+    if (records?.current) {
+      void continueSeatTrial(records);
+      return;
+    }
+    const refilled = model.refillAdaptive(round, state.history, { seatTrials: state.seatReview?.history });
+    if (refilled || archived) save();
+    if (refilled) logAdaptive(round, 'refill', { source: 'local' });
     renderAdaptive();
     void assessAdaptive();
   }
 
   function mountSeatTrial(question) {
-    mount(card(`${heading('座位够不够')}
+    mount(card(`${practiceHeading('座位够不够')}
       <form id="seat-trial-form">
         <div class="seat-layout">
           <div class="seat-scene">${questionText(question)}</div>
@@ -324,8 +332,7 @@
             <p id="seat-answer-notice" role="alert" class="feedback" data-pinyin></p>
             <p id="seat-status" role="status" data-pinyin></p>
           </div>
-          <div class="actions"><button id="seat-confirm" class="primary" type="submit" data-pinyin>确认答案</button>
-          ${button('menu', '返回测验首页')}</div>
+          <div class="actions"><button id="seat-confirm" class="primary" type="submit" data-pinyin>确认答案</button></div>
         </div>
       </form>`), true);
     draw(app, question);
@@ -364,8 +371,10 @@
     window.PinyinAid.annotate(status);
   }
 
-  function renderSeatTrial(trial) {
-    const entering = view !== 'seat-trial';
+  function renderSeatTrial(records) {
+    const trial = records.current;
+    const entering = view !== 'seat-trial' || visibleSeatRecords !== records;
+    visibleSeatRecords = records;
     view = 'seat-trial';
     const question = seatReview.questionFor(trial);
     if (entering) mountSeatTrial(question);
@@ -394,31 +403,48 @@
     showSeatWaiting(false);
   }
 
-  async function continueSeatTrial(trial) {
+  async function continueSeatTrial(records) {
+    const trial = records.current;
+    const round = state.draft;
+    const adaptive = records === round?.adaptive?.seatReview;
+    const reviewLog = entry => logAgent({ question: trial.questionId, reviewMode: adaptive ? 'adaptive' : 'standalone', ...entry });
     if (seatReview.evaluate(trial)) {
-      seatReview.finish(state.seatReview);
+      seatReview.finish(records);
+      reviewLog({ action: 'seat-review-completed', finding: trial.finding.code, attempts: trial.attempts.length });
       save();
-      renderSeatComplete(trial);
+      if (adaptive) resumeAdaptive();
+      else renderSeatComplete(trial);
       return;
     }
-    renderSeatTrial(trial);
+    renderSeatTrial(records);
     const choices = seatReview.available(trial);
-    if (!choices.length || pendingSeat === trial) return;
-    pendingSeat = trial;
+    if (!choices.length || pendingSeat.has(trial)) return;
+    pendingSeat.add(trial);
     let stepId = choices[0].id;
     let source = 'local';
-    if (seatClient) {
-      try {
-        stepId = await seatClient.chooseReviewStep(seatReview.requestContext(trial, choices));
+    let error;
+    try {
+      const context = seatReview.requestContext(trial, choices);
+      reviewLog({ action: 'seat-review-input', candidates: context.candidates,
+        observed: context.observations.map(({ stepId, correct }) => ({ stepId, correct })) });
+      const response = adaptive ? await requestAdaptive('seat-review', client => client.chooseReviewStep(context)) :
+        seatClient ? { value: await seatClient.chooseReviewStep(context) } : { error: 'unavailable' };
+      const result = response.value;
+      error = response.error;
+      if (result) {
+        stepId = result;
         source = 'agent';
-      } catch {
-        // 连接失败时仍然能完成同一追问流程。
       }
+    } catch (failure) {
+      error = adaptiveErrorCodes.has(failure?.code) ? failure.code : 'network';
+    } finally {
+      pendingSeat.delete(trial);
     }
-    pendingSeat = null;
-    if (state.seatReview.current !== trial || !seatReview.select(trial, stepId, source)) return;
+    const applied = (!adaptive || state.draft === round) && records.current === trial && seatReview.select(trial, stepId, source);
+    reviewLog({ action: 'seat-review-decision', source, step: stepId, applied, error });
+    if (!applied) return;
     save();
-    if (view === 'seat-trial') renderSeatTrial(trial);
+    if (view === 'seat-trial' && visibleSeatRecords === records) renderSeatTrial(records);
   }
 
   function startSeatTrial() {
@@ -427,25 +453,26 @@
       records.current = seatReview.start(records.history);
       save();
     }
-    continueSeatTrial(records.current);
+    void continueSeatTrial(records);
   }
 
   function changeSeatAnswer(index, value) {
-    const trial = state.seatReview.current;
-    if (trial.original === null) trial.draft = value;
-    else if (!seatReview.update(trial, index, value)) return false;
+    const trial = visibleSeatRecords.current;
+    const changed = trial.original === null ? seatReview.updateOriginal(trial, value) : seatReview.update(trial, index, value);
+    if (!changed) return false;
     save();
     app.querySelector('#seat-answer-notice').textContent = '';
     return true;
   }
 
   function submitSeatAnswer() {
-    const trial = state.seatReview.current;
+    const trial = visibleSeatRecords.current;
     if (trial.original !== null && !trial.current) return;
     const notice = app.querySelector('#seat-answer-notice');
     if (trial.original === null) {
-      if (!trial.draft) {
-        notice.textContent = '请先选择答案。';
+      if (!trial.draft.trim()) {
+        notice.textContent = '请先完成这道题。';
+        window.PinyinAid.annotate(notice);
         return;
       }
       trial.original = trial.draft;
@@ -455,167 +482,7 @@
     }
     notice.textContent = '';
     save();
-    continueSeatTrial(trial);
-  }
-
-  function applyQuestionFilter() {
-    for (const control of app.querySelectorAll('[data-action="question-filter"]')) {
-      control.setAttribute('aria-pressed', String((control.dataset.filter === 'unanswered') === unansweredOnly));
-    }
-    let hasVisibleQuestions = false;
-    for (const group of app.querySelectorAll('.question-list-group')) {
-      let hasVisibleInGroup = false;
-      for (const control of group.querySelectorAll('button')) {
-        control.hidden = unansweredOnly && control.dataset.started === 'true';
-        if (!control.hidden) hasVisibleInGroup = true;
-      }
-      group.hidden = !hasVisibleInGroup;
-      if (hasVisibleInGroup) hasVisibleQuestions = true;
-    }
-    app.querySelector('#question-filter-empty').hidden = hasVisibleQuestions;
-  }
-
-  function updateFilled() {
-    const round = state.draft;
-    const done = round.questionIds.length - measure(round).blank;
-    const progress = app.querySelector('#answered-count');
-    progress.textContent = `已答完 ${done} / ${round.questionIds.length} 题`;
-    const current = app.querySelector('.question-list [aria-current="step"]');
-    const question = getCurrent();
-    const values = round.answers[question.id];
-    const complete = model.grade(question, values) !== 'blank';
-    const started = hasAnswer(values);
-    current.classList.toggle('filled', complete);
-    current.dataset.started = String(started);
-    current.setAttribute('aria-label', answerLabel(round.current, complete, started));
-    window.PinyinAid.annotate(progress);
-    const next = app.querySelector('#next-question');
-    if (next && next.dataset.started !== String(started)) {
-      next.dataset.started = String(started);
-      next.textContent = nextLabel(values);
-      window.PinyinAid.annotate(next);
-    }
-    if (unansweredOnly) {
-      applyQuestionFilter();
-      window.PinyinAid.annotate(app.querySelector('#question-items'));
-    }
-  }
-
-  function renderTest({ focus = true, openList = app.querySelector('#question-navigation')?.open ?? false } = {}) {
-    view = 'test';
-    const round = state.draft;
-    const count = round.questionIds.length;
-    const question = getCurrent();
-    const last = round.current === count - 1;
-    const values = round.answers[question.id] ?? model.emptyAnswers(question);
-    const groups = new Map([...groupsByType.values()].map(group => [group, []]));
-    round.questionIds.forEach((id, index) => {
-      const listedQuestion = bank.getQuestion(id);
-      const complete = model.grade(listedQuestion, round.answers[id]) !== 'blank';
-      const started = hasAnswer(round.answers[id]);
-      groups.get(groupsByType.get(listedQuestion.typeId)).push(
-        button('jump', index + 1, `secondary${complete ? ' filled' : ''}`,
-          `data-index="${index}" data-started="${started}" aria-label="${answerLabel(index, complete, started)}"${index === round.current ? ' aria-current="step"' : ''}`));
-    });
-    const items = [...groups].filter(([, entries]) => entries.length).map(([group, entries]) =>
-      `<div class="question-list-group"><h3 data-pinyin>${escape(group)}</h3><div class="question-list">${entries.join('')}</div></div>`
-    ).join('');
-    mount(card(`<div class="status-line">${heading(`第 ${round.current + 1} / ${count} 题`)}<p id="answered-count" role="status" data-pinyin></p></div>
-      ${questionText(question)}${question.notation ? '<p class="muted" data-pinyin>可以在纸上列竖式，再填写得数。</p>' : ''}
-      <form id="answer-form">${answerFields(question, values)}
-      <div class="actions">${button('previous', '上一题', 'secondary', round.current === 0 ? 'disabled' : '')}
-      <button class="primary push" type="submit" data-pinyin ${last ? '' : `id="next-question" data-started="${hasAnswer(values)}"`}>
-        ${last ? '检查并交卷' : nextLabel(values)}</button></div></form>
-      <details id="question-navigation"${openList ? ' open' : ''}>
-        <summary data-pinyin>查看题目列表</summary>
-        <div class="practice-categories question-list-filter" role="group" aria-label="筛选题目">
-          ${button('question-filter', '全部题目', 'secondary', 'data-filter="all" aria-controls="question-items"')}
-          ${button('question-filter', '仅未作答', 'secondary', 'data-filter="unanswered" aria-controls="question-items"')}
-        </div>
-        <div id="question-items">${items}
-          <p id="question-filter-empty" class="muted" role="status" data-pinyin hidden>没有未作答的题目。</p>
-        </div>
-      </details>
-      <div class="actions">${button('menu', '返回测验首页')}${last ? '' : button('check', '检查并交卷')}</div>
-      <dialog aria-labelledby="submit-title"><h2 id="submit-title" data-pinyin>确认交卷</h2><p id="submit-info" data-pinyin></p>
-      <div class="actions">${button('cancel', '返回检查', 'secondary', 'autofocus')}${button('submit', '确认交卷', 'primary')}</div></dialog>`), focus);
-    draw(app, question);
-    if (!unansweredOnly) applyQuestionFilter();
-    updateFilled();
-  }
-
-  function navigate(index, skip = false) {
-    const round = state.draft;
-    if (index === round.current) return;
-    if (skip) model.recordActivity(round, round.questionIds[round.current], 'skips');
-    round.current = index;
-    model.recordActivity(round, round.questionIds[index], 'visits');
-    save();
-    renderTest();
-  }
-
-  function changeAnswer(index, raw, choice = false) {
-    const question = getCurrent();
-    if (!model.validAnswer(question.fields[index], raw)) return;
-    const round = state.draft;
-    const values = round.answers[question.id] ?? model.emptyAnswers(question);
-    if (values[index] === raw) return;
-    if (choice && values[index]) model.recordActivity(round, question.id, 'changes');
-    values[index] = raw;
-    round.answers[question.id] = values;
-    save();
-    updateFilled();
-  }
-
-  function checkBeforeSubmit() {
-    const counts = measure(state.draft);
-    const allBlank = counts.blank === counts.total;
-    const message = allBlank ? '请至少答完一题再交卷。' :
-      counts.blank ? `还有 ${counts.blank} 题未答完。交卷后，未填完的题会计入「未答完」。` : '全部题目已答完。交卷后可以查看结果和解析。';
-    app.querySelector('#submit-info').textContent = message;
-    app.querySelector('[data-action="submit"]').disabled = allBlank;
-    window.PinyinAid.annotate(app);
-    app.querySelector('dialog').showModal();
-  }
-
-  function renderReview(details, round, index) {
-    const question = bank.getQuestion(round.questionIds[index]);
-    const values = round.answers[question.id] ?? model.emptyAnswers(question);
-    const body = document.createElement('div');
-    body.className = 'result-question';
-    const answers = question.fields.map((field, index) => `${field.label}：${values[index].trim() || '未填'}`);
-    const reference = question.fields.map(field => `${field.label}：${field.expected}`);
-    const activity = round.activity?.[question.id];
-    const actionText = activity && [
-      activity.skips > 0 ? `跳过 ${activity.skips} 次` : '',
-      activity.visits > 1 ? `回访 ${activity.visits - 1} 次` : '',
-      activity.changes > 0 ? `改选或取消 ${activity.changes} 次` : ''
-    ].filter(Boolean).join(' · ');
-    body.innerHTML = `${questionText(question)}<ul>${answers.map(answer => `<li data-pinyin>${escape(answer)}</li>`).join('')}</ul>
-      ${actionText ? `<p class="muted" data-pinyin>${escape(actionText)}</p>` : ''}
-      ${question.probe && model.grade(question, values) === 'wrong' ? renderProbe(round, question) : ''}
-      <details><summary data-pinyin>查看参考答案</summary>
-        <ul>${reference.map(answer => `<li data-pinyin>${escape(answer)}</li>`).join('')}</ul>
-        <p data-pinyin>${escape(question.explanation)}</p></details>`;
-    const previous = details.querySelector('.result-question');
-    if (previous) previous.replaceWith(body);
-    else details.append(body);
-    draw(body, question);
-    window.PinyinAid.annotate(details);
-  }
-
-  function renderProbe(round, question) {
-    const attempt = round.probes?.[question.id];
-    if (attempt) return `<p data-pinyin tabindex="-1" data-probe-result>
-      追问（${escape(question.probe.skill)}）：${escape(question.probe.label)} 你填了 ${escape(attempt.answer)}。${statuses[model.probeStatus(question, attempt)]}。</p>`;
-    return `<details class="assessment-probe"><summary data-pinyin>做一道追问</summary>
-      <form data-probe="${escape(question.id)}">
-        <label class="numeric">${pinyin(question.probe.label)}
-          <input name="probe-answer" type="text" maxlength="3" inputmode="numeric" pattern="[0-9０-９]+" required autocomplete="off">
-        </label>
-        <div class="actions"><button class="secondary" type="submit" data-pinyin>提交追问</button></div>
-      </form>
-    </details>`;
+    void continueSeatTrial(visibleSeatRecords);
   }
 
   function summarizeGroup(group, rows) {
@@ -623,51 +490,78 @@
     for (const row of rows) {
       for (const status of Object.keys(stats)) stats[status] += row.counts[status];
     }
-    return `${group} · ${stats.total ? statText(stats) : '本次未出题'}`;
+    return `${group} · ${stats.total ? statText(stats) : '未测'}`;
   }
 
-  function renderResult(index, fromHistory = false) {
-    view = 'result';
-    const round = state.history[index];
-    selectedReport = round;
-    const { total, distribution, tiers, typeTiers, firstForms } = model.summarize(round, state.history.slice(0, index));
-    const rows = bank.types.map(type => ({ ...type, counts: distribution[type.id], tiers: typeTiers[type.id] }));
-    const items = round.questionIds.map((id, questionIndex) => {
-      const status = model.grade(bank.getQuestion(id), round.answers[id]);
-      return { index: questionIndex, status, type: bank.types.find(type => type.id === bank.getQuestion(id).typeId) };
-    });
-    const sections = [
-      card(`${heading('测验结果')}<p class="muted" data-pinyin>${escape(dateFormat.format(new Date(round.finishedAt)))} · ${escape(model.modes[round.mode])}</p>
-        <p class="stat-line" data-pinyin>${statText(total)}</p>${bar(total)}
-        ${round.blueprint ? `<p data-pinyin>常规题 · ${statText(tiers.direct)}</p><p data-pinyin>迁移题 · ${statText(tiers.transfer)}</p>` : ''}
-        ${firstForms.total ? `<p class="muted" data-pinyin>历史中首次出题的迁移问法 · ${statText(firstForms)}</p>` : ''}
-        <div class="actions">${fromHistory ? `<a class="primary route-link" href="#history">${pinyin('返回历史测验')}</a>` :
-          button('menu', '返回测验首页', 'primary')}</div>`),
+  function seatResult(history, trials) {
+    const diagnostic = model.seatDiagnostic(history, trials);
+    if (!diagnostic.previous) return;
+    const row = (title, prefix, items) => {
+      const correct = items.filter(item => item.status === 'correct').length;
+      const status = !items.length ? `${prefix}未测` : prefix === '原题' ?
+        (correct ? '原题答对' : '原题答错') : `${prefix}${items.at(-1).status === 'correct' ? '通过' : '待巩固'}`;
+      return { title, status, correct, wrong: items.length - correct };
+    };
+    return [row('原题', '原题', diagnostic.original), row('换数字', '复测', diagnostic.retest),
+      row('换问法', '迁移', diagnostic.migration)];
+  }
+
+  function renderLearningStatus() {
+    view = 'summary';
+    const { rounds, distribution, total, recent } = model.practiceContext(state);
+    const rows = bank.types.map(type => ({ ...type, counts: distribution[type.id] }));
+    const seat = seatResult(rounds, state.seatReview?.history);
+    const seatSection = seat ? card(`${heading('座位题诊断')}<ul class="rows" data-seat-evidence>${seat.map(item =>
+      `<li><h3 data-pinyin>${item.title}</h3><small data-pinyin>${item.status}${item.correct + item.wrong ?
+        ` · 答对 ${item.correct} · 答错 ${item.wrong}` : ''}</small></li>`).join('')}</ul>`) : '';
+    const cached = state.streamSummary?.count === total.total ? state.streamSummary : null;
+    const remaining = rows.filter(row => !row.counts.total).length;
+    mount([
+      card(`${heading('学习情况')}
+        <p class="stat-line" data-pinyin>${statText(total)} · ${remaining} 类未测</p>${bar(total)}
+        <p id="practice-advice" class="muted" role="status" hidden data-pinyin></p>
+        <div id="practice-summary" aria-live="polite">${cached ? summaryText(cached) :
+          `<p class="muted" data-pinyin>${!total.total ? '答几道题后，这里会显示学习情况。' : adaptiveClient ?
+            '正在整理学习情况。' : '下方是作答记录。'}</p>`}</div>
+        <div class="actions"><a class="primary route-link" href="#">${pinyin('继续练习')}</a></div>`),
+      seatSection,
       card(`${heading('题型分布')}${groupedRows(rows, row => `<li><h3 data-pinyin>${escape(row.title)}</h3>
-        ${row.counts.total ? `<small data-pinyin>${statText(row.counts)}</small>${bar(row.counts)}` : '<small data-pinyin>本次未出题</small>'}
-        ${row.tiers.transfer.total ? `<small data-pinyin>迁移题 · ${statText(row.tiers.transfer)}</small><br>
-          ${row.tiers.direct.total ? `<small data-pinyin>常规题 · ${statText(row.tiers.direct)}</small>` : ''}` : ''}</li>`, summarizeGroup)}`),
-      card(`${heading('逐题回顾')}<div class="result-review">${items.map(item => `<details data-review="${item.index}"><summary data-pinyin>
-        第 ${item.index + 1} 题 · ${escape(item.type.title)}${bank.getQuestion(round.questionIds[item.index]).transfer ? ' · 迁移题' : ''} · ${statuses[item.status]}</summary></details>`).join('')}</div>`),
-    ];
-    const summary = round.adaptive?.summary;
-    if (summary) {
-      const details = summary.findings.map(item => {
-        const references = item.ids.map(id => round.questionIds.indexOf(id) + 1).join('、');
-        return `<li><h3 data-pinyin>第 ${references} 题</h3><p data-pinyin>${escape(item.observation)}</p>
-          <p data-pinyin>${escape(item.practice)}</p></li>`;
-      }).join('');
-      sections.unshift(card(`${heading('测验总结')}<div data-adaptive-summary>
-        ${summary.source === 'local' ? '<p class="muted" data-pinyin>根据本次作答生成。</p>' : ''}
-        <p data-pinyin>${escape(summary.overview)}</p>${details ? `<ul class="rows">${details}</ul>` : ''}</div>`));
-    }
-    mount(sections.join(''), true);
-    app.querySelector('.result-review').addEventListener('toggle', event => {
-      const details = event.target;
-      if (details.open && details.dataset.review !== undefined && !details.querySelector('.result-question')) {
-        renderReview(details, round, Number(details.dataset.review));
+        ${row.counts.total ? `<small data-pinyin>${statText(row.counts)}</small>${bar(row.counts)}` : '<small data-pinyin>未测</small>'}</li>`, summarizeGroup)}`)
+    ].join(''), true);
+    updateAdvice(state.draft?.adaptive?.advice);
+    if (total.total && adaptiveClient && !cached) void refreshLearningStatus({ total, rows, recent, seat });
+  }
+
+  function summaryText(summary) {
+    return `<p data-pinyin>${escape(summary.overview)}</p>${summary.findings?.length ? `<ul class="rows">${summary.findings.map(item =>
+      `<li><h3 data-pinyin>${escape(item.observation)}</h3><p data-pinyin>${escape(item.practice)}</p></li>`).join('')}</ul>` : ''}`;
+  }
+
+  async function refreshLearningStatus({ total, rows, recent, seat }) {
+    const count = total.total;
+    if (pendingSummary === count) return;
+    pendingSummary = count;
+    try {
+      const { value } = await requestAdaptive('summary', client => client.summarizeAssessment({
+        streaming: true, answers: recent, total, seatDiagnostic: seat,
+        history: rows.map(({ title, counts }) => ({ type: title, correct: counts.correct, wrong: counts.wrong }))
+      }));
+      if (bridge.invalidated || model.practiceContext(state).total.total !== count) return;
+      const text = (value, limit) => typeof value === 'string' && Boolean(value.trim()) && value.length <= limit;
+      if (text(value?.overview, 500)) {
+        const findings = Array.isArray(value.findings) ? value.findings.filter(item =>
+          text(item?.observation, 120) && text(item?.practice, 120)).slice(0, 3) : [];
+        state.streamSummary = { count, overview: value.overview, findings: findings.map(({ observation, practice }) => ({ observation, practice })) };
+        save();
       }
-    }, true);
+      const panel = app.querySelector('#practice-summary');
+      if (!panel) return;
+      panel.innerHTML = state.streamSummary?.count === count ? summaryText(state.streamSummary) :
+        '<p class="muted" data-pinyin>这次先看下方的作答记录。</p>';
+      window.PinyinAid.annotate(panel);
+    } finally {
+      if (pendingSummary === count) pendingSummary = undefined;
+    }
   }
 
   app.addEventListener('input', event => {
@@ -676,10 +570,10 @@
     const index = Number(input.dataset.answer);
     const radio = input.type === 'radio';
     const value = radio && !input.checked ? '' : input.value;
-    if (view === 'test') changeAnswer(index, value, radio);
-    else if (view === 'adaptive') changeAdaptiveAnswer(index, value);
+    if (view === 'adaptive') changeAdaptiveAnswer(index, value);
     else if (view === 'seat-trial' && !changeSeatAnswer(index, value)) {
-      input.value = state.seatReview.current.current.answers[index];
+      const trial = visibleSeatRecords.current;
+      input.value = trial.original === null ? trial.draft : trial.current.answers[index];
     }
   });
   app.addEventListener('submit', event => {
@@ -687,7 +581,11 @@
     if (form.id === 'adaptive-answer-form') {
       event.preventDefault();
       if (view !== 'adaptive') return;
-      if (model.confirmAdaptive(state.draft)) {
+      const round = state.draft;
+      const question = getCurrent();
+      if (model.confirmAdaptive(round)) {
+        logAdaptive(round, 'answer-confirmed', { answered: question.id, status: model.grade(question, round.answers[question.id]),
+          reviewPending: Boolean(round.adaptive.seatReview?.current) });
         save();
         resumeAdaptive();
       } else {
@@ -702,28 +600,12 @@
       if (view === 'seat-trial') submitSeatAnswer();
       return;
     }
-    if (view === 'result' && form.dataset.probe) {
-      event.preventDefault();
-      const answer = new FormData(form).get('probe-answer');
-      if (!model.recordProbe(selectedReport, form.dataset.probe, answer)) return;
-      const detail = form.closest('[data-review]');
-      save();
-      renderReview(detail, selectedReport, Number(detail.dataset.review));
-      detail.querySelector('[data-probe-result]').focus();
-      return;
-    }
-    if (event.target.id !== 'answer-form') return;
-    event.preventDefault();
-    if (state.draft.current + 1 < state.draft.questionIds.length) {
-      navigate(state.draft.current + 1, !hasAnswer(state.draft.answers[getCurrent().id]));
-    }
-    else checkBeforeSubmit();
   });
 
   function cancelSelectedChoice(option) {
     const index = Number(option.dataset.answer);
     if (view === 'seat-trial') {
-      const trial = state.seatReview.current;
+      const trial = visibleSeatRecords.current;
       const answer = trial.original === null ? trial.draft : trial.current?.answers[index];
       if (answer !== option.value) return false;
       option.checked = false;
@@ -732,79 +614,40 @@
     }
     if (state.draft.answers[getCurrent().id]?.[index] !== option.value) return false;
     option.checked = false;
-    if (view === 'adaptive') changeAdaptiveAnswer(index, '');
-    else changeAnswer(index, '', true);
+    changeAdaptiveAnswer(index, '');
     return true;
   }
 
   app.addEventListener('keydown', event => {
     const option = event.target;
-    if (!['test', 'seat-trial', 'adaptive'].includes(view) || option.type !== 'radio' || option.dataset.answer === undefined || event.key !== ' ') return;
+    if (!['seat-trial', 'adaptive'].includes(view) || option.type !== 'radio' || option.dataset.answer === undefined || event.key !== ' ') return;
     if (event.repeat || cancelSelectedChoice(option)) event.preventDefault();
   });
 
   app.addEventListener('click', event => {
     const option = event.target;
-    if (['test', 'seat-trial', 'adaptive'].includes(view) && option.type === 'radio' && option.dataset.answer !== undefined) {
+    if (['seat-trial', 'adaptive'].includes(view) && option.type === 'radio' && option.dataset.answer !== undefined) {
       cancelSelectedChoice(option);
       return;
     }
-    const target = event.target.closest('button[data-action]');
-    if (!target) return;
-    switch (target.dataset.action) {
-      case 'menu':
-        if (location.hash) location.hash = '';
-        else renderMenu(true);
-        break;
-      case 'seat-start': startSeatTrial(); break;
-      case 'continue':
-        if (state.draft.mode === 'adaptive') resumeAdaptive();
-        else renderTest();
-        break;
-      case 'start': {
-        const mode = adaptiveClient ? 'adaptive' : 'review';
-        const round = model.startRound(mode, state.history, { seatTrials: state.seatReview?.history });
-        if (round) {
-          state.draft = round;
-          unansweredOnly = false;
-          save();
-          if (mode === 'adaptive') resumeAdaptive();
-          else renderTest();
-        }
-        break;
-      }
-      case 'check': checkBeforeSubmit(); break;
-      case 'cancel': app.querySelector('dialog').close(); break;
-      case 'previous': navigate(state.draft.current - 1); break;
-      case 'jump': navigate(Number(target.dataset.index)); break;
-      case 'question-filter': {
-        unansweredOnly = target.dataset.filter === 'unanswered';
-        applyQuestionFilter();
-        window.PinyinAid.annotate(app.querySelector('#question-items'));
-        break;
-      }
-      case 'submit': {
-        const index = model.submit(state);
-        if (index !== null) {
-          save();
-          renderResult(index);
-        }
-        break;
-      }
-    }
+    if (event.target.closest('[data-action="seat-start"]')) startSeatTrial();
   });
 
   try {
-    const apiKey = window.BrisonGrading.consumeApiKey(location, history);
+    const apiKey = window.BrisonGrading.consumeApiKey(location, history, document, logAgent);
     if (apiKey) {
-      seatClient = window.BrisonGrading.createClient({ apiKey, timeoutMs: 8000 });
-      adaptiveClient = window.BrisonGrading.createClient({ apiKey, timeoutMs: 18_000 });
+      seatClient = window.BrisonGrading.createClient({ apiKey, timeoutMs: 8000, onTrace: logAgent });
+      adaptiveClient = window.BrisonGrading.createClient({ apiKey, timeoutMs: 18_000, onTrace: logAgent });
+      adaptiveUnavailable = null;
     }
-  } catch {
-    // 密钥不可用时，试做继续使用本地追问。
+  } catch (error) {
+    adaptiveUnavailable = ['key', 'key_url', 'key_duplicate'].includes(error?.code) ? error.code : 'key_initialization';
+    logAgent({ action: 'api-key-error', error: adaptiveUnavailable });
   }
+  logAgent({ action: 'agent-ready', enabled: Boolean(adaptiveClient), streaming: true });
 
   load();
-  window.addEventListener('hashchange', () => renderRoute(true));
-  renderRoute(false);
+  if (adaptiveClient && model.isStream(state.draft)) state.draft.adaptive.reviewed = -1;
+  window.addEventListener('hashchange', renderRoute);
+  renderRoute();
 })();

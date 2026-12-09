@@ -72,6 +72,29 @@ test('本地文件和普通 HTTP 只使用本次传入的查询参数', () => {
   }
 });
 
+test('密钥日志区分查询参数、Cookie 和缺失，记录只含状态', () => {
+  const apiKey = 'test-api-key-not-for-console';
+  let assignment = '';
+  const events = [];
+  const trace = event => events.push(event);
+  const document = {
+    set cookie(value) { assignment = value; },
+    get cookie() { return assignment.split(';')[0]; }
+  };
+  const location = { href: `https://example.com/math.html?api_key=${apiKey}` };
+  const history = { replaceState: (_, __, href) => { location.href = href; } };
+  assert.equal(consumeApiKey(location, history, document, trace), apiKey);
+  assert.equal(consumeApiKey(location, history, document, trace), apiKey);
+  assignment = '';
+  assert.equal(consumeApiKey(location, history, document, trace), '');
+  assert.deepEqual(events, [
+    { action: 'api-key', source: 'query', state: 'loaded', persistence: 'cookie', queryRemoved: true },
+    { action: 'api-key', source: 'cookie', state: 'loaded', persistence: 'cookie' },
+    { action: 'api-key', source: 'none', state: 'missing', persistence: 'none' }
+  ]);
+  assert.ok(!JSON.stringify(events).includes(apiKey));
+});
+
 test('按 DeepSeek 协议提交，密钥只出现在认证头，结果按题序返回', async () => {
   const client = createClient({
     apiKey: 'fictional-key',
@@ -154,7 +177,7 @@ test('座位题 Review 只接受 Agent 返回的候选追问 ID', async () => {
       assert.equal(options.headers.Authorization, 'Bearer fake');
       const request = JSON.parse(options.body);
       assert.deepEqual(JSON.parse(request.messages[1].content), context);
-      assert.equal(request.max_tokens, 64);
+      assert.equal(request.max_tokens, 160);
       return new Response(JSON.stringify({
         choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ stepId: requested }) } }]
       }));
@@ -165,4 +188,33 @@ test('座位题 Review 只接受 Agent 返回的候选追问 ID', async () => {
   await assert.rejects(client.chooseReviewStep(context), { code: 'result' });
   await assert.rejects(client.chooseReviewStep({ candidates: [null] }), { code: 'input' });
   assert.equal(calls, 2);
+});
+
+test('Agent 请求与响应可关联，授权拒绝和追问建议都有脱敏日志', async () => {
+  const apiKey = 'test-api-key-not-for-console';
+  const events = [];
+  let status = 200;
+  const client = createClient({ apiKey, onTrace: event => events.push(event),
+    fetchImpl: async (_, { headers }) => {
+      assert.equal(headers.Authorization, `Bearer ${apiKey}`);
+      return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: {
+        content: JSON.stringify({ stepId: 'tables', reason: `先读图。测试文本 ${apiKey}` })
+      } }] }), { status });
+    } });
+  const context = { candidates: [{ id: 'tables', focus: '找桌数' }], answer: '测试作答不进入日志' };
+  assert.equal(await client.chooseReviewStep(context), 'tables');
+  assert.deepEqual(events.map(event => event.action), ['agent-request', 'agent-response', 'agent-review-proposal']);
+  assert.ok(events.every(event => event.requestId === events[0].requestId && event.operation === 'seat-review'));
+  assert.equal(events[1].status, 200);
+  assert.equal(events[1].authorization, 'accepted');
+  assert.equal(events[2].step, 'tables');
+  assert.match(events[2].reason, /先读图/);
+  status = 401;
+  await assert.rejects(client.chooseReviewStep(context), { code: 'authorization' });
+  assert.equal(events[4].authorization, 'rejected');
+  assert.equal(events[5].error, 'authorization');
+  assert.equal(events[5].status, 401);
+  assert.notEqual(events[0].requestId, events[5].requestId);
+  assert.ok(!JSON.stringify(events).includes(apiKey));
+  assert.ok(!JSON.stringify(events).includes(context.answer));
 });
