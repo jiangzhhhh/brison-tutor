@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#256657">
+<meta name="referrer" content="no-referrer">
 <meta name="description" content="Brison 的练习书架，按年级、上下册和学科查找训练。">
 <title>Brison 的练习书架</title>
 <style>
@@ -28,9 +29,17 @@
   </div>
 </main>
 <footer><span>练习进度保存在当前浏览器。</span></footer>
+<script src="grading-client.js"></script>
 <script src="catalog.js"></script>
 <script>
 (() => {
+  if (location.protocol === 'https:' && new URLSearchParams(location.search).has('api_key')) {
+    try {
+      window.BrisonGrading.consumeApiKey(location, history);
+    } catch {
+      // 密钥参数有问题时，书架仍可正常打开。
+    }
+  }
   const names = ['一年级','二年级','三年级','四年级','五年级','六年级'];
   const subjects = {all:'全部学科',chinese:'语文',math:'数学',english:'英语'};
   const params = new URLSearchParams(location.hash.slice(1));
