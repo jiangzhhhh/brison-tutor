@@ -52,6 +52,78 @@ test('连续练习越过旧题数上限，暂停建议也保留后续题目', ()
   assert.ok(state.draft.questionIds[state.draft.current]);
 });
 
+test('错题允许立即复测一次，Agent 重复选同类时保留合规题并穿插其他题型', () => {
+  const type = bank.types.find(item => item.id === 'two-step');
+  const round = model.startStream(null, [], options);
+  const [original, shown] = type.ids;
+  round.questionIds = [original, shown];
+  round.answers[original] = correct(original).map((value, index) => index ? value : String(Number(value) + 1));
+  assert.ok(model.confirmAdaptive(round));
+  const request = model.adaptiveRequest(round, [], options);
+  const repeats = request.candidates.filter(item => bank.getQuestion(item.id).typeId === type.id).map(item => item.id);
+  assert.equal(repeats.length, 2);
+  const other = request.candidates.find(item => bank.getQuestion(item.id).typeId !== type.id).id;
+  assert.ok(model.applyAdaptivePlan(round, request, { action: 'continue', ids: [...repeats, other] }));
+  assert.equal(round.adaptive.source, 'agent');
+  assert.deepEqual(round.questionIds.slice(0, 2), [original, shown]);
+  assert.equal(round.questionIds[2], other);
+  assert.equal(round.questionIds.filter(id => bank.getQuestion(id).typeId === type.id).length, 2);
+
+  const firstPlan = model.startStream(null, [], options);
+  firstPlan.questionIds = [original];
+  const firstRequest = model.adaptiveRequest(firstPlan, [], options);
+  const retest = firstRequest.candidates.find(item => bank.getQuestion(item.id).typeId === type.id).id;
+  const different = firstRequest.candidates.filter(item => bank.getQuestion(item.id).typeId !== type.id).slice(0, 2).map(item => item.id);
+  assert.ok(model.applyAdaptivePlan(firstPlan, firstRequest, { action: 'continue', ids: [retest, ...different] }));
+  assert.equal(firstPlan.questionIds[1], retest);
+});
+
+test('连续练习归档并刷新后，本地接手也会打散旧缓冲区的同类题', () => {
+  const state = model.emptyState();
+  const round = state.draft = model.startStream(null, [], options);
+  const type = bank.types.find(item => item.id === 'two-step');
+  const others = bank.types.filter(item => item.id !== type.id).map(item => item.ids[0]);
+  const [first, second, queuedA, queuedB] = type.ids;
+  round.questionIds = [...others.slice(0, 22), first, second, others[22], queuedA, queuedB];
+  round.current = 24;
+  round.answers = Object.fromEntries(round.questionIds.slice(0, 24).map(id => [id, correct(id)]));
+  assert.ok(model.archiveStream(state, end));
+  const restored = JSON.parse(JSON.stringify(state));
+  assert.ok(model.validData(restored));
+  const draft = restored.draft;
+  const request = model.adaptiveRequest(draft, restored.history, options);
+  assert.ok(model.applyAdaptivePlan(draft, request, undefined));
+  assert.equal(draft.questionIds[0], others[22]);
+  assert.ok(draft.questionIds.slice(1, 3).every(id => bank.getQuestion(id).typeId !== type.id));
+  assert.equal(draft.questionIds.length, 4);
+
+  const reopened = JSON.parse(JSON.stringify(state));
+  const current = reopened.draft.questionIds[0];
+  reopened.draft.answers[current] = correct(current);
+  assert.ok(model.refillAdaptive(reopened.draft, reopened.history, { ...options, repairBuffer: true }));
+  assert.equal(reopened.draft.questionIds[0], current);
+  assert.deepEqual(reopened.draft.answers[current], correct(current));
+  assert.ok(reopened.draft.questionIds.slice(1).every(id => bank.getQuestion(id).typeId !== type.id));
+  assert.ok(model.validData(JSON.parse(JSON.stringify(reopened))));
+});
+
+test('当前复测答对后，选题请求的最新判分覆盖同类历史错答', () => {
+  const type = bank.types.find(item => item.id === 'two-step');
+  const [original, retest] = type.ids;
+  const state = model.emptyState();
+  state.draft = model.startRound('review', [], options);
+  const oldId = state.draft.questionIds.find(id => bank.getQuestion(id).typeId === type.id);
+  finish(state, { [oldId]: correct(oldId).map((value, index) => index ? value : String(Number(value) + 1)) });
+  const round = state.draft = model.startStream(null, state.history, options);
+  round.questionIds = [retest, ...round.questionIds.filter(id => id !== original && id !== retest).slice(0, 3)];
+  const latest = () => model.adaptiveRequest(round, state.history, options).history.find(item => item.type === type.title);
+  assert.equal(latest().latest, 'wrong');
+  round.answers[retest] = correct(retest);
+  assert.ok(model.confirmAdaptive(round));
+  assert.equal(latest().latest, 'correct');
+  assert.equal(latest().wrong, 1);
+});
+
 test('连续练习恢复旧卷的当前答案，并用旧记录和已答题汇总学习情况', () => {
   const state = model.emptyState();
   state.draft = model.startRound('review', [], options);

@@ -56,6 +56,7 @@
   let pendingAdaptive = null;
   let adaptiveRetryAt = 0;
   let adaptiveUnavailable = 'key_missing';
+  let repairSavedBuffer = true;
 
   function storageError(message) {
     notice.hidden = false;
@@ -201,11 +202,14 @@
     const action = !applied ? 'stale' : source === 'local' ? 'fallback' : decision?.action === 'pause' ? 'pause-suggested' : 'continue';
     const candidates = new Set(request.candidates.map(item => item.id));
     const proposed = Array.isArray(decision?.ids) ? decision.ids.filter(id => candidates.has(id)).slice(0, 4) : undefined;
+    const scheduled = request.slots > 0 ? round.questionIds.slice(-request.slots) : [];
+    const spacing = applied && source === 'agent' && request.typeSpacing && proposed?.some((id, index) => id !== scheduled[index]) ?
+      { ...request.typeSpacing, scheduled } : undefined;
     const suggestion = ['continue', 'pause'].includes(decision?.action) ? decision.action : undefined;
     const reason = typeof decision?.reason === 'string' ? decision.reason.trim().slice(0, 280) : undefined;
     logAdaptive(round, action, { after: request.answers.length, current: request.current, before: request.buffer,
       requestId: decision?.requestId, applied, source: applied ? source : undefined, reason, proposed, suggestion, remaining: request.coverageRemaining,
-      reserved: request.coverageSlots, error: error ?? rejections?.[0]?.rule, rejections: error ? undefined : rejections });
+      reserved: request.coverageSlots, error: error ?? rejections?.[0]?.rule, rejections: error ? undefined : rejections, spacing });
   }
 
   function adaptiveQuestionSource(round) {
@@ -313,7 +317,8 @@
       void continueSeatTrial(records);
       return;
     }
-    const refilled = model.refillAdaptive(round, state.history, { seatTrials: state.seatReview?.history });
+    const refilled = model.refillAdaptive(round, state.history, { seatTrials: state.seatReview?.history, repairBuffer: repairSavedBuffer });
+    repairSavedBuffer = false;
     if (refilled || archived) save();
     if (refilled) logAdaptive(round, 'refill', { source: 'local' });
     renderAdaptive();

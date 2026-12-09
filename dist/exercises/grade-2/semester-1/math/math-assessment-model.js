@@ -16,6 +16,8 @@
   const resumedAdaptiveBlueprint = 'adaptive-resume-1';
   const streamBlueprint = 'stream-1';
   const streamArchiveSize = 24;
+  const streamTypeWindow = 5;
+  const streamTypeLimit = 2;
   const adaptiveBuffer = 3;
   const legacyAdaptiveLimit = 24;
   const adaptiveLimit = bank.types.length * 2;
@@ -146,6 +148,7 @@
         const status = grade(question, round.answers[id]);
         row.total++;
         row[status]++;
+        if (status !== 'blank') row.latestAnswer = status;
         row.recent.delete(id);
         row.recent.set(id, { status, roundIndex, transfer: Boolean(question.transfer) });
         row.lastSeen.set(id, roundIndex);
@@ -335,6 +338,7 @@
     const current = round.questionIds[round.current] ?? null;
     const fixed = adaptiveFixedLength(round);
     const streaming = isStream(round);
+    const recentAnswers = streaming ? recentPracticeEvidence(history, 8) : undefined;
     const protectedCoverage = hasProtectedCoverage(round);
     const tested = protectedCoverage ? adaptiveTypeCounts(round.questionIds.slice(0, round.current)) : new Map();
     const locked = protectedCoverage ? adaptiveTypeCounts(round.questionIds.slice(0, fixed)) : new Map();
@@ -343,6 +347,7 @@
     const buffer = round.questionIds.slice(fixed).filter(id => eligible(bank.getQuestion(id).typeId));
     const used = new Set(round.questionIds);
     const evidence = adaptiveEvidence(round);
+    const latestInStream = streaming ? new Map(evidence.map(item => [bank.getQuestion(item.id).typeId, item.status])) : null;
     const last = round.questionIds[round.current - 1];
     const lastType = last ? bank.getQuestion(last).typeId : null;
     const byType = profile(history, seatTrials);
@@ -353,7 +358,7 @@
       byType.enough.seatDiagnostic;
     const issue = diagnostic.issue;
     const purposes = new Map();
-    const covered = typeId => Boolean(byType[typeId].correct || byType[typeId].wrong || evidence.some(item => bank.getQuestion(item.id).typeId === typeId));
+    const covered = typeId => Boolean(byType[typeId].correct || byType[typeId].wrong || latestInStream?.has(typeId));
     const rank = type => streaming && !covered(type.id) ? -3 : type.id === lastType && evidence.at(-1)?.status === 'wrong' ? -2 :
       groups.has(type.group) ? Number(byType[type.id].status === 'mastered') : -1;
     const types = shuffle(bank.types, random).sort((a, b) => rank(a) - rank(b));
@@ -389,20 +394,44 @@
     if (streaming) {
       for (const candidate of candidates) candidate.coverage = !covered(bank.getQuestion(candidate.id).typeId);
     }
+    const typeSpacing = streaming ? {
+      window: streamTypeWindow, maxPerType: streamTypeLimit,
+      recentTypes: [...recentAnswers.map(item => item.type),
+        ...round.questionIds.slice(Math.max(0, fixed - streamTypeWindow + 1), fixed).map(id => typesById.get(bank.getQuestion(id).typeId).title)
+      ].slice(1 - streamTypeWindow)
+    } : undefined;
     return {
       answers: evidence, current, buffer,
       candidates, slots,
       streaming: streaming || undefined,
-      recentAnswers: streaming ? recentPracticeEvidence(history, 8) : undefined,
+      recentAnswers, typeSpacing,
       coverageRemaining: streaming ? bank.types.filter(type => !covered(type.id)).length : protectedCoverage ? uncovered : undefined,
       coverageSlots: protectedCoverage ? Math.min(bank.types.length - locked.size, slots, Math.max(1, slots - 1)) : undefined,
       canStop: streaming ? undefined : protectedCoverage ? uncovered === 0 && fixed <= round.current + 1 : evidence.length > 0,
       seatRetest: issue ? { id: issue.id, finding: issue.finding ?? 'needs-retest' } : null,
       history: types.filter(type => byType[type.id].total).map(type => {
-        const { status, correct, wrong } = byType[type.id];
-        return { type: type.title, status: labels[status], correct, wrong };
+        const { status, correct, wrong, latestAnswer } = byType[type.id];
+        return { type: type.title, status: labels[status], correct, wrong,
+          latest: streaming ? latestInStream.get(type.id) ?? latestAnswer : undefined };
       })
     };
+  }
+
+  function spaceStreamQuestions(request, preferred) {
+    const { window, maxPerType, recentTypes } = request.typeSpacing;
+    const types = new Map(request.candidates.map(item => [item.id, item.type]));
+    const queue = [...new Set([...preferred, ...types.keys()])];
+    const recent = [...recentTypes];
+    const selected = [];
+    while (selected.length < request.slots) {
+      const index = queue.findIndex(id => recent.filter(type => type === types.get(id)).length < maxPerType);
+      if (index < 0) break;
+      const [id] = queue.splice(index, 1);
+      selected.push(id);
+      recent.push(types.get(id));
+      if (recent.length >= window) recent.shift();
+    }
+    return selected;
   }
 
   function fallbackAdaptiveIds(request) {
@@ -436,7 +465,7 @@
       ids.push(item.id);
       groups.add(item.group);
     }
-    return ids;
+    return request.streaming ? spaceStreamQuestions(request, ids) : ids;
   }
 
   function startAdaptive(history, now, options, planVersion = adaptiveBlueprint) {
@@ -536,8 +565,13 @@
   }
 
   function refillAdaptive(round, history, options) {
-    if (round.adaptive.stop || round.adaptive.seatReview?.current || round.current !== round.questionIds.length) return false;
-    round.questionIds.push(...fallbackAdaptiveIds(adaptiveRequest(round, history, options)));
+    if (round.adaptive.stop || round.adaptive.seatReview?.current) return false;
+    const hasCurrent = round.current !== round.questionIds.length;
+    if (hasCurrent && !(isStream(round) && options?.repairBuffer)) return false;
+    const request = adaptiveRequest(round, history, options);
+    const ids = hasCurrent ? spaceStreamQuestions({ ...request, slots: request.buffer.length }, request.buffer) : fallbackAdaptiveIds(request);
+    if (hasCurrent && ids.length === request.buffer.length && ids.every((id, index) => id === request.buffer[index])) return false;
+    round.questionIds.splice(adaptiveFixedLength(round), Infinity, ...ids);
     round.adaptive.source = 'local';
     return true;
   }
@@ -600,7 +634,7 @@
         (round.questionIds[round.current] ?? null) !== request.current || progress.reviewed >= round.current) return false;
     const rejections = adaptivePlanRejections(round, request, result);
     const accepted = rejections.length === 0;
-    const next = accepted ? result.ids : fallbackAdaptiveIds(request);
+    const next = accepted ? (request.streaming ? spaceStreamQuestions(request, result.ids) : result.ids) : fallbackAdaptiveIds(request);
     round.questionIds.splice(adaptiveFixedLength(round), Infinity, ...next);
     progress.reviewed = round.current;
     progress.source = accepted ? 'agent' : 'local';
