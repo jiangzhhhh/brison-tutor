@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>阅卷接口试用</title>
+  <script src="grading-client.js"></script>
+  <script src="grading-page.js"></script>
+  <link rel="stylesheet" href="project.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(100% - 32px, 760px); margin: 24px auto 48px; }
+    h1 { margin: 0 0 16px; font-size: 28px; }
+    h2 { margin: 0 0 8px; font-size: 21px; }
+    .card { border: 1px solid var(--project-border); padding: clamp(16px, 4vw, 28px); }
+    fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+    .fields { display: grid; gap: 16px; }
+    label { display: grid; gap: 4px; font-weight: 650; }
+    input, textarea {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid var(--project-muted);
+      border-radius: 12px;
+      padding: 8px 12px;
+      background: var(--project-surface);
+      color: var(--project-ink);
+      font-size: 16px;
+    }
+    textarea { resize: vertical; line-height: 1.6; }
+    details { margin-bottom: 16px; }
+    summary { min-height: 44px; padding-block: 8px; cursor: pointer; color: var(--project-primary); }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+    button { padding: 8px 16px; font-size: 16px; font-weight: 650; cursor: pointer; }
+    button.primary { border: 1px solid transparent; }
+    button:disabled { opacity: .55; }
+    .connection, #grading-status { margin: 0 0 12px; color: var(--project-muted); }
+    #grading-status:empty, #grading-error:empty { display: none; }
+    #grading-error { color: var(--project-danger); }
+    #grading-result {
+      margin-top: 16px;
+      overflow-wrap: anywhere;
+      white-space: pre-line;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    dl { margin: 0; }
+    dt { font-weight: 650; }
+    dd { margin: 0 0 8px; }
+  </style>
+</head>
+<body>
+  <nav class="project-nav" aria-label="项目导航">
+    <a href="index.html">← 返回练习书架</a>
+    <a href="progress.html">进度管理</a>
+  </nav>
+  <main>
+    <h1>阅卷接口试用</h1>
+    <section class="card" aria-label="阅卷请求">
+      <p id="connection-status" class="connection"></p>
+      <noscript>此页面需要 JavaScript 才能提交阅卷。</noscript>
+      <form id="grading-form">
+        <fieldset id="grading-fields">
+          <details>
+            <summary>阅卷接口设置</summary>
+            <div class="fields">
+              <label for="endpoint">接口地址
+                <input id="endpoint" type="text" inputmode="url" autocomplete="off" spellcheck="false">
+              </label>
+              <label for="model">模型 ID
+                <input id="model" type="text" autocomplete="off" spellcheck="false">
+              </label>
+            </div>
+          </details>
+          <div class="fields">
+            <label for="question">题目 <textarea id="question" rows="2" required></textarea></label>
+            <label for="rubric">评分依据 <textarea id="rubric" rows="2" required></textarea></label>
+            <label for="answer">作答 <textarea id="answer" rows="3" required></textarea></label>
+          </div>
+          <div class="actions">
+            <button id="grade-button" type="submit" class="primary" disabled>提交阅卷</button>
+            <button id="sample-button" type="button" class="secondary" disabled>填入样例</button>
+          </div>
+        </fieldset>
+      </form>
+      <p id="grading-status" role="status"></p>
+      <p id="grading-error" role="alert"></p>
+    </section>
+    <section id="grading-result" class="card" aria-labelledby="result-title" hidden>
+      <h2 id="result-title">阅卷结果</h2>
+      <dl>
+        <dt>判定</dt><dd id="verdict"></dd>
+        <dt>作答证据</dt><dd id="evidence"></dd>
+        <dt>反馈</dt><dd id="feedback"></dd>
+      </dl>
+    </section>
+  </main>
+</body>
+</html>

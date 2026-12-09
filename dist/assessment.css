@@ -1,0 +1,60 @@
+/* 语文、数学期末摸底共用布局。 */
+* { box-sizing: border-box; }
+html { scrollbar-gutter: stable; }
+body { margin: 0; }
+.assessment { width: min(100% - 32px, 820px); margin: 24px auto 48px; }
+.assessment-header { margin-bottom: 16px; }
+.assessment-header h1 { margin: 0; font-size: clamp(28px, 5vw, 36px); }
+.assessment .card { border: 1px solid var(--project-border); padding: clamp(16px, 4vw, 28px); margin-bottom: 16px; }
+.assessment h2, .assessment h3 { margin: 0 0 8px; line-height: 1.45; }
+.assessment p { margin: 8px 0; }
+.assessment small, .assessment .muted { color: var(--project-muted); }
+.assessment button { cursor: pointer; font-size: 1rem; padding: 8px 16px; border: 1px solid transparent; font-weight: 620; }
+.assessment button.secondary { border-color: var(--project-border); }
+.assessment button:disabled { opacity: .55; }
+.assessment button.secondary:hover:not(:disabled) { background: var(--project-soft); }
+.assessment .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 20px; }
+.assessment .actions .push { margin-inline-start: auto; }
+.assessment .status-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
+.assessment .status-line p { margin: 0; }
+.assessment .question { font-size: clamp(20px, 4vw, 26px); line-height: 1.8; margin: 16px 0; overflow-wrap: anywhere; }
+.assessment fieldset { min-width: 0; border: 0; padding: 0; margin: 12px 0; }
+.assessment legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
+.assessment .options { display: flex; flex-wrap: wrap; gap: 8px; }
+.assessment .option { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 6px 12px; border: 1px solid var(--project-border); border-radius: 12px; cursor: pointer; }
+.assessment .option:has(input:checked) { background: var(--project-soft); border-color: var(--project-primary); }
+.assessment input[type="radio"] { width: 18px; height: 18px; flex: 0 0 18px; accent-color: var(--project-primary); }
+.assessment .mode-options { display: grid; gap: 8px; margin-bottom: 14px; }
+.assessment summary { min-height: 44px; align-content: center; cursor: pointer; line-height: 1.7; }
+.assessment details > :last-child { margin-bottom: 12px; }
+.assessment .question-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+.assessment .question-list-group h3 { margin-top: 12px; font-size: 17px; }
+.assessment .question-list-filter { margin: 6px 0 12px; }
+.assessment #question-items [hidden] { display: none; }
+.assessment .question-list button { padding: 4px; position: relative; }
+.assessment .question-list button[aria-current="step"] { border: 2px solid var(--project-primary); }
+.assessment .question-list :is(.filled, [data-answered="true"]) { background: var(--project-soft); }
+.assessment .question-list :is(.filled, [data-answered="true"])::after { content: ''; position: absolute; inset: auto 4px 4px auto; width: 5px; height: 5px; border-radius: 50%; background: var(--project-primary); }
+.assessment .rows { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.assessment .rows li { border-top: 1px solid var(--project-border); padding: 8px 0; }
+.assessment .rows h3 { margin: 0; font-size: 17px; }
+.assessment .stat-line { margin-bottom: 10px; }
+.assessment .bar { height: 8px; display: flex; overflow: hidden; border-radius: 8px; background: var(--project-border); margin-bottom: 6px; }
+.assessment .bar span:nth-child(1) { background: var(--project-primary); }
+.assessment .bar span:nth-child(2) { background: var(--project-danger); }
+.assessment .route-link, .assessment .history-list a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 16px;
+  font-weight: 620;
+  text-decoration: none;
+}
+.assessment .secondary.route-link:hover, .assessment .history-list a:hover { background: var(--project-soft); }
+.assessment .history-list a { width: 100%; }
+.assessment .feedback { color: var(--project-danger); }
+.assessment dialog { padding: 20px; }
+.assessment .result-review > details { border-top: 1px solid var(--project-border); }
+@media (max-width: 520px) {
+  .assessment { width: min(100% - 24px, 820px); margin-top: 16px; }
+}

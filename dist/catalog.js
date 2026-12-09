@@ -53,6 +53,18 @@ window.EXERCISES = [
     path: 'exercises/grade-2/semester-1/chinese/reading-quest.html?mode=classified'
   },
   {
+    id: 'math-assessment',
+    storage: {
+      currentKey: 'brison-tutor:progress:math-assessment:v1', schemaVersion: 1,
+      bankVersion: '1.1', legacyPrefixes: ['brison-tutor:progress:math-assessment:']
+    },
+    grade: 2, semester: 1, subject: 'math',
+    title: '数学期末摸底',
+    description: '分别测常规题和迁移题，交卷后查看表现并按历史复测。',
+    tags: ['期末', '摸底', '题型分布', '历史测验'],
+    path: 'exercises/grade-2/semester-1/math/math-assessment.html'
+  },
+  {
     id: 'arithmetic-foundations',
     storage: {
       currentKey: 'brison-tutor:progress:arithmetic-foundations:v3', schemaVersion: 3, bankVersion: '1.1', legacyPrefixes: [],
