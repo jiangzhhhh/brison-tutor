@@ -1,0 +1,132 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const bank = require('../dist/exercises/grade-2/semester-1/math/math-assessment-bank.js');
+const model = require('../dist/exercises/grade-2/semester-1/math/math-assessment-model.js');
+const review = require('../dist/exercises/grade-2/semester-1/math/math-question-review.js');
+
+const now = '2026-12-09T00:00:00Z';
+const correct = question => question.fields.map(field => String(field.expected));
+const lookup = (type, form, params) => bank.getQuestion(`${type}:param-v1:${form}:${params.join('-')}`);
+
+test('每个已注册问法可生成不同实例、还原题面并通过判分', () => {
+  for (const type of bank.streamTypes) {
+    const forms = bank.formsFor(type.id);
+    assert.ok(forms.length, type.title);
+    assert.equal(new Set(forms.map(form => form.form)).size, forms.length, type.title);
+    for (const variant of forms) {
+      const { form, label, seat, relation } = variant;
+      assert.ok(label, `${type.id}/${form} 缺少中文问法`);
+      const signatures = new Set();
+      for (const value of [0, .03, .19, .36, .5, .67, .91, .999]) {
+        const random = () => value;
+        const question = seat ? bank.seating.generate(seat, { relation, random }) :
+          bank.variants.generate(type.id, { form, random });
+        assert.ok(question?.prompt && question.explanation && question.fields.length, `${type.id}/${form}`);
+        const known = bank.getQuestion(question.id);
+        assert.deepEqual(known, question);
+        assert.equal(bank.describeForm(known).form, form);
+        assert.equal(model.grade(known, correct(known)), 'correct');
+        assert.equal(model.grade(known, model.emptyAnswers(known)), 'blank');
+        const wrong = correct(known);
+        for (const [index, field] of known.fields.entries()) {
+          if (field.options) {
+            assert.ok(field.options.includes(field.expected), question.id);
+            assert.equal(new Set(field.options).size, field.options.length, question.id);
+          } else {
+            assert.ok(Number.isSafeInteger(field.expected) && field.expected >= 0 && field.expected <= 999, question.id);
+          }
+          wrong[index] = field.options?.find(option => option !== field.expected) ?? (field.expected === 0 ? '1' : '0');
+          assert.ok(model.validAnswer(field, wrong[index]), question.id);
+        }
+        assert.equal(model.grade(known, wrong), 'wrong');
+        signatures.add(JSON.stringify([known.prompt, known.diagram, known.fields]));
+      }
+      assert.ok(signatures.size > 1, `${type.id}/${form} 没有可比较的不同实例`);
+    }
+  }
+});
+
+test('同样的数字在保留全部和只算整份时有不同的答案', () => {
+  const expected = (type, form, params) => lookup(type, form, params)?.fields.map(field => field.expected);
+  assert.deepEqual(expected('minimum-needed', 'all-exact', [4, 6, 0, 1]), [6]);
+  assert.deepEqual(expected('minimum-needed', 'all-with-extra', [4, 6, 3, 1]), [7]);
+  assert.deepEqual(expected('maximum-affordable', 'budget-exact', [4, 6, 0, 1]), [6]);
+  assert.deepEqual(expected('maximum-affordable', 'budget-extra', [4, 6, 3, 1]), [6]);
+  assert.deepEqual(expected('maximum-affordable', 'full-packs-and-left', [4, 6, 3]), [6, 3]);
+  assert.deepEqual(expected('equal-share', 'share-with-left', [6, 4, 3]), [4, 3]);
+  assert.deepEqual(expected('minimum-needed', 'add-capacity', [4, 5, 4, 1]), [1]);
+  assert.deepEqual(expected('minimum-needed', 'add-capacity', [4, 5, 5, 1]), [2]);
+  assert.equal(lookup('minimum-needed', 'all-with-extra', [4, 6, 4, 1]), undefined);
+  assert.deepEqual(expected('cycle-position', 'last-position', [0, 3, 6, 1]), ['蓝']);
+  assert.deepEqual(expected('cycle-position', 'middle-position', [0, 3, 6, 2]), ['黄']);
+  assert.deepEqual(expected('intervals', 'length-to-cuts', [7, 2, 0]), [7, 6]);
+  assert.deepEqual(expected('intervals', 'length-to-cuts', [7, 2, 1]), [7, 7]);
+  assert.deepEqual(expected('number-pattern', 'reversed-digit-difference', [2, 7, 1]), [54, 6]);
+});
+
+test('本地连续练习可实际作答每个问法，分布只使用已确认结果', () => {
+  let seed = 9703;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const options = { random, now };
+  const state = model.emptyState();
+  state.draft = model.startStream(null, [], options);
+  const totalForms = bank.streamTypes.flatMap(type => bank.formsFor(type.id)).length;
+  const available = new Set();
+  let submitted = 0;
+  for (; submitted < totalForms * 2;) {
+    const round = state.draft;
+    const id = round.questionIds[round.current];
+    round.answers[id] = correct(bank.getQuestion(id));
+    assert.equal(model.practiceContext(state).total.total, submitted);
+    assert.ok(model.confirmAdaptive(round));
+    submitted++;
+    const question = bank.getQuestion(id);
+    available.add(`${question.typeId}:${bank.describeForm(question).form}`);
+    model.archiveStream(state, now);
+    model.refillAdaptive(state.draft, state.history, options);
+    const request = model.adaptiveRequest(state.draft, state.history, options);
+    assert.ok(model.applyAdaptivePlan(state.draft, request, undefined));
+    if (available.size === totalForms) break;
+  }
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+  const report = model.practiceContext(state);
+  assert.equal(report.total.correct, submitted);
+  for (const type of bank.streamTypes) {
+    for (const { form, counts } of report.forms[type.id]) {
+      assert.ok(counts.correct, `${type.id}:${form} 一直没有出现在实际题流中`);
+    }
+  }
+});
+
+test('Agent 可切换到新问法，已显示题和各问法作答证据各自保留', () => {
+  const options = { random: () => .2, now };
+  const state = model.emptyState();
+  state.draft = model.startStream(null, [], options);
+  const round = state.draft;
+  const problem = lookup('minimum-needed', 'all-exact', [4, 6, 0, 1]);
+  round.questionIds = [problem.id, ...round.questionIds.slice(0, 2)];
+  round.answers[problem.id] = ['7'];
+  assert.ok(model.confirmAdaptive(round));
+  const records = model.pendingReview(round);
+  assert.ok(review.select(records.current, 'full-groups', 'local'));
+  assert.ok(review.update(records.current, 0, '12'));
+  assert.ok(review.complete(records.current));
+  assert.ok(review.finish(records, now));
+
+  const request = model.adaptiveRequest(round, state.history, options);
+  const unseen = request.candidates.find(candidate => candidate.type === '全部装下至少需要多少' && candidate.formCoverage);
+  const seen = request.candidates.find(candidate => candidate.type === '全部装下至少需要多少' && candidate.form === 'all-exact');
+  assert.ok(unseen);
+  assert.equal(unseen.coverage, false);
+  assert.equal(seen.formLatest, 'wrong');
+  assert.equal(seen.formWrong, 1);
+  assert.equal(request.answers[0].review.code, 'full-groups');
+  assert.equal(seen.retestFinding, '用乘法求已装的量');
+  const otherIds = request.candidates.filter(candidate => candidate.type !== unseen.type).slice(0, request.slots - 1).map(candidate => candidate.id);
+  assert.ok(model.applyAdaptivePlan(round, request, { action: 'continue', ids: [unseen.id, ...otherIds] }));
+  assert.equal(round.adaptive.source, 'agent');
+  assert.equal(round.questionIds[2], unseen.id);
+  const rows = model.practiceContext(state).forms['minimum-needed'];
+  assert.equal(rows.find(row => row.form === 'all-exact').counts.wrong, 1);
+  assert.equal(rows.find(row => row.form === unseen.form).counts.total, 0);
+});

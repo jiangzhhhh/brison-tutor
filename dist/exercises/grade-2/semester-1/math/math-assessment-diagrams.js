@@ -109,6 +109,34 @@
         ctx.stroke();
       }
     },
+    'angle-rays': {
+      label: '一条实线和三条标为甲、乙、丙的虚线从同一个顶点出发', size: [220, 180],
+      paint(ctx, { rotation, degrees, rays }) {
+        const vertex = [110, 90];
+        line(ctx, vertex, polar(vertex, rotation, 62), 3);
+        ctx.setLineDash([4, 4]);
+        for (const degree of degrees) line(ctx, vertex, polar(vertex, rotation + degree, 56));
+        ctx.setLineDash([]);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        degrees.forEach((degree, index) => ctx.fillText(rays[index], ...polar(vertex, rotation + degree, 74)));
+        circle(ctx, vertex, 3, true);
+      }
+    },
+    triangle: {
+      label: '用来数角的三角形', size: [180, 160],
+      paint(ctx, { points, rotation }) {
+        ctx.translate(90, 80);
+        ctx.rotate(rotation * Math.PI / 180);
+        ctx.scale(1.5, 1.5);
+        ctx.translate(-30, -17);
+        ctx.beginPath();
+        ctx.moveTo(...points[0]);
+        for (const point of points.slice(1)) ctx.lineTo(...point);
+        ctx.closePath();
+        ctx.stroke();
+      }
+    },
     polygon: {
       label: '由线段围成的图形', size: [260, 160],
       paint(ctx, { sides, tilt, diagonals = 0 }) {
@@ -139,6 +167,14 @@
         line(ctx, centre, polar(centre, hour * 30 + minute * .5, 51), 6);
         line(ctx, centre, polar(centre, minute * 6, 73), 3);
         circle(ctx, centre, 4, true);
+      }
+    },
+    'clock-pair': {
+      label: '左边是开始时刻，右边是结束时刻', size: [480, 230],
+      paint(ctx, { start, end }) {
+        figures.clock.paint(ctx, start);
+        ctx.translate(250, 0);
+        figures.clock.paint(ctx, end);
       }
     }
   };

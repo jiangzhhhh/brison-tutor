@@ -1,6 +1,6 @@
 # 数学期末综合练习
 
-[打开练习](../../../../../dist/exercises/grade-2/semester-1/math/math-assessment.html) · [题库与旧题](../../../../../dist/exercises/grade-2/semester-1/math/math-assessment-bank.js) · [参数生成、答案与解析](../../../../../dist/exercises/grade-2/semester-1/math/math-assessment-variants.js) · [出题与诊断设计](design.md)
+[打开练习](../../../../../dist/exercises/grade-2/semester-1/math/math-assessment.html) · [二上题型覆盖清单](coverage.md) · [题库与旧题](../../../../../dist/exercises/grade-2/semester-1/math/math-assessment-bank.js) · [出题与诊断设计](design.md)
 
 ## 真题聚类
 
@@ -22,7 +22,8 @@
 ## 出题和评分
 
 - 打开页面即可答题。确认后的作答立即保存，刷新后从原题和草稿继续。
-- 30 类题型按规则生成数字、问法和图表。常规题与迁移题记录各自的作答证据。多格题填完后确认，每格正确才计为答对。
+- 连续练习覆盖 50 类题型、213 种可生成的问法。多格题填完后确认，每格正确才计为答对。
+- 确认错答后进入该题型的追问，查看哪一步需要复测。[答错追问与归因](review.md)
 - 有 API Key 时，Agent 根据近期作答和累计情况调整尚未展示的题。有需要时建议休息，题目仍可继续练。接口不可用时，本地题库接手。
-- 「学习情况」随时显示累计对错和未测题型。已连接 Agent 时补充简短的学习观察。座位题分别统计原题、换数字复测和换问法迁移。
+- 「学习情况」显示各板块、题型和具体问法的已测、答对和答错情况。已连接 Agent 时补充简短的学习观察。座位题分别统计原题、换数字复测和换问法迁移。
 - 老师要求的圈画、画线、竖式书写和字迹还需结合纸笔作答看。作答存于当前浏览器和地址下，可在练习书架的「进度管理」查看或清理。

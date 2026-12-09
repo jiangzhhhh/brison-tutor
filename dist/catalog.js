@@ -56,7 +56,7 @@ window.EXERCISES = [
     id: 'math-assessment',
     storage: {
       currentKey: 'brison-tutor:progress:math-assessment:v1', schemaVersion: 1,
-      bankVersion: '1.1', legacyPrefixes: ['brison-tutor:progress:math-assessment:']
+      bankVersion: '1.2', legacyPrefixes: ['brison-tutor:progress:math-assessment:']
     },
     grade: 2, semester: 1, subject: 'math',
     title: '数学期末综合练习',

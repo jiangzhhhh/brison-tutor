@@ -71,6 +71,9 @@
 }
 #practice-summary { overflow-wrap: anywhere; }
 #practice-summary .rows { grid-template-columns: minmax(0, 1fr); }
+.assessment .variant-distribution { margin: 4px 0 0; }
+.assessment .variant-distribution .rows { grid-template-columns: minmax(0, 1fr); }
+.assessment .variant-distribution p { margin: 0; }
 .assessment .performance-legend {
   display: flex;
   flex-wrap: wrap;

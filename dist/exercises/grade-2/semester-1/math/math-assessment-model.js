@@ -1,10 +1,10 @@
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./math-assessment-bank.js'), require('./math-seat-review.js'));
+    module.exports = factory(require('./math-assessment-bank.js'), require('./math-seat-review.js'), require('./math-question-review.js'));
   } else {
-    root.MathAssessment = factory(root.MathAssessmentBank, root.MathSeatReview);
+    root.MathAssessment = factory(root.MathAssessmentBank, root.MathSeatReview, root.MathQuestionReview);
   }
-})(globalThis, (bank, seatReview) => {
+})(globalThis, (bank, seatReview, questionReview) => {
   'use strict';
 
   const modes = Object.freeze({ full: '完整摸底', review: '重点复测 · 少出已掌握题', focus: '重点复测 · 跳过已掌握题', adaptive: '智能测验' });
@@ -23,7 +23,9 @@
   const adaptiveLimit = bank.types.length * 2;
   const hasProtectedCoverage = round => [adaptiveBlueprint, resumedAdaptiveBlueprint].includes(round.blueprint);
   const isStream = round => round?.blueprint === streamBlueprint;
-  const typesById = new Map(bank.types.map(type => [type.id, type]));
+  const pendingReview = round => [round?.adaptive?.seatReview, round?.adaptive?.questionReview].find(records => records?.current);
+  const typesById = new Map(bank.streamTypes.map(type => [type.id, type]));
+  const fixedTypeIds = new Set(bank.types.map(type => type.id));
   const extraDirect = new Set(['borrow', 'comparison', 'equal-total', 'equal-share', 'equal-groups',
     'length-unit', 'length-convert', 'angle', 'clock', 'arrangement']);
   const transferQuotas = {
@@ -33,10 +35,11 @@
   };
   const emptyState = () => ({ draft: null, history: [] });
   const emptyCounts = () => ({ correct: 0, wrong: 0, blank: 0, total: 0 });
-  const typeCounts = build => Object.fromEntries(bank.types.map(type => [type.id, build(type)]));
+  const typeCounts = (build, types = bank.types) => Object.fromEntries(types.map(type => [type.id, build(type)]));
   const emptyAnswers = question => question.fields.map(() => '');
   const isFilled = raw => typeof raw === 'string' && raw.trim() !== '';
   const validMode = mode => Object.hasOwn(modes, mode);
+  const knownBankVersion = version => version === bank.bankVersion || version === bank.previousBankVersion;
 
   function answerMatches(field, raw) {
     const normalized = raw.trim().normalize('NFKC');
@@ -52,10 +55,11 @@
   const formKey = question => `${question.typeId}:${question.form}`;
 
   function summarize(round, previousRounds = []) {
-    const distribution = typeCounts(emptyCounts);
+    const types = isStream(round) ? bank.streamTypes : bank.types;
+    const distribution = typeCounts(emptyCounts, types);
     const total = emptyCounts();
     const tiers = { direct: emptyCounts(), transfer: emptyCounts() };
-    const typeTiers = typeCounts(() => ({ direct: emptyCounts(), transfer: emptyCounts() }));
+    const typeTiers = typeCounts(() => ({ direct: emptyCounts(), transfer: emptyCounts() }), types);
     const firstForms = emptyCounts();
     const previousForms = new Set(previousRounds.flatMap(previous => previous.questionIds)
       .map(bank.getQuestion).filter(question => question.transfer).map(formKey));
@@ -139,12 +143,13 @@
     return bank.seating.generate(form, { random, relation, focus: issue?.finding, exclude });
   }
 
-  function profile(history, seatTrials = []) {
-    const byType = typeCounts(() => ({ ...emptyCounts(), recent: new Map(), lastSeen: new Map(), directCorrect: 0 }));
+  function profile(history, seatTrials = [], types = bank.types) {
+    const rowFor = () => ({ ...emptyCounts(), recent: new Map(), lastSeen: new Map(), directCorrect: 0 });
+    const byType = typeCounts(rowFor, types);
     for (const [roundIndex, round] of history.entries()) {
       for (const id of round.questionIds) {
         const question = bank.getQuestion(id);
-        const row = byType[question.typeId];
+        const row = byType[question.typeId] ??= rowFor();
         const status = grade(question, round.answers[id]);
         row.total++;
         row[status]++;
@@ -285,18 +290,21 @@
   function describeQuestion(id) {
     const question = bank.getQuestion(id);
     const type = typesById.get(question.typeId);
+    const variant = bank.describeForm(question);
     return { id, type: type.title, group: type.group, transfer: Boolean(question.transfer),
-      form: question.form, diagram: question.diagram?.kind, diagramData: question.parameters ? question.diagram : undefined,
+      form: variant?.form ?? question.form, formLabel: variant?.label,
+      diagram: question.diagram?.kind, diagramData: question.parameters ? question.diagram : undefined,
       scenario: question.scenario, prompt: question.prompt };
   }
 
   function adaptiveEvidence(round) {
+    const reviews = new Map(round.adaptive.questionReview?.history.map(trial => [trial.questionId, trial.finding]));
     return round.questionIds.slice(0, round.current).map(id => {
       const question = bank.getQuestion(id);
       const answer = round.answers[id];
       return { ...describeQuestion(id),
         fields: question.fields.map(({ label, expected }, index) => ({ label, expected, answer: answer[index] })),
-        status: grade(question, answer) };
+        status: grade(question, answer), review: reviews.get(id) };
     });
   }
 
@@ -334,6 +342,55 @@
     return [...same, ...other];
   }
 
+  function confirmedForms(history, evidence) {
+    const counts = new Map();
+    const record = (id, status) => {
+      if (status === 'blank') return;
+      const question = bank.getQuestion(id);
+      const variant = bank.describeForm(question);
+      if (!variant) return;
+      const key = `${question.typeId}:${variant.form}`;
+      const row = counts.get(key) ?? emptyCounts();
+      row[status]++;
+      row.total++;
+      row.latest = status;
+      counts.set(key, row);
+    };
+    for (const round of history) {
+      for (const id of round.questionIds) record(id, grade(bank.getQuestion(id), round.answers[id]));
+    }
+    for (const { id, status } of evidence) record(id, status);
+    return counts;
+  }
+
+  function streamChoices(type, { counts, previous, retest, seen, exclude, diagnostic, random, purposes }) {
+    const choices = [];
+    const forms = shuffle(bank.formsFor(type.id), random);
+    const visits = variant => counts.get(`${type.id}:${variant.form}`)?.total ?? 0;
+    forms.sort((a, b) => visits(a) - visits(b));
+    const previousForm = previous && bank.describeForm(previous)?.form;
+    if (retest && type.id === previous.typeId) {
+      const index = forms.findIndex(variant => variant.form === previousForm);
+      if (index > 0) forms.unshift(...forms.splice(index, 1));
+    }
+    if (type.id === 'enough' && diagnostic.issue) {
+      const issue = diagnostic.issue;
+      const followups = adaptiveSeatingChoices(bank.getQuestion(issue.id), seen, exclude, random, issue.finding);
+      for (const { id, purpose } of followups) purposes.set(id, purpose);
+      choices.push(...followups.map(({ id }) => id));
+    }
+    let generated = 0;
+    for (const variant of forms) {
+      const question = variant.seat ? bank.seating.generate(variant.seat, { relation: variant.relation, seen, exclude, random }) :
+        bank.variants.generate(type.id, { form: variant.form, seen, exclude, random });
+      if (!question) continue;
+      choices.push(question.id);
+      exclude.push(question);
+      if (++generated === 2) break;
+    }
+    return choices;
+  }
+
   function adaptiveRequest(round, history, { random = Math.random, seatTrials = [] } = {}) {
     const current = round.questionIds[round.current] ?? null;
     const fixed = adaptiveFixedLength(round);
@@ -348,9 +405,13 @@
     const used = new Set(round.questionIds);
     const evidence = adaptiveEvidence(round);
     const latestInStream = streaming ? new Map(evidence.map(item => [bank.getQuestion(item.id).typeId, item.status])) : null;
-    const last = round.questionIds[round.current - 1];
+    const forms = streaming ? confirmedForms(history, evidence) : null;
+    const shown = streaming ? round.questionIds.map(bank.getQuestion) : null;
+    const lastEvidence = evidence.at(-1) ?? recentAnswers?.at(-1);
+    const last = lastEvidence?.id;
     const lastType = last ? bank.getQuestion(last).typeId : null;
-    const byType = profile(history, seatTrials);
+    const availableTypes = streaming ? bank.streamTypes : bank.types;
+    const byType = profile(history, seatTrials, availableTypes);
     const groups = new Set(evidence.map(item => item.group));
     const confirmed = round.questionIds.slice(0, round.current);
     const recentSeat = confirmed.map(bank.getQuestion).findLast(bank.seating.scenarioFor);
@@ -359,11 +420,18 @@
     const issue = diagnostic.issue;
     const purposes = new Map();
     const covered = typeId => Boolean(byType[typeId].correct || byType[typeId].wrong || latestInStream?.has(typeId));
-    const rank = type => streaming && !covered(type.id) ? -3 : type.id === lastType && evidence.at(-1)?.status === 'wrong' ? -2 :
-      groups.has(type.group) ? Number(byType[type.id].status === 'mastered') : -1;
-    const types = shuffle(bank.types, random).sort((a, b) => rank(a) - rank(b));
+    const missingForm = typeId => bank.formsFor(typeId).some(variant => !forms.has(`${typeId}:${variant.form}`));
+    const rank = type => streaming && !covered(type.id) ? -3 : type.id === lastType && lastEvidence?.status === 'wrong' ? -2 :
+      streaming && missingForm(type.id) ? -1.5 : groups.has(type.group) ? Number(byType[type.id].status === 'mastered') : -1;
+    const types = shuffle(availableTypes, random).sort((a, b) => rank(a) - rank(b));
+    const previous = bank.getQuestion(last);
     const choices = types.filter(type => eligible(type.id)).flatMap(type => {
-      if ((streaming || protectedCoverage) && type.id === 'enough') {
+      if (streaming) {
+        return streamChoices(type, { counts: forms, previous, retest: lastType === type.id && lastEvidence?.status === 'wrong',
+          seen: [...byType[type.id].lastSeen.keys()].map(bank.getQuestion),
+          exclude: shown.filter(question => question.typeId === type.id), diagnostic, random, purposes });
+      }
+      if (protectedCoverage && type.id === 'enough') {
         const previous = bank.getQuestion(issue?.id) ?? recentSeat;
         const seen = [...byType.enough.lastSeen.keys()].map(bank.getQuestion);
         const selected = adaptiveSeatingChoices(previous, seen, [...used].map(bank.getQuestion).concat(previous), random, issue?.finding);
@@ -374,8 +442,7 @@
       const selected = [];
       for (const transfer of [false, true]) {
         const ids = available.filter(id => Boolean(bank.getQuestion(id).transfer) === transfer);
-        if (ids.length && (streaming || protectedCoverage)) {
-          const previous = bank.getQuestion(last);
+        if (ids.length && protectedCoverage) {
           const preferForm = type.id === lastType && Boolean(previous.transfer) === transfer ? previous.form : undefined;
           selected.push(...chooseVariants(type, 1, { transfer, lastSeen: byType[type.id].lastSeen, random,
             exclude: round.questionIds.filter(id => bank.getQuestion(id).typeId === type.id), preferForm, ids }));
@@ -392,7 +459,22 @@
       for (const candidate of candidates) candidate.coverage = !locked.has(bank.getQuestion(candidate.id).typeId);
     }
     if (streaming) {
-      for (const candidate of candidates) candidate.coverage = !covered(bank.getQuestion(candidate.id).typeId);
+      const retest = lastEvidence;
+      for (const candidate of candidates) {
+        const question = bank.getQuestion(candidate.id);
+        const variant = bank.describeForm(question);
+        const counts = variant && forms.get(`${question.typeId}:${variant.form}`);
+        candidate.coverage = !covered(question.typeId);
+        candidate.formCoverage = Boolean(variant && !counts);
+        candidate.formAttempts = counts?.total ?? 0;
+        if (counts) {
+          candidate.formWrong = counts.wrong;
+          candidate.formLatest = counts.latest;
+        }
+        if (retest?.review && retest.type === candidate.type && retest.form === candidate.form) {
+          candidate.retestFinding = retest.review.label;
+        }
+      }
     }
     const typeSpacing = streaming ? {
       window: streamTypeWindow, maxPerType: streamTypeLimit,
@@ -405,7 +487,7 @@
       candidates, slots,
       streaming: streaming || undefined,
       recentAnswers, typeSpacing,
-      coverageRemaining: streaming ? bank.types.filter(type => !covered(type.id)).length : protectedCoverage ? uncovered : undefined,
+      coverageRemaining: streaming ? availableTypes.filter(type => !covered(type.id)).length : protectedCoverage ? uncovered : undefined,
       coverageSlots: protectedCoverage ? Math.min(bank.types.length - locked.size, slots, Math.max(1, slots - 1)) : undefined,
       canStop: streaming ? undefined : protectedCoverage ? uncovered === 0 && fixed <= round.current + 1 : evidence.length > 0,
       seatRetest: issue ? { id: issue.id, finding: issue.finding ?? 'needs-retest' } : null,
@@ -459,11 +541,21 @@
     const ids = [...request.buffer];
     const queue = request.candidates.filter(item => !ids.includes(item.id));
     const groups = new Set(request.candidates.filter(item => ids.includes(item.id)).map(item => item.group));
+    let retestScheduled = request.candidates.some(item => item.retestFinding && ids.includes(item.id));
+    const shown = bank.getQuestion(request.current);
+    const latest = request.answers.at(-1) ?? request.recentAnswers?.at(-1);
+    if (shown && latest?.review && typesById.get(shown.typeId).title === latest.type && bank.describeForm(shown)?.form === latest.form) {
+      retestScheduled = true;
+    }
     while (ids.length < request.slots && queue.length) {
-      const index = queue.findIndex(item => !groups.has(item.group));
-      const [item] = queue.splice(Math.max(0, index), 1);
+      const rank = item => Number(!groups.has(item.group)) + (request.streaming ?
+        4 * Number(item.coverage) + 2 * Number(item.formCoverage) + 7 * Number(!retestScheduled && Boolean(item.retestFinding)) : 0);
+      let index = 0;
+      for (let i = 1; i < queue.length; i++) if (rank(queue[i]) > rank(queue[index])) index = i;
+      const [item] = queue.splice(index, 1);
       ids.push(item.id);
       groups.add(item.group);
+      retestScheduled ||= Boolean(item.retestFinding);
     }
     return request.streaming ? spaceStreamQuestions(request, ids) : ids;
   }
@@ -501,14 +593,15 @@
     if (isStream(draft)) return draft;
     if (draft) {
       const base = draft.mode === 'adaptive' ? draft : promoteDraft(draft);
-      return { ...base, blueprint: streamBlueprint, adaptive: { ...base.adaptive, reviewed: -1, stop: null, summary: null } };
+      return { ...base, blueprint: streamBlueprint, bankVersion: bank.bankVersion,
+        adaptive: { ...base.adaptive, reviewed: -1, stop: null, summary: null } };
     }
     return startAdaptive(history, now, { random, seatTrials }, streamBlueprint);
   }
 
   function archiveStream(state, now = new Date().toISOString()) {
     const round = state.draft;
-    if (!isStream(round) || round.current < streamArchiveSize || round.adaptive.seatReview?.current) return false;
+    if (!isStream(round) || round.current < streamArchiveSize || pendingReview(round)) return false;
     function segment(ids, start, finishedAt, current, adaptive) {
       const retain = entries => Object.fromEntries(ids.filter(id => Object.hasOwn(entries, id)).map(id => [id, entries[id]]));
       return { ...round, startedAt: start, finishedAt, current, questionIds: ids, answers: retain(round.answers),
@@ -532,12 +625,13 @@
     for (let index = rounds.length - 1; index >= 0 && recent.length < limit; index--) {
       const round = rounds[index];
       const ids = round.mode === 'adaptive' ? round.questionIds.slice(0, round.current) : round.questionIds;
+      const reviews = new Map(round.adaptive?.questionReview?.history.map(trial => [trial.questionId, trial.finding]));
       for (let pos = ids.length - 1; pos >= 0 && recent.length < limit; pos--) {
         const id = ids[pos];
         const question = bank.getQuestion(id);
         const answer = round.answers[id];
         const status = grade(question, answer);
-        if (status !== 'blank') recent.push({ ...describeQuestion(id), status,
+        if (status !== 'blank') recent.push({ ...describeQuestion(id), status, review: reviews.get(id),
           fields: question.fields.map(({ label, expected }, fieldIndex) => ({ label, expected, answer: answer[fieldIndex] })) });
       }
     }
@@ -548,7 +642,7 @@
     const draft = state.draft;
     const ids = draft?.mode === 'adaptive' ? draft.questionIds.slice(0, draft.current) : draft?.questionIds;
     const rounds = ids?.length ? [...state.history, { ...draft, questionIds: ids, finishedAt: new Date().toISOString() }] : state.history;
-    const distribution = typeCounts(emptyCounts);
+    const distribution = typeCounts(emptyCounts, bank.streamTypes);
     const total = emptyCounts();
     for (const round of rounds) {
       for (const id of round.questionIds) {
@@ -561,17 +655,21 @@
         }
       }
     }
-    return { rounds, distribution, total, recent: recentPracticeEvidence(rounds) };
+    const counts = confirmedForms(rounds, []);
+    const forms = typeCounts(type => bank.formsFor(type.id).map(variant => ({ ...variant,
+      counts: counts.get(`${type.id}:${variant.form}`) ?? emptyCounts() })), bank.streamTypes);
+    return { rounds, distribution, total, forms, recent: recentPracticeEvidence(rounds) };
   }
 
   function refillAdaptive(round, history, options) {
-    if (round.adaptive.stop || round.adaptive.seatReview?.current) return false;
+    if (round.adaptive.stop || pendingReview(round)) return false;
     const hasCurrent = round.current !== round.questionIds.length;
     if (hasCurrent && !(isStream(round) && options?.repairBuffer)) return false;
     const request = adaptiveRequest(round, history, options);
     const ids = hasCurrent ? spaceStreamQuestions({ ...request, slots: request.buffer.length }, request.buffer) : fallbackAdaptiveIds(request);
     if (hasCurrent && ids.length === request.buffer.length && ids.every((id, index) => id === request.buffer[index])) return false;
     round.questionIds.splice(adaptiveFixedLength(round), Infinity, ...ids);
+    if (isStream(round)) round.bankVersion = bank.bankVersion;
     round.adaptive.source = 'local';
     return true;
   }
@@ -630,12 +728,13 @@
 
   function applyAdaptivePlan(round, request, result, onRejected) {
     const progress = round.adaptive;
-    if (progress.stop || progress.seatReview?.current || round.current !== request.answers.length ||
+    if (progress.stop || pendingReview(round) || round.current !== request.answers.length ||
         (round.questionIds[round.current] ?? null) !== request.current || progress.reviewed >= round.current) return false;
     const rejections = adaptivePlanRejections(round, request, result);
     const accepted = rejections.length === 0;
     const next = accepted ? (request.streaming ? spaceStreamQuestions(request, result.ids) : result.ids) : fallbackAdaptiveIds(request);
     round.questionIds.splice(adaptiveFixedLength(round), Infinity, ...next);
+    if (request.streaming) round.bankVersion = bank.bankVersion;
     progress.reviewed = round.current;
     progress.source = accepted ? 'agent' : 'local';
     if (accepted && result.action === 'stop') progress.stop = 'agent';
@@ -649,13 +748,16 @@
 
   function confirmAdaptive(round) {
     const id = round.questionIds[round.current];
-    if (!id || round.adaptive.seatReview?.current) return false;
+    if (!id || pendingReview(round)) return false;
     const question = bank.getQuestion(id);
     const status = grade(question, round.answers[id]);
     if (status === 'blank') return false;
     if (question.scenario && status === 'wrong') {
       const review = round.adaptive.seatReview ??= seatReview.empty();
       review.current = seatReview.startForQuestion(id, round.answers[id][0]);
+    } else if (isStream(round) && status === 'wrong') {
+      const review = round.adaptive.questionReview ??= questionReview.empty();
+      review.current = questionReview.startForQuestion(id, round.answers[id]);
     }
     round.current++;
     if (!isStream(round) && round.current === adaptiveLimitFor(round) && !round.adaptive.stop) round.adaptive.stop = 'limit';
@@ -672,7 +774,7 @@
 
   function finishAdaptive(state, summary, now = new Date().toISOString()) {
     const round = state.draft;
-    if (!round?.adaptive?.stop || round.adaptive.seatReview?.current || round.current !== round.questionIds.length) return null;
+    if (!round?.adaptive?.stop || pendingReview(round) || round.current !== round.questionIds.length) return null;
     const ids = round.questionIds;
     const evidence = adaptiveEvidence(round);
     const correct = evidence.filter(item => item.status === 'correct').length;
@@ -728,6 +830,7 @@
     const counts = new Map();
     for (const id of round.questionIds) {
       const { typeId, transfer } = bank.getQuestion(id);
+      if (!fixedTypeIds.has(typeId)) return false;
       const row = counts.get(typeId) ?? { direct: 0, transfer: 0 };
       row[transfer ? 'transfer' : 'direct']++;
       counts.set(typeId, row);
@@ -740,7 +843,7 @@
         return row.transfer === 0 && allowed.includes(row.direct);
       });
     }
-    if (round.blueprint !== blueprint || round.bankVersion !== bank.bankVersion) return false;
+    if (round.blueprint !== blueprint || !knownBankVersion(round.bankVersion)) return false;
     return bank.types.every(type => {
       const quota = defaultQuota(type.id);
       const row = counts.get(type.id) ?? blank;
@@ -757,7 +860,8 @@
     const { adaptive, current, questionIds, answers } = round;
     const streaming = isStream(round);
     const protectedCoverage = hasProtectedCoverage(round);
-    if ((!streaming && !protectedCoverage && round.blueprint !== legacyAdaptiveBlueprint) || round.bankVersion !== bank.bankVersion || !isRecord(adaptive)) return false;
+    if (!streaming && questionIds.some(id => !fixedTypeIds.has(bank.getQuestion(id).typeId))) return false;
+    if ((!streaming && !protectedCoverage && round.blueprint !== legacyAdaptiveBlueprint) || !knownBankVersion(round.bankVersion) || !isRecord(adaptive)) return false;
     const resumed = round.blueprint === resumedAdaptiveBlueprint;
     const { carried } = adaptive;
     if (resumed || carried !== undefined) {
@@ -783,6 +887,17 @@
         const id = trial.questionId;
         return !bank.getQuestion(id)?.scenario || !questionIds.slice(0, current).includes(id) ||
           trial.original !== answers[id]?.[0] || grade(bank.getQuestion(id), answers[id]) !== 'wrong';
+      })) return false;
+    }
+    const general = adaptive.questionReview;
+    if (general !== undefined) {
+      if (!streaming || !questionReview.validData(general) ||
+          (general.current && (completed || review?.current || general.current.questionId !== questionIds[current - 1]))) return false;
+      const trials = general.current ? [...general.history, general.current] : general.history;
+      const answeredIds = new Set(questionIds.slice(0, current));
+      if (new Set(trials.map(trial => trial.questionId)).size !== trials.length || trials.some(trial => {
+        const id = trial.questionId;
+        return !answeredIds.has(id) || !Array.isArray(answers[id]) || trial.original.some((value, index) => value !== answers[id][index]);
       })) return false;
     }
     if (streaming) return adaptive.stop === null && adaptive.summary === null && (!completed || current === questionIds.length);
@@ -840,5 +955,5 @@
   return Object.freeze({ modes, labels, minimumMastery, adaptiveLimit, emptyState, emptyAnswers, grade, summarize,
     profile, plan, seatDiagnostic, startRound, promoteDraft, submit, validData, validTimestamp, validAnswer, recordActivity, recordProbe, probeStatus,
     adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, refillAdaptive, confirmAdaptive, finishAdaptive,
-    isStream, startStream, archiveStream, practiceContext });
+    isStream, startStream, archiveStream, practiceContext, pendingReview });
 });

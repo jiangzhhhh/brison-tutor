@@ -465,6 +465,29 @@
       { diagram: { kind: 'box-view', symbols, players } })];
   })));
 
-  return Object.freeze({ bankVersion: '1.1', types: typeList, seating, variants,
+  const streamTypes = [...typeList, ...variants.extraTypes];
+  const seatCompare = [
+    { form: 'seating-exact', label: '座位恰好坐满', seat: 'compare', relation: '＝' },
+    { form: 'seating-surplus', label: '座位够用且有空余', seat: 'compare', relation: '＞' },
+    { form: 'seating-deficit', label: '座位不够', seat: 'compare', relation: '＜' }
+  ];
+  const formList = new Map(streamTypes.map(type => [type.id, type.id === 'enough' ? [
+    ...seatCompare,
+    { form: 'seating-shortage', label: '有占用座位，求差几人', seat: 'shortage', transfer: true },
+    ...variants.formsFor(type.id)
+  ] : variants.formsFor(type.id)]));
+  const formIndex = new Map([...formList].map(([type, forms]) => [type, new Map(forms.map(form => [form.form, form]))]));
+
+  function describeForm(question) {
+    const scene = seating.scenarioFor(question);
+    if (scene?.form === 'compare') {
+      const { sign } = seating.solve(scene);
+      return seatCompare.find(form => form.relation === sign);
+    }
+    return formIndex.get(question.typeId)?.get(scene?.form === 'shortage' ? 'seating-shortage' : question.form);
+  }
+
+  return Object.freeze({ bankVersion: '1.2', previousBankVersion: '1.1', types: typeList, streamTypes,
+    formsFor: typeId => formList.get(typeId) ?? [], describeForm, seating, variants,
     getQuestion: id => questions.get(id) ?? seating.read(id) ?? variants.getQuestion(id) });
 });

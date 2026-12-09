@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const bank = require('../dist/exercises/grade-2/semester-1/math/math-assessment-bank.js');
 const model = require('../dist/exercises/grade-2/semester-1/math/math-assessment-model.js');
 const seat = require('../dist/exercises/grade-2/semester-1/math/math-seat-review.js');
+const review = require('../dist/exercises/grade-2/semester-1/math/math-question-review.js');
 
 const start = '2026-12-09T00:00:00Z';
 const end = '2026-12-09T00:20:00Z';
@@ -59,6 +60,11 @@ test('错题允许立即复测一次，Agent 重复选同类时保留合规题�
   round.questionIds = [original, shown];
   round.answers[original] = correct(original).map((value, index) => index ? value : String(Number(value) + 1));
   assert.ok(model.confirmAdaptive(round));
+  const records = model.pendingReview(round);
+  assert.ok(review.select(records.current, review.available(records.current)[0].id, 'local'));
+  assert.ok(review.update(records.current, 0, '0'));
+  assert.ok(review.complete(records.current));
+  assert.ok(review.finish(records, end));
   const request = model.adaptiveRequest(round, [], options);
   const repeats = request.candidates.filter(item => bank.getQuestion(item.id).typeId === type.id).map(item => item.id);
   assert.equal(repeats.length, 2);

@@ -7,6 +7,7 @@
   const bank = window.MathAssessmentBank;
   const model = window.MathAssessment;
   const seatReview = window.MathSeatReview;
+  const questionReview = window.MathQuestionReview;
   const { bankVersion } = bank;
 
   function validRecord(raw, version = bankVersion) {
@@ -44,13 +45,13 @@
   let state = model.emptyState();
   let lastSaved = null;
   let blocked = false;
-  let pendingUpgrade = false;
+  let pendingUpgrade;
   let pendingResumedBackup = null;
   let view;
   let pendingSummary;
   let seatClient = null;
-  let visibleSeatRecords = null;
-  const pendingSeat = new WeakSet();
+  let visibleReview = null;
+  const pendingReviewStep = new WeakSet();
   let adaptiveClient = null;
   let agentPlanRound = null;
   let pendingAdaptive = null;
@@ -67,7 +68,7 @@
     try {
       lastSaved = localStorage.getItem(currentKey);
       if (lastSaved === null) return;
-      pendingUpgrade = validRecord(lastSaved, '1.0');
+      pendingUpgrade = [bank.previousBankVersion, '1.0'].find(version => validRecord(lastSaved, version));
       if (validRecord(lastSaved) || pendingUpgrade) {
         state = JSON.parse(lastSaved).data;
       } else {
@@ -89,7 +90,7 @@
         return;
       }
       const raw = JSON.stringify({ exerciseId: exercise.id, schemaVersion, bankVersion, updatedAt: new Date().toISOString(), data: state });
-      const backups = [pendingUpgrade && `${currentKey}:backup:1.0`, pendingResumedBackup].filter(Boolean);
+      const backups = [pendingUpgrade && `${currentKey}:backup:${pendingUpgrade}`, pendingResumedBackup].filter(Boolean);
       for (const backupKey of backups) {
         const backup = localStorage.getItem(backupKey);
         if (backup === null) localStorage.setItem(backupKey, lastSaved);
@@ -98,7 +99,7 @@
       if (backups.length && !validRecord(raw)) throw new Error('无法核验数学卷进度升级');
       localStorage.setItem(currentKey, raw);
       lastSaved = raw;
-      pendingUpgrade = false;
+      pendingUpgrade = undefined;
       pendingResumedBackup = null;
       notice.hidden = true;
     } catch {
@@ -271,14 +272,14 @@
     pendingAdaptive = round;
     const currentRound = () => state.draft === round && !bridge.invalidated;
     try {
-      while (currentRound() && !round.adaptive.seatReview?.current) {
+      while (currentRound() && !model.pendingReview(round)) {
         if (round.adaptive.reviewed === round.current) return;
         const request = model.adaptiveRequest(round, state.history, { seatTrials: state.seatReview?.history });
         const last = request.answers.at(-1);
-        logAdaptive(round, 'plan-input', { last: last && { id: last.id, type: last.type, form: last.form, status: last.status },
+        logAdaptive(round, 'plan-input', { last: last && { id: last.id, type: last.type, form: last.form, status: last.status, review: last.review },
           canStop: request.canStop, slots: request.slots, reserved: request.coverageSlots, remaining: request.coverageRemaining,
-          seatRetest: request.seatRetest, candidates: request.candidates.map(({ id, type, form, coverage, seatVariant }) =>
-            ({ id, type, form, coverage, seatVariant })) });
+          seatRetest: request.seatRetest, candidates: request.candidates.map(({ id, type, form, coverage, formCoverage, seatVariant, retestFinding }) =>
+            ({ id, type, form, coverage, formCoverage, seatVariant, retestFinding })) });
         const { value: decision, error } = await requestAdaptive('plan', client => client.planAssessment(request));
         if (!currentRound()) return;
         let rejections;
@@ -313,9 +314,10 @@
     }
     const archived = model.archiveStream(state);
     const round = state.draft;
-    const records = round.adaptive.seatReview;
-    if (records?.current) {
-      void continueSeatTrial(records);
+    const records = model.pendingReview(round);
+    if (records) {
+      const protocol = records === round.adaptive.seatReview ? seatReview : questionReview;
+      void continueReview(records, protocol);
       return;
     }
     const refilled = model.refillAdaptive(round, state.history, { seatTrials: state.seatReview?.history, repairBuffer: repairSavedBuffer });
@@ -326,8 +328,8 @@
     void assessAdaptive();
   }
 
-  function mountSeatTrial(question) {
-    mount(card(`${practiceHeading('座位够不够')}
+  function mountReview(question, protocol = seatReview) {
+    mount(card(`${practiceHeading(protocol === seatReview ? '座位够不够' : '再想一步')}
       <form id="seat-trial-form">
         <div class="seat-layout">
           <div class="seat-scene">${questionText(question)}</div>
@@ -377,19 +379,20 @@
     window.PinyinAid.annotate(status);
   }
 
-  function renderSeatTrial(records) {
+  function renderReview(records, protocol) {
     const trial = records.current;
-    const entering = view !== 'seat-trial' || visibleSeatRecords !== records;
-    visibleSeatRecords = records;
+    const entering = view !== 'seat-trial' || visibleReview?.records !== records;
+    visibleReview = { records, protocol };
     view = 'seat-trial';
-    const question = seatReview.questionFor(trial);
-    if (entering) mountSeatTrial(question);
+    const question = protocol.questionFor(trial);
+    if (entering) mountReview(question, protocol);
 
     if (trial.original === null) {
       showSeatSlide('原题', answerFields(question, [trial.draft], 'seat-original'));
     } else if (trial.current) {
-      const step = seatReview.stepsFor(trial).find(item => item.id === trial.current.stepId);
-      showSeatSlide(`第 ${trial.attempts.length + 1} 问 · ${step.title}`,
+      const step = protocol.stepsFor(trial).find(item => item.id === trial.current.stepId);
+      const title = `第 ${trial.attempts.length + 1} 问`;
+      showSeatSlide(protocol === seatReview ? `${title} · ${step.title}` : title,
         `${questionText(step)}${answerFields(step, trial.current.answers, `seat-${step.id}`)}`);
       showSeatWaiting(false);
     } else {
@@ -398,7 +401,7 @@
   }
 
   function renderSeatComplete(trial) {
-    if (view !== 'seat-trial') mountSeatTrial(seatReview.questionFor(trial));
+    if (view !== 'seat-trial') mountReview(seatReview.questionFor(trial));
     view = 'seat-complete';
     showSeatSlide('已完成');
     const next = app.querySelector('#seat-confirm');
@@ -409,32 +412,35 @@
     showSeatWaiting(false);
   }
 
-  async function continueSeatTrial(records) {
+  async function continueReview(records, protocol = seatReview) {
     const trial = records.current;
     const round = state.draft;
-    const adaptive = records === round?.adaptive?.seatReview;
+    const adaptive = records === round?.adaptive?.seatReview || records === round?.adaptive?.questionReview;
+    const category = protocol === seatReview ? 'seat-review' : 'question-review';
     const reviewLog = entry => logAgent({ question: trial.questionId, reviewMode: adaptive ? 'adaptive' : 'standalone', ...entry });
-    if (seatReview.evaluate(trial)) {
-      seatReview.finish(records);
-      reviewLog({ action: 'seat-review-completed', finding: trial.finding.code, attempts: trial.attempts.length });
+    if (protocol.evaluate(trial)) {
+      protocol.finish(records);
+      reviewLog({ action: `${category}-completed`, finding: trial.finding.code, status: trial.finding.status,
+        attempts: trial.attempts.length, original: trial.original, evidence: trial.attempts });
       save();
       if (adaptive) resumeAdaptive();
       else renderSeatComplete(trial);
       return;
     }
-    renderSeatTrial(records);
-    const choices = seatReview.available(trial);
-    if (!choices.length || pendingSeat.has(trial)) return;
-    pendingSeat.add(trial);
+    renderReview(records, protocol);
+    const choices = protocol.available(trial);
+    if (!choices.length || pendingReviewStep.has(trial)) return;
+    pendingReviewStep.add(trial);
     let stepId = choices[0].id;
     let source = 'local';
     let error;
     try {
-      const context = seatReview.requestContext(trial, choices);
-      reviewLog({ action: 'seat-review-input', candidates: context.candidates,
+      const context = protocol.requestContext(trial, choices);
+      reviewLog({ action: `${category}-input`, candidates: context.candidates,
         observed: context.observations.map(({ stepId, correct }) => ({ stepId, correct })) });
-      const response = adaptive ? await requestAdaptive('seat-review', client => client.chooseReviewStep(context)) :
-        seatClient ? { value: await seatClient.chooseReviewStep(context) } : { error: 'unavailable' };
+      const response = protocol === questionReview && (!adaptiveClient || choices.length === 1) ? {} :
+        adaptive ? await requestAdaptive(category, client => client.chooseReviewStep(context)) :
+          seatClient ? { value: await seatClient.chooseReviewStep(context) } : { error: 'unavailable' };
       const result = response.value;
       error = response.error;
       if (result) {
@@ -444,13 +450,13 @@
     } catch (failure) {
       error = adaptiveErrorCodes.has(failure?.code) ? failure.code : 'network';
     } finally {
-      pendingSeat.delete(trial);
+      pendingReviewStep.delete(trial);
     }
-    const applied = (!adaptive || state.draft === round) && records.current === trial && seatReview.select(trial, stepId, source);
-    reviewLog({ action: 'seat-review-decision', source, step: stepId, applied, error });
+    const applied = (!adaptive || state.draft === round) && records.current === trial && protocol.select(trial, stepId, source);
+    reviewLog({ action: `${category}-decision`, source, step: stepId, applied, error });
     if (!applied) return;
     save();
-    if (view === 'seat-trial' && visibleSeatRecords === records) renderSeatTrial(records);
+    if (view === 'seat-trial' && visibleReview?.records === records) renderReview(records, protocol);
   }
 
   function startSeatTrial() {
@@ -459,12 +465,13 @@
       records.current = seatReview.start(records.history);
       save();
     }
-    void continueSeatTrial(records);
+    void continueReview(records);
   }
 
   function changeSeatAnswer(index, value) {
-    const trial = visibleSeatRecords.current;
-    const changed = trial.original === null ? seatReview.updateOriginal(trial, value) : seatReview.update(trial, index, value);
+    const { records, protocol } = visibleReview;
+    const trial = records.current;
+    const changed = trial.original === null ? seatReview.updateOriginal(trial, value) : protocol.update(trial, index, value);
     if (!changed) return false;
     save();
     app.querySelector('#seat-answer-notice').textContent = '';
@@ -472,7 +479,8 @@
   }
 
   function submitSeatAnswer() {
-    const trial = visibleSeatRecords.current;
+    const { records, protocol } = visibleReview;
+    const trial = records.current;
     if (trial.original !== null && !trial.current) return;
     const notice = app.querySelector('#seat-answer-notice');
     if (trial.original === null) {
@@ -482,13 +490,14 @@
         return;
       }
       trial.original = trial.draft;
-    } else if (!seatReview.complete(trial)) {
+    } else if (!protocol.complete(trial)) {
       notice.textContent = '请完成这一问。';
+      window.PinyinAid.annotate(notice);
       return;
     }
     notice.textContent = '';
     save();
-    void continueSeatTrial(visibleSeatRecords);
+    void continueReview(records, protocol);
   }
 
   function groupCounts(rows) {
@@ -537,8 +546,8 @@
 
   function renderLearningStatus() {
     view = 'summary';
-    const { rounds, distribution, total, recent } = model.practiceContext(state);
-    const rows = bank.types.map(type => ({ ...type, counts: distribution[type.id] }));
+    const { rounds, distribution, total, forms, recent } = model.practiceContext(state);
+    const rows = bank.streamTypes.map(type => ({ ...type, counts: distribution[type.id], forms: forms[type.id] }));
     const seat = seatResult(rounds, state.seatReview?.history);
     const seatSection = seat ? card(`${heading('座位题诊断')}<ul class="rows" data-seat-evidence>${seat.map(item =>
       `<li><h3 data-pinyin>${item.title}</h3><small data-pinyin>${item.status}${item.correct + item.wrong ?
@@ -556,7 +565,10 @@
       renderPerformanceChart(rows),
       seatSection,
       card(`${heading('题型分布')}${groupedRows(rows, row => `<li><h3 data-pinyin>${escape(row.title)}</h3>
-        ${row.counts.total ? `<small data-pinyin>${statText(row.counts)}</small>${bar(row.counts)}` : '<small data-pinyin>未测</small>'}</li>`, summarizeGroup)}`)
+        ${row.counts.total ? `<small data-pinyin>${statText(row.counts)}</small>${bar(row.counts)}` : '<small data-pinyin>未测</small>'}
+        <details class="variant-distribution"><summary data-pinyin>已测 ${row.forms.filter(form => form.counts.total).length} / ${row.forms.length} 种问法</summary>
+          <ul class="rows">${row.forms.map(form => `<li><p data-pinyin>${escape(form.label)}</p><small data-pinyin>${form.counts.total ?
+            statText(form.counts) : '未测'}</small></li>`).join('')}</ul></details></li>`, summarizeGroup)}`)
     ].join(''), true);
     updateAdvice(state.draft?.adaptive?.advice);
     if (total.total && adaptiveClient && !cached) void refreshLearningStatus({ total, rows, recent, seat });
@@ -574,7 +586,10 @@
     try {
       const { value } = await requestAdaptive('summary', client => client.summarizeAssessment({
         streaming: true, answers: recent, total, seatDiagnostic: seat,
-        history: rows.map(({ title, counts }) => ({ type: title, correct: counts.correct, wrong: counts.wrong }))
+        history: rows.map(({ title, counts, forms }) => ({ type: title, correct: counts.correct, wrong: counts.wrong,
+          untestedForms: forms.filter(form => !form.counts.total).length,
+          forms: forms.filter(form => form.counts.total).map(form => ({ name: form.label, transfer: Boolean(form.transfer),
+            correct: form.counts.correct, wrong: form.counts.wrong })) }))
       }));
       if (bridge.invalidated || model.practiceContext(state).total.total !== count) return;
       const text = (value, limit) => typeof value === 'string' && Boolean(value.trim()) && value.length <= limit;
@@ -602,7 +617,7 @@
     const value = radio && !input.checked ? '' : input.value;
     if (view === 'adaptive') changeAdaptiveAnswer(index, value);
     else if (view === 'seat-trial' && !changeSeatAnswer(index, value)) {
-      const trial = visibleSeatRecords.current;
+      const trial = visibleReview.records.current;
       input.value = trial.original === null ? trial.draft : trial.current.answers[index];
     }
   });
@@ -615,7 +630,7 @@
       const question = getCurrent();
       if (model.confirmAdaptive(round)) {
         logAdaptive(round, 'answer-confirmed', { answered: question.id, status: model.grade(question, round.answers[question.id]),
-          reviewPending: Boolean(round.adaptive.seatReview?.current) });
+          reviewPending: Boolean(model.pendingReview(round)) });
         save();
         resumeAdaptive();
       } else {
@@ -635,7 +650,7 @@
   function cancelSelectedChoice(option) {
     const index = Number(option.dataset.answer);
     if (view === 'seat-trial') {
-      const trial = visibleSeatRecords.current;
+      const trial = visibleReview.records.current;
       const answer = trial.original === null ? trial.draft : trial.current?.answers[index];
       if (answer !== option.value) return false;
       option.checked = false;

@@ -1,8 +1,7 @@
 ((root, factory) => {
-  const variants = factory();
-  if (typeof module === 'object' && module.exports) module.exports = variants;
-  else root.MathAssessmentVariants = variants;
-})(globalThis, () => {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./math-assessment-extensions.js'));
+  else root.MathAssessmentVariants = factory(root.MathAssessmentExtensions);
+})(globalThis, extensions => {
   'use strict';
 
   const range = (min, max) => Array.from({ length: max - min + 1 }, (_, index) => min + index);
@@ -10,6 +9,7 @@
   const digits = range(0, 9);
   const factors = range(2, 9);
   const specs = new Map();
+  const types = new Map();
   const field = (label, expected) => ({ label, expected });
   const item = (prompt, fields, explanation, extra) => ({ prompt, fields, explanation, ...extra });
   const result = (prompt, answer, explanation, label = '得数', extra) => item(prompt, [field(label, answer)], explanation, extra);
@@ -20,10 +20,14 @@
   const clockText = time => `${Math.floor(time / 60)} 时 ${time % 60} 分`;
   const sum = values => values.reduce((total, value) => total + value, 0);
 
-  function register(typeId, form, domains, solve, transfer = false) {
+  function register(typeId, form, domains, solve, transfer = false, label) {
     const id = `${typeId}:param-v1:${form}`;
-    specs.set(id, { id, typeId, form, domains, solve, transfer,
-      size: domains.reduce((total, domain) => total * domain.length, 1) });
+    if (specs.has(id)) throw new Error(`问法 ID 重复 ${id}`);
+    const spec = { id, typeId, form, domains, solve, transfer, label,
+      size: domains.reduce((total, domain) => total * domain.length, 1) };
+    specs.set(id, spec);
+    if (!types.has(typeId)) types.set(typeId, []);
+    types.get(typeId).push(spec);
   }
 
   function build(spec, values) {
@@ -55,8 +59,8 @@
 
   const signature = question => JSON.stringify([question.prompt, question.diagram, question.fields.map(({ options }) => options)]);
 
-  function generate(typeId, { transfer = false, random = Math.random, seen = [], exclude = [], preferForm, diversify = false } = {}) {
-    const forms = [...specs.values()].filter(spec => spec.typeId === typeId && spec.transfer === transfer);
+  function generate(typeId, { form, transfer = false, random = Math.random, seen = [], exclude = [], preferForm, diversify = false } = {}) {
+    const forms = (types.get(typeId) ?? []).filter(spec => form ? spec.form === form : spec.transfer === transfer);
     if (!forms.length) return;
     const offset = Math.floor(random() * forms.length);
     const ordered = [...forms.slice(offset), ...forms.slice(0, offset)];
@@ -446,5 +450,9 @@
       { diagram: { kind: 'box-view', symbols: faces, players } });
   }, true);
 
-  return Object.freeze({ generate, getQuestion });
+  extensions.register({ register, field, result, choice, item, range, factors, bits, digits, compare, signs, sum, clockText });
+  const formsFor = typeId => (types.get(typeId) ?? []).map(({ form, transfer, label }) =>
+    ({ form, transfer, label: label ?? extensions.labelFor(form) }));
+
+  return Object.freeze({ generate, getQuestion, formsFor, extraTypes: extensions.types });
 });
