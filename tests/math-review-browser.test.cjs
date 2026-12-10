@@ -55,11 +55,16 @@ async function startBrowser(t) {
 
   const profile = await mkdtemp(join(tmpdir(), 'brison-math-review-'));
   const chrome = spawn(executable, ['--headless=new', '--no-first-run', '--remote-debugging-port=0',
-    '--disable-background-networking', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
+    '--disable-background-networking', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let startupLog = '';
+  let spawnError;
+  chrome.stderr.setEncoding('utf8');
+  chrome.stderr.on('data', chunk => { startupLog = (startupLog + chunk).slice(-4000); });
+  chrome.once('error', error => { spawnError = error; });
   let socket;
   t.after(async () => {
     socket?.close();
-    if (chrome.exitCode === null && chrome.signalCode === null) {
+    if (!spawnError && chrome.exitCode === null && chrome.signalCode === null) {
       const closed = once(chrome, 'exit');
       chrome.kill();
       await closed;
@@ -67,6 +72,10 @@ async function startBrowser(t) {
     await rm(profile, { recursive: true, force: true });
   });
   const port = await waitFor(async () => {
+    if (spawnError) throw spawnError;
+    if (chrome.exitCode !== null || chrome.signalCode !== null) {
+      assert.fail(`Chrome 在打开调试端口前退出（${chrome.exitCode ?? chrome.signalCode}）\n${startupLog.trim()}`);
+    }
     const file = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
     return file.split('\n')[0];
   }, 'Chrome 未能打开调试端口');
