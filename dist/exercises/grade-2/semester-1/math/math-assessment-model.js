@@ -26,29 +26,36 @@
   const isStream = round => round?.blueprint === streamBlueprint;
   const pendingReview = round => [round?.adaptive?.seatReview, round?.adaptive?.questionReview].find(records => records?.current);
   const typesById = new Map(bank.streamTypes.map(type => [type.id, type]));
-  const practiceGroups = [
-    { title: '应用题', topics: [
-      'minimum-needed', 'maximum-affordable', 'reverse-operation', 'calculation-recovery', 'combined-constraints',
-      'cycle-position', 'state-tracking', 'select-conditions', 'nested-groups', 'problem-target'
-    ].map(typeId => ({ id: typeId, typeId, title: typesById.get(typeId).title })) },
-    { title: '长度与距离', topics: [
-      { id: 'length-overlap', title: '搭接与重叠', typeId: 'length-convert', forms: ['overlap-joined', 'overlap-at-many-joins', 'unequal-overlaps'] },
-      { id: 'length-ruler', title: '刻度尺量绳子', typeId: 'ruler', forms: ['folded-rope-markings', 'rope-path'] },
-      { id: 'length-sign', title: '读道路指示牌', typeId: 'length-convert', forms: ['road-sign', 'move-to-next-sign', 'sign-between-ends'] },
-      { id: 'length-climb', title: '爬升与下滑', typeId: 'state-tracking', forms: ['climb-and-slip', 'height-after-slide', 'climb-last-step'] },
-      { id: 'length-race', title: '赛跑中的等距位置', typeId: 'length-convert', forms: ['middle-runner', 'runner-equal-gaps'] }
-    ] }
+  const lengthTopics = [
+    { id: 'length-overlap', title: '搭接与重叠', typeId: 'length-convert', forms: ['overlap-joined', 'overlap-at-many-joins', 'unequal-overlaps'] },
+    { id: 'length-ruler', title: '刻度尺量绳子', typeId: 'ruler', forms: ['folded-rope-markings', 'rope-path'] },
+    { id: 'length-sign', title: '读道路指示牌', typeId: 'length-convert', forms: ['road-sign', 'move-to-next-sign', 'sign-between-ends'] },
+    { id: 'length-climb', title: '爬升与下滑', typeId: 'state-tracking', forms: ['climb-and-slip', 'height-after-slide', 'climb-last-step'] },
+    { id: 'length-race', title: '赛跑中的等距位置', typeId: 'length-convert', forms: ['middle-runner', 'runner-equal-gaps'] }
   ];
   const practiceCatalog = bank.streamTypes.map(({ id, title, group }) => ({ id, typeId: id, title, group,
     variants: bank.formsFor(id).map(({ form, label }) => ({ id: `${id}/${form}`, typeId: id, title: label, forms: [form] }))
   }));
+  const practiceSections = [
+    ['calculation', '计算'], ['word-problems', '解决问题'], ['measurement', '测量与图形'], ['time', '认识时间'],
+    ['patterns', '搭配与观察'], ['data', '分类与整理'], ['reasoning', '拓展推理']
+  ].map(([id, title]) => ({ id: `group/${id}`, title, types: practiceCatalog.filter(type => type.group === title) }));
   const practiceTopics = new Map([
+    ...practiceSections,
     ...practiceCatalog.flatMap(type => [type, ...type.variants]),
-    ...practiceGroups.flatMap(group => group.topics)
+    ...lengthTopics
   ].map(topic => [topic.id, topic]));
   const practiceTopic = id => practiceTopics.get(id);
   const topicFor = round => practiceTopic(round?.adaptive?.topic);
+  const allowedPracticeType = (topic, typeId) => {
+    if (!topic) return true;
+    return topic.types ? topic.types.some(type => type.id === typeId) : topic.typeId === typeId;
+  };
   const allowedForm = (topic, form) => !topic?.forms || topic.forms.includes(form);
+  const practiceTypeLimit = topic => {
+    if (!topic) return streamTypeLimit;
+    return Math.max(streamTypeLimit, Math.ceil(streamTypeWindow / (topic.types?.length ?? 1)));
+  };
   const draftKey = round => topicFor(round)?.id ?? 'mixed';
   const fixedTypeIds = new Set(bank.types.map(type => type.id));
   const extraDirect = new Set(['borrow', 'comparison', 'equal-total', 'equal-share', 'equal-groups',
@@ -467,7 +474,7 @@
     const missingForm = typeId => bank.formsFor(typeId).some(variant => !forms.has(`${typeId}:${variant.form}`));
     const rank = type => streaming && !covered(type.id) ? -3 : type.id === lastType && lastNeedsPractice ? -2 :
       streaming && missingForm(type.id) ? -1.5 : groups.has(type.group) ? Number(byType[type.id].status === 'mastered') : -1;
-    const eligibleTypes = topic ? [typesById.get(topic.typeId)] : availableTypes;
+    const eligibleTypes = availableTypes.filter(type => allowedPracticeType(topic, type.id));
     const types = shuffle(eligibleTypes, random).sort((a, b) => rank(a) - rank(b));
     const previous = bank.getQuestion(last);
     const choices = types.filter(type => eligible(type.id)).flatMap(type => {
@@ -531,7 +538,7 @@
       }
     }
     const typeSpacing = streaming ? {
-      window: streamTypeWindow, maxPerType: topic ? streamTypeWindow : streamTypeLimit,
+      window: streamTypeWindow, maxPerType: practiceTypeLimit(topic),
       recentTypes: [...recentAnswers.map(item => item.type),
         ...round.questionIds.slice(Math.max(0, fixed - streamTypeWindow + 1), fixed).map(id => typesById.get(bank.getQuestion(id).typeId).title)
       ].slice(1 - streamTypeWindow)
@@ -761,7 +768,7 @@
     const variant = bank.describeForm(previous);
     const recent = [...state.history.flatMap(batch => batch.questionIds.slice(0, batch.current)),
       ...round.questionIds.slice(0, round.current)].slice(1 - streamTypeWindow);
-    if (!variant || (!topicFor(round) && recent.filter(id => bank.getQuestion(id).typeId === previous.typeId).length >= streamTypeLimit)) return false;
+    if (!variant || recent.filter(id => bank.getQuestion(id).typeId === previous.typeId).length >= practiceTypeLimit(topicFor(round))) return false;
     const seen = state.history.flatMap(batch => batch.questionIds.map(bank.getQuestion));
     const exclude = round.questionIds.slice(0, round.current).map(bank.getQuestion);
     const next = generateForm(previous.typeId, variant, { random, previous, seen, exclude });
@@ -1039,7 +1046,7 @@
       const topic = topicFor(round);
       if (!streaming || !topic || questionIds.some(id => {
         const question = bank.getQuestion(id);
-        return question.typeId !== topic.typeId || !allowedForm(topic, bank.describeForm(question)?.form);
+        return !allowedPracticeType(topic, question.typeId) || !allowedForm(topic, bank.describeForm(question)?.form);
       })) return false;
     }
     const resumed = round.blueprint === resumedAdaptiveBlueprint;
@@ -1147,7 +1154,7 @@
   return Object.freeze({ modes, labels, minimumMastery, adaptiveLimit, emptyState, emptyAnswers, grade, summarize,
     profile, plan, seatDiagnostic, startRound, promoteDraft, submit, validData, validTimestamp, validAnswer, recordActivity, recordProbe, probeStatus,
     adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, refillAdaptive, confirmAdaptive, finishAdaptive,
-    isStream, startStream, switchPractice, practiceGroups, practiceCatalog, practiceTopic, topicFor, archiveStream, practiceContext,
+    isStream, startStream, switchPractice, lengthTopics, practiceCatalog, practiceSections, practiceTopic, topicFor, archiveStream, practiceContext,
     pendingReview, requestReview,
     previousPractice, isReviewRetest, scheduleReviewRetest });
 });

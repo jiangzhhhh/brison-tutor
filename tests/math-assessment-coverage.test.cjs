@@ -86,8 +86,8 @@ test('专项限制题型和问法，跨专项累计作答并保留每个草稿',
   const mixedId = mixed.questionIds[0];
   mixed.answers[mixedId] = correct(bank.getQuestion(mixedId));
   let answered = 0;
-  const topics = model.practiceGroups.flatMap(group => group.topics);
-  assert.deepEqual(model.practiceGroups.map(group => group.topics.length), [10, 5]);
+  const topics = [...model.lengthTopics, model.practiceTopic('minimum-needed')];
+  assert.equal(model.lengthTopics.length, 5);
   for (const topic of topics) {
     assert.ok(model.switchPractice(state, topic.id, options));
     const expected = topic.forms ?? bank.formsFor(topic.typeId).map(form => form.form);
@@ -119,6 +119,47 @@ test('专项限制题型和问法，跨专项累计作答并保留每个草稿',
   assert.deepEqual(state.draft.answers[mixedId], mixed.answers[mixedId]);
   assert.equal(model.practiceContext(state).total.correct, answered);
   assert.ok(model.validData(state));
+});
+
+test('全板块混练限定题型并恢复独立草稿，兼容原应用题选练', () => {
+  let seed = 2301;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const options = { now, random };
+  const sections = model.practiceSections;
+  assert.equal(sections.length, 7);
+  assert.deepEqual(sections.flatMap(section => section.types.map(type => type.id)).sort(), bank.streamTypes.map(type => type.id).sort());
+  const state = model.emptyState();
+  assert.ok(model.switchPractice(state, 'minimum-needed', options));
+  const original = state.draft.questionIds[0];
+  state.draft.answers[original] = correct(bank.getQuestion(original));
+  for (const section of sections) {
+    assert.ok(model.switchPractice(state, section.id, options));
+    const seenTypes = new Set();
+    const typeIds = section.types.map(type => type.id);
+    for (let index = 0; index < Math.max(26, 2 * typeIds.length + 8); index++) {
+      const { draft } = state;
+      const question = bank.getQuestion(draft.questionIds[draft.current]);
+      assert.ok(typeIds.includes(question?.typeId), `${section.title} 第 ${index + 1} 题`);
+      seenTypes.add(question.typeId);
+      draft.answers[question.id] = correct(question);
+      assert.ok(model.confirmAdaptive(draft));
+      model.archiveStream(state, now, options);
+      model.refillAdaptive(state.draft, state.history, options);
+      const request = model.adaptiveRequest(state.draft, state.history, options);
+      assert.ok(request.candidates.every(({ id }) => typeIds.includes(bank.getQuestion(id).typeId)), section.title);
+      assert.ok(model.applyAdaptivePlan(state.draft, request));
+    }
+    assert.deepEqual([...seenTypes].sort(), typeIds.sort(), section.title);
+    assert.equal(model.topicFor(state.draft).id, section.id);
+    assert.ok(model.validData(JSON.parse(JSON.stringify(state))), section.title);
+  }
+  assert.ok(model.switchPractice(state, 'minimum-needed', options));
+  assert.equal(state.draft.questionIds[0], original);
+  assert.deepEqual(state.draft.answers[original], correct(bank.getQuestion(original)));
+  assert.ok(model.switchPractice(state, 'group/time', options));
+  const invalid = JSON.parse(JSON.stringify(state));
+  invalid.draft.questionIds[invalid.draft.current] = original;
+  assert.equal(model.validData(invalid), false);
 });
 
 test('50 类和 218 种问法都可定向续练，小题池也能进入下一批', () => {

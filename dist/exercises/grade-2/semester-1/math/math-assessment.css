@@ -5,6 +5,7 @@
 .practice-topics { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .practice-library > details { border-top: 1px solid var(--project-border); }
 .practice-library > details > summary { font-weight: 650; }
+.practice-section-action { padding: 4px 0 12px 16px; }
 .practice-library .rows { gap: 0; padding-inline-start: 16px; }
 .practice-library .rows > li { padding-block: 0; }
 .practice-type-options { padding: 4px 0 10px 16px; }

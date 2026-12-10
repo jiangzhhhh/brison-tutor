@@ -303,7 +303,7 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   }
   await t.test('320px 每桌 9 个座位', () => tables(browser, 320, 9));
   await t.test('数学书架和长度专项保留独立草稿、追问和换题复测', () => focusedLength(browser));
-  await t.test('窄屏可展开全部题型并从具体问法独立续答', () => focusedCatalog(browser));
+  await t.test('窄屏可按板块混练、按具体问法续答', () => focusedCatalog(browser));
   await t.test('专项菜单下能编除法题、分步做算式、继续数位练习', () => focusedSkills(browser));
 });
 
@@ -326,7 +326,7 @@ async function focusedLength(browser) {
     const groups = [...document.querySelectorAll('.practice-topics')];
     return groups.length && { sizes: groups.map(group => group.children.length), fits: document.documentElement.scrollWidth <= innerWidth + 1 };
   }), '专项练习菜单未显示');
-  assert.deepEqual(menu.sizes, [10, 5, 3]);
+  assert.deepEqual(menu.sizes, [5, 3]);
   assert.ok(menu.fits, '窄屏专项菜单不应横向溢出');
   await click(browser, '[href="#practice/length-ruler"]');
   let state = await until(browser, state => state.original && state.id?.startsWith('ruler:'), '刻度尺专项未出题');
@@ -341,7 +341,7 @@ async function focusedLength(browser) {
   await submit(browser, ['0'], true);
   await until(browser, state => state.review?.current, '长度题答错后没有子题');
   await click(browser, '#practice-link');
-  await waitFor(() => browser.evaluate(() => document.querySelectorAll('.practice-topics').length === 3), '未回到专项菜单');
+  await waitFor(() => browser.evaluate(() => document.querySelectorAll('.practice-topics').length === 2), '未回到专项菜单');
   await click(browser, '.practice-group + .actions > a');
   const resumed = await until(browser, state => state.original && state.id === mixed, '恢复综合题失败');
   assert.equal(resumed.currentAnswers[mixed][0], '1');
@@ -366,10 +366,12 @@ async function focusedLength(browser) {
   assert.equal(resumeHref, '#practice/length-ruler');
   await click(browser, '#practice-link');
   await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('[href="#practice/minimum-needed"]'))), '专项菜单未返回');
+  await click(browser, '.practice-library [data-group="解决问题"] > summary');
+  await click(browser, '[data-practice-type="minimum-needed"] > summary');
   await click(browser, '[href="#practice/minimum-needed"]');
   await until(browser, state => state.original && state.id?.startsWith('minimum-needed:'), '应用题专项未出题');
   await click(browser, '#practice-link');
-  await waitFor(() => browser.evaluate(() => document.querySelectorAll('.practice-topics').length === 3), '未回到专项菜单');
+  await waitFor(() => browser.evaluate(() => document.querySelectorAll('.practice-topics').length === 2), '未回到专项菜单');
 }
 
 async function focusedSkills(browser) {
@@ -427,14 +429,33 @@ async function focusedSkills(browser) {
 }
 
 async function focusedCatalog(browser) {
+  const section = '.practice-library [data-group="认识时间"]';
+  const sectionLink = '[href="#practice/group/time"]';
   const topic = '[data-practice-type="clock"]';
   const summary = `${topic} > summary`;
   const formLink = '[href="#practice/clock/minute-marks"]';
   assert.deepEqual(await browser.evaluate(() => [
+    document.querySelectorAll('.practice-library .practice-section-action a').length,
     document.querySelectorAll('.practice-library [data-practice-type]').length,
     document.querySelectorAll('.practice-library .practice-forms a').length
-  ]), [50, 218]);
-  await click(browser, '.practice-library [data-group="认识时间"] > summary');
+  ]), [7, 50, 218]);
+  await click(browser, `${section} > summary`);
+  assert.equal(await browser.evaluate(selector => document.querySelector(selector).getClientRects().length, sectionLink), 1);
+  await click(browser, sectionLink);
+  let next = await until(browser, state => state.original && bank.streamTypes.find(type => type.id === bank.getQuestion(state.id)?.typeId)?.group === '认识时间',
+    '认识时间板块未出题');
+  const seen = new Set();
+  for (let i = 0; i < 3; i++) {
+    const question = bank.getQuestion(next.id);
+    assert.equal(bank.streamTypes.find(type => type.id === question.typeId)?.group, '认识时间');
+    seen.add(question.typeId);
+    await submit(browser, question.fields.map(field => String(field.expected)), true);
+    next = await until(browser, state => state.original && state.id !== question.id, '大类练习答对后没有出下一题');
+  }
+  assert.ok(seen.size > 1, '大类练习应轮换不同题型');
+  const boardQuestion = next.id;
+  await click(browser, '#practice-link');
+  await waitFor(() => browser.evaluate(selector => document.querySelector(selector)?.open, section), '没有恢复大类展开状态');
   await click(browser, summary);
   assert.equal(await browser.evaluate(selector => {
     const form = document.querySelector(selector);
@@ -464,6 +485,10 @@ async function focusedCatalog(browser) {
   }, topic);
   await click(browser, `${topic} [href="#practice/clock"]`);
   await until(browser, state => state.original && state.id === type.id, '练这一类原来的题未恢复');
+  await click(browser, '#practice-link');
+  await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '专项菜单未返回');
+  await click(browser, sectionLink);
+  await until(browser, state => state.original && state.id === boardQuestion, '大类练习按题型切换后未继续原题');
   await click(browser, '#practice-link');
   await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '专项菜单未返回');
 }

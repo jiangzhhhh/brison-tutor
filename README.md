@@ -25,7 +25,7 @@
 | 二年级 | 上册 | 数学 | 数学期末综合练习 | [打开练习](dist/exercises/grade-2/semester-1/math/math-assessment.html) · [专项练习](dist/exercises/grade-2/semester-1/math/math-assessment.html#practice) · [题型出处、出题与评分规则](materials/grade-2/semester-1/math/math-assessment/README.md) |
 | 二年级 | 上册 | 数学 | 数学思维 | [分类练习](dist/exercises/grade-2/semester-1/math/math-thinking.html) · [随机闯关](dist/exercises/grade-2/semester-1/math/math-thinking-streak.html) · [题型与解析](materials/grade-2/semester-1/math/math-thinking.md) |
 
-数学期末综合练习的「专项练习」可按题型或具体问法选练，也提供应用题、长度与距离、用除法编题、分步运算和交换数位的入口。应用题另有[纸笔题](materials/grade-2/semester-1/math/word-problems/practice.md)与[答案](materials/grade-2/semester-1/math/word-problems/answers.md)。标点应用和中文阅读专项可分类选题，也可切换到「随机闯关」。
+数学期末综合练习的「专项练习」可按板块混练，也可按题型或具体问法选练。应用题在「解决问题」板块，另有[纸笔题](materials/grade-2/semester-1/math/word-problems/practice.md)与[答案](materials/grade-2/semester-1/math/word-problems/answers.md)。标点应用和中文阅读专项可分类选题，也可切换到「随机闯关」。
 
 ## 添加练习
 
