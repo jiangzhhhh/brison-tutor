@@ -130,6 +130,96 @@
     return frames;
   }
 
+  const allocationContexts = {
+    table: { unit: '张桌', per: '每桌', item: '人', waiting: '没坐下', seats: true },
+    boat: { unit: '条船', per: '每船', item: '人', waiting: '没上船', seats: true },
+    balls: { unit: '个盒子', per: '每盒', item: '颗球', waiting: '没装进去' },
+    books: { unit: '个箱子', per: '每箱', item: '本书', waiting: '没装进去' },
+    corn: { unit: '次', per: '每次', item: '个玉米', waiting: '没运完' }
+  };
+
+  function allocationFor(question) {
+    if (question?.typeId === 'minimum-needed') {
+      const [capacity, groups, rest, scenario] = question.parameters;
+      const adding = question.form === 'add-capacity';
+      return {
+        kind: adding ? (scenario ? 'table' : 'books') : ['balls', 'boat', 'corn'][scenario],
+        capacity, ready: adding ? groups : 0, unplaced: adding ? rest : capacity * groups + rest
+      };
+    }
+    if (question?.typeId === 'enough' && question.form === 'more-tables') {
+      const [ready, capacity] = question.prompt.match(/\d+/g).map(Number);
+      return { kind: 'table', capacity, ready, unplaced: question.probe.expected };
+    }
+  }
+
+  function allocationWalkthrough(question) {
+    const { kind, capacity, ready, unplaced } = allocationFor(question);
+    const { unit, per, item, waiting, seats = false } = allocationContexts[kind];
+    const full = Math.floor(unplaced / capacity);
+    const remainder = unplaced % capacity;
+    const fullGroups = [
+      ...(ready ? [{ label: `已有 ${ready} ${unit}`, count: ready, occupied: capacity, stage: 'existing' }] : []),
+      ...(full ? [{ label: kind === 'table' ? `添了 ${full} ${unit}` : `用满 ${full} ${unit}`, count: full, occupied: capacity, stage: 'filled' }] : [])
+    ];
+    const diagram = groups => ({ kind: 'review-allocation', shape: kind, capacity, per, item, seats, groups });
+    const title = kind === 'table' ? '先看谁还没有座位' : '先看还有多少没安排';
+    const total = `${full + Number(remainder > 0)} ${unit}`;
+    if (!remainder) return [{
+      title: seats ? '刚好都有座位' : '刚好全部安排好',
+      diagram: diagram(fullGroups),
+      equation: `${unplaced} ÷ ${capacity} ＝ ${total}`,
+      why: `刚好用满 ${total}，不用再加一份。`
+    }];
+
+    const left = `还有 ${remainder} ${item}${waiting}`;
+    const extra = kind === 'table' ? '再添 1 张桌' : `再用 1 ${unit}`;
+    return [{
+      title,
+      diagram: diagram([...fullGroups, { label: left, count: 1, occupied: remainder, stage: 'waiting' }]),
+      equation: full ? `${unplaced} ＝ ${full * capacity} ＋ ${remainder}（${item}）` : undefined,
+      why: `${left}。${seats ? '这些人也要有座位。' : '这些也要全部安排好。'}`,
+      nextLabel: kind === 'table' ? '添一张桌' : '再用一份'
+    }, {
+      title: seats ? '让剩下的人也坐下' : '把剩下的也装进去',
+      diagram: diagram([...fullGroups, { label: extra, count: 1, occupied: remainder, stage: 'last' }]),
+      equation: full ? `${full} ＋ 1 ＝ ${total}` : total,
+      why: seats ? `剩下的 ${remainder} 人坐下了。还空 ${capacity - remainder} 个座位，${kind === 'table' ? '这张桌' : '这条船'}也要算进去。` :
+        `剩下的 ${remainder} ${item}也都安排好了。最后一份没用满，也要算进去。`
+    }];
+  }
+
+  function rectangleWalkthrough(question) {
+    const [rows, columns] = question.parameters;
+    const frames = [];
+    for (let height = 1; height <= rows; height++) {
+      for (let width = 1; width <= columns; width++) {
+        const across = columns - width + 1;
+        const down = rows - height + 1;
+        // 固定宽高后，按从左到右、从上到下枚举左上角。
+        const positions = Array.from({ length: across * down }, (_, index) =>
+          [Math.floor(index / across), index % across]);
+        const index = frames.length + 1;
+        frames.push({
+          title: `宽 ${width} 格 × 高 ${height} 格`,
+          diagram: { kind: 'review-rectangle-positions', rows, columns, width, height, positions, index, count: rows * columns },
+          equation: `${across} × ${down} ＝ ${positions.length}（个）`,
+          why: `每行能摆 ${across} 个位置，左上角能放在 ${down} 行。`,
+          nextLabel: index === rows * columns ? '看合计' : '下一类',
+          backLabel: '上一类'
+        });
+      }
+    }
+    const counts = frames.map(frame => frame.diagram.positions.length);
+    const total = counts.reduce((sum, count) => sum + count, 0);
+    return [...frames, {
+      title: '把各类加起来',
+      equation: `${counts.join(' ＋ ')} ＝ ${total}（个）`,
+      why: '宽和高都相同才算同一类。每类按顺序数完，再把各类的个数加起来。',
+      backLabel: '上一类'
+    }];
+  }
+
   function ageWalkthrough(question) {
     if (question?.form !== 'age-difference' || !question.parameters) return [];
     const [child, ratio, years] = question.parameters;
@@ -215,5 +305,6 @@
     ];
   }
 
-  return Object.freeze({ plan, stepWalkthrough, ageWalkthrough, animalWalkthrough, hints: byType });
+  return Object.freeze({ plan, stepWalkthrough, allocationFor, allocationWalkthrough, rectangleWalkthrough, ageWalkthrough,
+    animalWalkthrough, hints: byType });
 });

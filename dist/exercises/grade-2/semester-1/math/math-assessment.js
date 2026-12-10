@@ -411,8 +411,14 @@
       <p class="age-why" data-pinyin>${escape(frame.why)}</p>
       ${frame.check ? `<p class="age-check" data-pinyin>${escape(frame.check)}</p>` : ''}`, frame.diagram);
     const button = app.querySelector('#seat-confirm');
-    button.textContent = frame.index + 1 < frame.count ? '下一步' : protocol.coachingFor(trial) ? '再答一问' : '继续练习';
+    button.textContent = frame.nextLabel ??
+      (frame.index + 1 < frame.count ? '下一步' : protocol.coachingFor(trial) ? '再答一问' : '继续练习');
     window.PinyinAid.annotate(button);
+    const back = app.querySelector('#walkthrough-back');
+    if (!back.hidden) {
+      back.textContent = frame.backLabel ?? '上一步';
+      window.PinyinAid.annotate(back);
+    }
     showSeatWaiting(false);
   }
 

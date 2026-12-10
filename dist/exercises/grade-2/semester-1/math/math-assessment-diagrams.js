@@ -258,13 +258,31 @@
       }
     },
     'review-grid': {
-      label: ({ rows, columns }) => `${rows} 行 ${columns} 列的方格`, size: [280, 145],
-      paint(ctx, { rows, columns }) {
+      label({ rows, columns, highlight }) {
+        const grid = `${rows} 行 ${columns} 列的方格`;
+        if (!highlight) return grid;
+        const { row, column, width, height } = highlight;
+        return `${grid}，从第 ${row + 1} 行第 ${column + 1} 列框出宽 ${width} 格、高 ${height} 格的长方形`;
+      },
+      size: [280, 145],
+      paint(ctx, { rows, columns, highlight }, style) {
         const cell = Math.min(220 / columns, 104 / rows, 43);
         const left = (280 - cell * columns) / 2;
         const top = (145 - cell * rows) / 2;
+        const outline = highlight && [
+          left + highlight.column * cell, top + highlight.row * cell, highlight.width * cell, highlight.height * cell
+        ];
+        if (outline) {
+          ctx.fillStyle = style.getPropertyValue('--project-soft').trim();
+          ctx.fillRect(...outline);
+        }
         for (let row = 0; row <= rows; row++) line(ctx, [left, top + row * cell], [left + cell * columns, top + row * cell]);
         for (let col = 0; col <= columns; col++) line(ctx, [left + col * cell, top], [left + col * cell, top + cell * rows]);
+        if (outline) {
+          ctx.strokeStyle = style.getPropertyValue('--project-primary').trim();
+          ctx.lineWidth = 4;
+          ctx.strokeRect(...outline);
+        }
       }
     },
     'review-ring': {
@@ -412,6 +430,68 @@
     return figure;
   }
 
+  function renderRectanglePositions(placeholder, { rows, columns, width, height, positions, index, count }) {
+    const figure = node('figure', 'review-rectangle-positions');
+    const diagram = node('div');
+    const progress = node('span', 'review-rectangle-position');
+    progress.setAttribute('role', 'status');
+    const previous = node('button', 'secondary', '上个位置');
+    const next = node('button', 'secondary', '下个位置');
+    const controls = node('div', 'review-rectangle-controls');
+    let position = 0;
+    function show() {
+      const [row, column] = positions[position];
+      render(diagram, { kind: 'review-grid', rows, columns, highlight: { row, column, width, height } });
+      progress.textContent = `位置 ${position + 1} / ${positions.length}`;
+      progress.dataset.pinyin = '';
+      window.PinyinAid.annotate(progress);
+      previous.setAttribute('aria-disabled', String(position === 0));
+      next.setAttribute('aria-disabled', String(position === positions.length - 1));
+    }
+    for (const [button, delta] of [[previous, -1], [next, 1]]) {
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        const target = position + delta;
+        if (!positions[target]) return;
+        position = target;
+        show();
+      });
+    }
+    controls.append(previous, progress, next);
+    figure.append(node('figcaption', '', `第 ${index} / ${count} 类`), diagram);
+    if (positions.length > 1) figure.append(controls);
+    placeholder.replaceChildren(figure);
+    show();
+  }
+
+  function renderAllocation({ shape, capacity, per, item, seats, groups }) {
+    const figure = node('figure', 'review-allocation');
+    figure.dataset.shape = shape;
+    for (const { label, count, occupied, stage } of groups) {
+      const panel = node('div', 'review-allocation-panel');
+      panel.dataset.stage = stage;
+      panel.setAttribute('role', 'img');
+      const empty = capacity - occupied;
+      const places = node('div', 'review-allocation-places');
+      places.setAttribute('aria-hidden', 'true');
+      const upper = Math.ceil(capacity / 2);
+      places.style.setProperty('--place-columns', String(upper));
+      const onFoot = stage === 'waiting';
+      const itemClass = seats ? 'review-allocation-person' : 'review-allocation-item';
+      for (let index = 0; index < (onFoot ? occupied : capacity); index++) {
+        if (seats && !onFoot && index === upper) places.append(node('span', 'review-allocation-surface'));
+        places.append(node('span', index < occupied ? itemClass : 'review-allocation-empty'));
+      }
+      const details = onFoot ? '' : empty ?
+        `${occupied} ${item} · 空 ${empty} ${seats ? '座' : '位'}` : `${per} ${capacity} ${item}`;
+      panel.setAttribute('aria-label', [label, details, count > 1 ? '图中画出其中一份' : ''].filter(Boolean).join('，'));
+      panel.append(node('span', 'review-allocation-name', label), places);
+      if (details) panel.append(node('span', 'review-allocation-caption', details));
+      figure.append(panel);
+    }
+    return figure;
+  }
+
   const reviewFigures = {
     'review-flow': () => node('ol', 'review-flow'),
     'review-track': () => node('ol', 'review-track'),
@@ -484,6 +564,16 @@
     if (!diagram) return;
     if (diagram.kind === 'review-timeline') {
       placeholder.replaceChildren(renderTimeline(diagram));
+      window.PinyinAid.annotate(placeholder);
+      return;
+    }
+    if (diagram.kind === 'review-rectangle-positions') {
+      renderRectanglePositions(placeholder, diagram);
+      window.PinyinAid.annotate(placeholder);
+      return;
+    }
+    if (diagram.kind === 'review-allocation') {
+      placeholder.replaceChildren(renderAllocation(diagram));
       window.PinyinAid.annotate(placeholder);
       return;
     }

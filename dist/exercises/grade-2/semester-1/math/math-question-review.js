@@ -12,9 +12,12 @@
   const version = 4;
   const animalVersion = 5;
   const guidedVersion = 7;
+  const rectangleVersion = 8;
+  const allocationVersion = 9;
   const isAnimalQuestion = question => question?.form === 'two-and-four-legs';
+  const isRectangleQuestion = question => question?.form === 'rectangles-on-grid';
   const isDifferenceTrial = trial => trial.version === difference.version;
-  const isGuidedTrial = trial => trial.version === guidedVersion;
+  const isGuidedTrial = trial => [guidedVersion, rectangleVersion, allocationVersion].includes(trial.version);
   const isTreeTrial = trial => trial.version === version || trial.version === animalVersion || isGuidedTrial(trial);
   const guidesOriginal = trial => isDifferenceTrial(trial) || isGuidedTrial(trial);
   const empty = () => ({ current: null, history: [] });
@@ -35,7 +38,8 @@
 
   function startForQuestion(questionId, original, now = new Date().toISOString(), trigger) {
     const question = bank.getQuestion(questionId);
-    const reviewVersion = difference.supports(question) ? difference.version : isAnimalQuestion(question) ? animalVersion : guidedVersion;
+    const reviewVersion = difference.supports(question) ? difference.version : isAnimalQuestion(question) ? animalVersion :
+      isRectangleQuestion(question) ? rectangleVersion : guidance.allocationFor(question) ? allocationVersion : guidedVersion;
     return { version: reviewVersion, questionId, original: [...original],
       startedAt: now, finishedAt: null, current: null, attempts: [], finding: null,
       ...(trigger === 'help' ? { trigger } : {}) };
@@ -135,6 +139,8 @@
     const question = questionFor(trial);
     const help = trial.trigger === 'help';
     if (!question || ![1, 3, version, guidedVersion, ...(question.flagGroups ? [2] : []),
+      ...(isRectangleQuestion(question) ? [rectangleVersion] : []),
+      ...(guidance.allocationFor(question) ? [allocationVersion] : []),
       ...(isAnimalQuestion(question) ? [animalVersion] : []), ...(difference.supports(question) ? [difference.version] : [])]
       .includes(trial.version) || question.scenario ||
         (trial.trigger !== undefined && (!help || (!isTreeTrial(trial) && !isDifferenceTrial(trial)))) ||
@@ -184,10 +190,14 @@
   }
   const diagnosticStep = (question, id) => (difference.supports(question) ? difference.steps(question).find(step => step.id === id) : undefined) ??
     tree.build(question, probes.steps(question, 3), isAnimalQuestion(question)).find(step => step.id === id);
-  const walkthroughFor = (trial, question) => isDifferenceTrial(trial) ? difference.walkthrough(question, trial, fieldCorrect) :
-    trial.version === animalVersion ? guidance.animalWalkthrough(question) :
-      isGuidedTrial(trial) && question.form !== 'age-difference' ?
-        guidance.stepWalkthrough(question, stepsFor(trial), evaluate(trial), trial.attempts) : guidance.ageWalkthrough(question);
+  function walkthroughFor(trial, question) {
+    if (isDifferenceTrial(trial)) return difference.walkthrough(question, trial, fieldCorrect);
+    if (trial.version === animalVersion) return guidance.animalWalkthrough(question);
+    if (trial.version === rectangleVersion) return guidance.rectangleWalkthrough(question);
+    if (trial.version === allocationVersion) return guidance.allocationWalkthrough(question);
+    return isGuidedTrial(trial) && question.form !== 'age-difference' ?
+      guidance.stepWalkthrough(question, stepsFor(trial), evaluate(trial), trial.attempts) : guidance.ageWalkthrough(question);
+  }
 
   function walkthroughFrame(trial) {
     if (trial.current || trial.coaching) return null;

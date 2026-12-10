@@ -117,6 +117,59 @@ test('经过时间的时间轴依时间比例标整点，保留待求时刻', ()
   });
 });
 
+test('方格数长方形按宽高分类，逐个枚举每类的全部位置', () => {
+  for (const rows of [1, 2, 3]) for (const columns of [2, 3, 4]) {
+    const id = `segments:param-v1:rectangles-on-grid:${rows}-${columns}`;
+    const question = bank.getQuestion(id);
+    const trial = review.startForQuestion(id, wrong(question), now);
+    const records = { current: trial, history: [] };
+    const first = review.available(trial)[0];
+    answer(trial, first.id, wrong);
+    const counts = [];
+    const found = new Set();
+    for (let size = 0; size < rows * columns; size++) {
+      const frame = review.walkthroughFrame(trial);
+      const { width, height, positions } = frame.diagram;
+      assert.equal(frame.diagram.kind, 'review-rectangle-positions');
+      assert.equal(width, size % columns + 1);
+      assert.equal(height, Math.floor(size / columns) + 1);
+      assert.equal(positions.length, (columns - width + 1) * (rows - height + 1));
+      assert.deepEqual(positions[0], [0, 0]);
+      assert.deepEqual(positions.at(-1), [rows - height, columns - width]);
+      for (const [row, column] of positions) {
+        assert.ok(row >= 0 && column >= 0 && row + height <= rows && column + width <= columns);
+        const key = [row, column, row + height, column + width].join(':');
+        assert.ok(!found.has(key), `重复的长方形 ${key}`);
+        found.add(key);
+      }
+      counts.push(positions.length);
+      assert.ok(review.moveWalkthrough(trial, 1));
+      const resumed = roundTrip(records);
+      assert.ok(review.validData(resumed));
+      assert.deepEqual(review.walkthroughFrame(resumed.current), review.walkthroughFrame(trial));
+    }
+    const total = question.fields[0].expected;
+    assert.equal(found.size, total);
+    assert.equal(review.walkthroughFrame(trial).equation, `${counts.join(' ＋ ')} ＝ ${total}（个）`);
+    if (rows === 2 && columns === 3) assert.deepEqual(counts, [6, 4, 2, 3, 2, 1]);
+    assert.ok(finishAfterGuidance(review, records, now));
+    assert.ok(review.validData(roundTrip(records)));
+  }
+});
+
+test('旧版方格题复盘仍能按已经保存的讲解步骤恢复', () => {
+  const id = 'segments:param-v1:rectangles-on-grid:2-3';
+  const trial = { ...review.startForQuestion(id, ['6'], now), version: 7 };
+  const records = { current: trial, history: [] };
+  answer(trial, 'grid-cells', wrong);
+  assert.equal(review.walkthroughFrame(trial).title, '数最小的长方形');
+  assert.ok(review.moveWalkthrough(trial, 1));
+  assert.equal(review.walkthroughFrame(trial).title, '把这一步接回原题');
+  assert.ok(review.validData(roundTrip(records)));
+  assert.ok(finishAfterGuidance(review, records, now));
+  assert.ok(review.validData(roundTrip(records)));
+});
+
 test('鸡兔同笼逐只替换，直接求助、错因与旧版续答分别可恢复', () => {
   const id = 'sum-and-difference:param-v1:two-and-four-legs:6-4';
   const check = (trial, index, rabbits, legs) => {
@@ -544,6 +597,56 @@ test('同样余下两个时，至少用几盒和最多装满几盒走不同追�
     assert.equal(plan.step.id, 'retry');
     assert.ok(plan.correct(correct(plan.step)));
     assert.equal(plan.correct(wrong(plan.step)), false);
+  }
+});
+
+test('还剩七人时，五人先坐满一张桌，另两人坐下一张桌的空座', () => {
+  const id = 'minimum-needed:param-v1:add-capacity:5-2-7-1';
+  const trial = review.startForQuestion(id, ['1'], now);
+  const records = { current: trial, history: [] };
+  assert.equal(review.available(trial)[0].id, 'round-up');
+  answer(trial, 'round-up', wrong);
+  const first = review.walkthroughFrame(trial);
+  assert.equal(first.nextLabel, '添一张桌');
+  assert.deepEqual(first.diagram.groups.map(({ stage, count, occupied }) => [stage, count, occupied]),
+    [['existing', 2, 5], ['filled', 1, 5], ['waiting', 1, 2]]);
+  assert.equal(first.equation, '7 ＝ 5 ＋ 2（人）');
+  assert.ok(review.moveWalkthrough(trial, 1));
+  const last = review.walkthroughFrame(trial);
+  assert.deepEqual(last.diagram.groups.map(({ stage, count, occupied }) => [stage, count, occupied]),
+    [['existing', 2, 5], ['filled', 1, 5], ['last', 1, 2]]);
+  assert.equal(last.diagram.capacity - last.diagram.groups.at(-1).occupied, 3);
+  assert.equal(last.equation, '1 ＋ 1 ＝ 2 张桌');
+  const restored = roundTrip(records);
+  assert.ok(review.validData(restored));
+  assert.deepEqual(review.walkthroughFrame(restored.current), last);
+  assert.ok(finishAfterGuidance(review, restored, now));
+  assert.ok(review.validData(roundTrip(restored)));
+});
+
+test('全部安置的图解覆盖刚好坐满、不够坐满一桌和船盒变式', () => {
+  for (const [id, seats, remainder] of [
+    ['minimum-needed:param-v1:add-capacity:5-2-10-1', true, 0],
+    ['minimum-needed:param-v1:add-capacity:5-2-2-1', true, 2],
+    ['minimum-needed:param-v1:add-capacity:5-2-7-0', false, 2],
+    ['minimum-needed:param-v1:all-with-extra:5-2-2-1', true, 2],
+    ['minimum-needed:param-v1:all-with-extra:5-2-2-0', false, 2],
+    ['enough:transfer-more-tables-3-4', true, 3]
+  ]) {
+    const question = bank.getQuestion(id);
+    const context = guidance.allocationFor(question);
+    const frames = guidance.allocationWalkthrough(question);
+    assert.equal(frames.length, remainder ? 2 : 1, id);
+    assert.equal(frames[0].diagram.seats, seats, id);
+    const final = frames.at(-1).diagram.groups;
+    assert.equal(final.some(group => group.stage === 'waiting'), false, id);
+    assert.equal(final.find(group => group.stage === 'last')?.occupied ?? 0, remainder, id);
+    assert.equal(final.filter(group => group.stage !== 'existing').reduce((sum, group) => sum + group.count, 0),
+      question.fields[0].expected, id);
+    for (const { diagram } of frames) {
+      assert.equal(diagram.groups.reduce((sum, group) => sum + group.count * group.occupied, 0),
+        context.capacity * context.ready + context.unplaced, id);
+    }
   }
 });
 
