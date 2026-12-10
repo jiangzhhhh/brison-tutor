@@ -33,7 +33,7 @@ jobs:
       - name: Check exercise pinyin and run tests
         run: |
           node tools/lint-pinyin.cjs
-          node --test tests/*.test.cjs
+          dbus-run-session -- node --test --test-concurrency=2 tests/*.test.cjs
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload website

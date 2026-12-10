@@ -21,8 +21,8 @@ const executable = process.env.CHROME_BIN || [
   '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'
 ].find(existsSync);
 
-async function waitFor(check, message) {
-  const end = Date.now() + 5000;
+async function waitFor(check, message, timeoutMs = 5000) {
+  const end = Date.now() + timeoutMs;
   do {
     const result = await check();
     if (result) return result;
@@ -54,6 +54,7 @@ async function startBrowser(t) {
   const url = `http://127.0.0.1:${server.address().port}/${math}/math-assessment.html`;
 
   const profile = await mkdtemp(join(tmpdir(), 'brison-math-review-'));
+  const started = Date.now();
   const chrome = spawn(executable, ['--headless=new', '--no-first-run', '--remote-debugging-port=0',
     '--disable-background-networking', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   let startupLog = '';
@@ -81,11 +82,15 @@ async function startBrowser(t) {
       assert.fail(`Chrome 在打开调试端口前退出（${chrome.exitCode ?? chrome.signalCode}）`);
     }
     return listeningPort;
-  }, 'Chrome 未能打开调试端口').catch(error => {
+  }, 'Chrome 未能打开调试端口', 20_000).catch(error => {
     throw new Error(`${error.message}\n${startupLog.trim()}`, { cause: error });
   });
-  const tabs = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  socket = new WebSocket(tabs.find(tab => tab.type === 'page').webSocketDebuggerUrl);
+  t.diagnostic(`Chrome 调试端口就绪用时 ${Date.now() - started} ms`);
+  const target = await waitFor(async () => {
+    const tabs = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    return tabs.find(tab => tab.type === 'page')?.webSocketDebuggerUrl;
+  }, 'Chrome 没有可用的页面');
+  socket = new WebSocket(target);
   await once(socket, 'open');
 
   const pending = new Map();
