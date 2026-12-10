@@ -172,6 +172,7 @@ async function pageState(browser) {
     const original = document.querySelector('#adaptive-answer-form');
     return {
       id: draft.questionIds[draft.current],
+      topic: draft.adaptive.topic,
       review: draft.adaptive.questionReview?.current,
       history: draft.adaptive.questionReview?.history ?? [],
       title: text(slide?.querySelector('h3') ?? document.querySelector('#assessment h2')),
@@ -221,6 +222,10 @@ async function until(browser, predicate, message) {
     const state = await pageState(browser);
     return predicate(state) && state;
   }, message);
+}
+
+function untilPractice(browser, topic, predicate, message) {
+  return until(browser, state => state.topic === topic && predicate(state), message);
 }
 
 async function finishReview(browser, id, answer) {
@@ -442,7 +447,7 @@ async function focusedCatalog(browser) {
   await click(browser, `${section} > summary`);
   assert.equal(await browser.evaluate(selector => document.querySelector(selector).getClientRects().length, sectionLink), 1);
   await click(browser, sectionLink);
-  let next = await until(browser, state => state.original && bank.streamTypes.find(type => type.id === bank.getQuestion(state.id)?.typeId)?.group === '认识时间',
+  let next = await untilPractice(browser, 'group/time', state => state.original,
     '认识时间板块未出题');
   const seen = new Set();
   for (let i = 0; i < 3; i++) {
@@ -450,7 +455,7 @@ async function focusedCatalog(browser) {
     assert.equal(bank.streamTypes.find(type => type.id === question.typeId)?.group, '认识时间');
     seen.add(question.typeId);
     await submit(browser, question.fields.map(field => String(field.expected)), true);
-    next = await until(browser, state => state.original && state.id !== question.id, '大类练习答对后没有出下一题');
+    next = await untilPractice(browser, 'group/time', state => state.original && state.id !== question.id, '大类练习答对后没有出下一题');
   }
   assert.ok(seen.size > 1, '大类练习应轮换不同题型');
   const boardQuestion = next.id;
@@ -462,19 +467,19 @@ async function focusedCatalog(browser) {
     return form.getClientRects().length === 1 && document.documentElement.scrollWidth <= innerWidth + 1;
   }, formLink), true);
   await click(browser, `${topic} [href="#practice/clock"]`);
-  const type = await until(browser, state => state.original && bank.getQuestion(state.id)?.typeId === 'clock', '读钟面题型未出题');
+  const type = await untilPractice(browser, 'clock', state => state.original && bank.getQuestion(state.id)?.typeId === 'clock', '读钟面题型未出题');
   await click(browser, '#practice-link');
   await waitFor(() => browser.evaluate(selector => document.querySelector(selector)?.open &&
     document.querySelector(selector).closest('[data-group]').open, topic), '切回专项菜单后没有恢复展开状态');
   await click(browser, formLink);
-  const selected = await until(browser, state => state.original && bank.getQuestion(state.id)?.form === 'minute-marks',
+  const selected = await untilPractice(browser, 'clock/minute-marks', state => state.original && bank.getQuestion(state.id)?.form === 'minute-marks',
     '没有进入非整五分的问法');
   const question = bank.getQuestion(selected.id);
   await submit(browser, [String(question.fields[0].expected), '0'], true);
-  const reviewing = await until(browser, state => state.review?.current, '具体问法错答后没有追问');
+  const reviewing = await untilPractice(browser, 'clock/minute-marks', state => state.review?.current, '具体问法错答后没有追问');
   assert.equal(reviewing.review.questionId, question.id);
   await browser.reload();
-  await until(browser, state => state.review?.current?.stepId === reviewing.review.current.stepId &&
+  await untilPractice(browser, 'clock/minute-marks', state => state.review?.current?.stepId === reviewing.review.current.stepId &&
     state.review.questionId === question.id, '刷新后没有恢复具体问法的追问');
   await click(browser, '#practice-link');
   await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '专项菜单未返回');
@@ -484,11 +489,11 @@ async function focusedCatalog(browser) {
     details.open = true;
   }, topic);
   await click(browser, `${topic} [href="#practice/clock"]`);
-  await until(browser, state => state.original && state.id === type.id, '练这一类原来的题未恢复');
+  await untilPractice(browser, 'clock', state => state.original && state.id === type.id, '练这一类原来的题未恢复');
   await click(browser, '#practice-link');
   await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '专项菜单未返回');
   await click(browser, sectionLink);
-  await until(browser, state => state.original && state.id === boardQuestion, '大类练习按题型切换后未继续原题');
+  await untilPractice(browser, 'group/time', state => state.original && state.id === boardQuestion, '大类练习按题型切换后未继续原题');
   await click(browser, '#practice-link');
   await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '专项菜单未返回');
 }
