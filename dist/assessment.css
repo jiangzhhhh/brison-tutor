@@ -53,6 +53,13 @@ body { margin: 0; }
 .assessment .secondary.route-link:hover, .assessment .history-list a:hover { background: var(--project-soft); }
 .assessment .history-list a { width: 100%; }
 .assessment .feedback { color: var(--project-danger); }
+.assessment .review-guidance {
+  margin-block: 8px 12px;
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--project-primary);
+  background: var(--project-soft);
+  overflow-wrap: anywhere;
+}
 .assessment dialog { padding: 20px; }
 .assessment .result-review > details { border-top: 1px solid var(--project-border); }
 @media (max-width: 520px) {

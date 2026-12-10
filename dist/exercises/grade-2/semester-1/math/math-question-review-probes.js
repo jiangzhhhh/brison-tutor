@@ -397,9 +397,23 @@
         pick('row-constraints', '排法需要满足两个条件', '有一种排法每排人数在范围内，却还剩下一个人。原题允许吗？', '不允许', '允许')];
       return [pick('both-bounds', '同时核对最小与最大条件', '一排法满足至少的要求，却超过了最多的要求。能选吗？', '不能', '能')];
     },
-    'cycle-position': q => {
+    'cycle-position': (q, version) => {
+      if (q.form === 'count-through-position') {
+        const { width, total, full, remainder, fullRed, remainderRed } = q.flagGroups;
+        if (version === 1) return [
+          number('period-length', '区分一组长度与完整组数', '题目里连续多少面旗算一组？', width, '一组面数')
+        ];
+        return [
+          { id: 'flag-groups', title: '分整组与找余量', prompt: `前 ${total} 面彩旗，每 ${width} 面一组。能分成几个完整组？还剩几面？`,
+            fields: [{ label: '完整组数', expected: full }, { label: '剩余旗数', expected: remainder }] },
+          number('full-group-reds', '计算完整组里的红旗', `只数 ${full} 个完整组。一共有几面红旗？`, fullRed, '整组里的红旗数'),
+          number('remaining-reds', '从组首数余下的红旗', `剩下的 ${remainder} 面是下一组的前 ${remainder} 面。这几面里有多少面红旗？`,
+            remainderRed, '余下部分的红旗数'),
+          { ...number('retry', '合计两部分的红旗', '把整组和余下部分的红旗合起来，一共有多少面？',
+            fullRed + remainderRed, '红旗总数'), wrongFinding: 'combine-reds' }
+        ];
+      }
       const [, width, cycles, slot] = q.parameters;
-      if (q.form === 'count-through-position') return [number('period-length', '区分一组长度与完整组数', '题目里连续多少面旗算一组？', width + 1, '一组面数')];
       if (q.form === 'meet-two-periods') return [pick('simultaneous-patterns', '两种周期都要满足', '拿到两面旗的人，他的位置需要满足哪种条件？',
         '两种旗的间隔都符合', '符合任意一种就行', '不在任何一种旗的位置上')];
       const end = q.form === 'last-position';
@@ -497,6 +511,95 @@
   };
 
   const builders = { ...types, ...extra, ...application };
-  const steps = question => builders[question.typeId]?.(question) ?? [];
+  function additionalChecks(q, base) {
+    const [a, b, c, d] = q.parameters ?? [];
+    switch (q.typeId) {
+      case 'carry':
+      case 'borrow':
+      case 'no-carry-borrow': {
+        const operands = arithmetic(q);
+        if (!operands || Math.max(Number(operands[0]), Number(operands[2])) >= 100 || q.fields[0].expected >= 100) return base;
+        return [...base, number('tens-result', '检查进退位后的十位', '个位处理完后，得数的十位应写几？',
+          Math.floor(q.fields[0].expected / 10), '十位数字')];
+      }
+      case 'missing-factor': {
+        const match = /[×□]\s*(\d+)|^(\d+)\s*×/.exec(q.prompt);
+        const known = a ?? Number(match?.[1] ?? match?.[2]);
+        if (!Number.isInteger(known)) return base;
+        const expected = q.fields[0].expected;
+        const trialFactor = expected > 2 ? expected - 1 : expected + 1;
+        return [base[0], number('factor-trial', '先试一个数并求积',
+          `先试填 ${trialFactor}。只算两个乘数的积，是多少？`, known * trialFactor, '试出来的积')];
+      }
+      case 'equal-total':
+        if (q.form === 'equal-sets') return [
+          number('group-quantity', '找出每盒的数量', '先只看一盒。一个盒子里有几个乒乓球？', b, '每盒个数'),
+          ...base
+        ];
+        return base;
+      case 'equal-groups':
+        if (q.form === 'pack-blocks') return [
+          number('fixed-group-size', '找每份的固定数量', '一盒要放几块积木才算装满？', b, '每盒块数'), ...base
+        ];
+        return base;
+      case 'given-difference':
+        if (q.fields.length === 2) return [...base,
+          solutionCheck(q, 0, 'other-quantity', '先算另一个数量', `先只填「${q.fields[0].label}」。`)];
+        return base;
+      case 'two-step': {
+        if (!q.parameters || q.form === 'total-used-and-left') return base;
+        const returned = q.form.endsWith('return-after');
+        return [...base, pick('second-change', '第二次变化要接着加还是减', '下午这一步，书架上的书是变多了还是变少了？',
+          returned ? '变多' : '变少', '变多', '变少')];
+      }
+      case 'time-convert':
+        if (q.form === 'equal-units' || q.form === 'near-unit') return [...base,
+          number('converted-time', '换成同一单位再比较', `原题里的 ${a} 小时，换成分钟是多少？`, a * 60, '分钟')];
+        return base;
+      case 'length-convert':
+        if (q.form === 'equal-units' || q.form === 'near-unit' || q.form === 'mixed-length-difference') return [...base,
+          number('converted-length', '把原题的米数换成厘米', `原题里的 ${a} 米，换成厘米是多少？`, a * 100, '厘米')];
+        return base;
+      case 'direction':
+        if (q.form === 'read-map') {
+          const locations = { 北: '上边', 东: '右边', 南: '下边', 西: '左边' };
+          return [...base, pick('map-relative-position', '按参照地点定位图上的位置',
+            '从题目给的参照地点看，另一个地点在图上的哪一边？',
+            locations[q.fields[0].expected], ...Object.values(locations))];
+        }
+        return base;
+      case 'classification':
+        if (q.form === 'missing-and-compare') return [...base,
+          solutionCheck(q, 0, 'missing-count', '先补出缺项再比较', '只算唱歌组一共有几人？')];
+        if (q.form === 'classify-by-two-steps') {
+          const red = q.parameters[4];
+          return [...base, number('category-row', '按选中的颜色分别取数', '只填这一种颜色的圆形积木有几块？', red ? b : d, '圆形块数')];
+        }
+        return base;
+      case 'select-conditions':
+        if (q.form === 'two-properties' && Number.isInteger(a)) {
+          const color = q.parameters[4] < 2 ? '红色' : '蓝色';
+          const shape = q.parameters[4] % 2 === 0 ? '圆形' : '方形';
+          return [...base, pick('table-coordinates', '找同时符合两条条件的格子', '用表格找数量，应对照哪一行和哪一列？',
+            `${color}行和${shape}列`, `${color === '红色' ? '蓝色' : '红色'}行和${shape}列`,
+            `${color}行和${shape === '圆形' ? '方形' : '圆形'}列`)];
+        }
+        return base;
+      case 'nested-groups':
+        if (q.form === 'total-at-two-levels') return [...base,
+          number('inner-unit', '区分箱、袋和球', '已经数出袋数。每一袋里有几个球？', c, '每袋球数')];
+        return base;
+      case 'sum-and-difference':
+        if (q.form === 'given-sum-and-gap') return [...base,
+          number('paired-quantity', '去掉多出来的部分', '把甲盒比乙盒多的去掉，两盒一共还剩几个？', a * 2, '两个相等部分的合计')];
+        return base;
+      default: return base;
+    }
+  }
+
+  const steps = (question, version) => {
+    const base = builders[question.typeId]?.(question, version) ?? [];
+    return version >= 3 ? additionalChecks(question, base) : base;
+  };
   return Object.freeze({ steps, types: Object.keys(builders) });
 });

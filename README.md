@@ -21,6 +21,7 @@
 | 二年级 | 上册 | 语文 | 语义积木 | [打开](dist/exercises/grade-2/semester-1/chinese/semantic-blocks.html) |
 | 二年级 | 上册 | 语文 | 标点应用 | [互动练习](dist/exercises/grade-2/semester-1/chinese/punctuation.html?mode=classified) · [纸笔练习](materials/grade-2/semester-1/chinese/punctuation/practice.md) · [纸笔版答案与解析](materials/grade-2/semester-1/chinese/punctuation/answers.md) |
 | 二年级 | 上册 | 语文 | 中文阅读专项 | [互动练习](dist/exercises/grade-2/semester-1/chinese/reading-quest.html?mode=classified) · [题库、答案及抽查清单](materials/grade-2/semester-1/chinese/reading-quest/README.md) |
+| 二年级 | 上册 | 语文 | 语文期末综合练习 | [打开练习](dist/exercises/grade-2/semester-1/chinese/diagnostic.html) · [题型出处、出题与评阅规则](materials/grade-2/semester-1/chinese/diagnostic/README.md) |
 | 二年级 | 上册 | 数学 | 数学期末综合练习 | [打开练习](dist/exercises/grade-2/semester-1/math/math-assessment.html) · [题型出处、出题与评分规则](materials/grade-2/semester-1/math/math-assessment/README.md) |
 | 二年级 | 上册 | 数学 | 乘除意义与运算顺序 | [互动练习](dist/exercises/grade-2/semester-1/math/arithmetic.html?mode=classified) · [题库与出处](docs/arithmetic-foundations.md) |
 | 二年级 | 上册 | 数学 | 应用题分类练习 | [互动练习](dist/exercises/grade-2/semester-1/math/math-focus.html) · [10 类应用题纸笔练习](materials/grade-2/semester-1/math/word-problems/practice.md) · [参考答案与解析](materials/grade-2/semester-1/math/word-problems/answers.md) |

@@ -1,0 +1,69 @@
+.diagnostic-question { white-space: pre-line; overflow-wrap: anywhere; }
+.diagnostic-passage {
+  background: var(--project-bg); border-inline-start: 3px solid var(--project-primary);
+  border-radius: 0 10px 10px 0; padding: 12px 15px; font-size: 1.15rem; line-height: 1.95;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.diagnostic-image { display: block; width: min(100%, 580px); height: auto; margin: 12px 0 16px; border-radius: 10px; }
+.diagnostic-answer {
+  display: block; width: 100%; margin: 6px 0; min-height: 46px; border: 1px solid var(--project-muted);
+  border-radius: 12px; color: var(--project-ink); background: var(--project-surface);
+  font-size: 1.05rem; padding: 10px 12px;
+}
+textarea.diagnostic-answer { resize: vertical; min-height: 92px; }
+.diagnostic .question-blank {
+  display: inline-block; inline-size: 1.9em; block-size: 1.45em; margin-inline: .15em;
+  border: 2px dashed var(--project-muted); border-radius: 5px; vertical-align: middle;
+}
+.diagnostic-options button.option { overflow-wrap: anywhere; min-inline-size: 0; text-align: start; background: var(--project-surface); color: var(--project-ink); }
+.diagnostic-options button[aria-pressed="true"] { background: var(--project-soft); border-color: var(--project-primary); }
+.diagnostic .order-position { min-width: 1ch; color: var(--project-primary); }
+.diagnostic .order-preview { color: var(--project-muted); min-block-size: 1.6em; }
+.diagnostic .paper-choice, .diagnostic-rubric label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.diagnostic input[type="checkbox"] { accent-color: var(--project-primary); width: 19px; height: 19px; flex: none; }
+.diagnostic .diagnostic-heading { display: flex; align-items: center; gap: 6px; }
+.diagnostic-source {
+  display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 6px;
+  color: var(--project-muted); font-size: 14px; line-height: 1;
+}
+.diagnostic-source::before { content: '▤'; }
+.diagnostic-source[data-question-source="unavailable"]::before { content: '⊘'; }
+.diagnostic-source[data-question-source="agent"] { background: var(--project-soft); color: var(--project-primary); }
+.diagnostic-source[data-question-source="agent"]::before { content: '✦'; }
+#learning-status-link[data-pause-suggested]::after {
+  content: ''; display: inline-block; width: 5px; height: 5px; border-radius: 50%; margin-inline-start: 4px;
+  background: var(--project-primary); vertical-align: super;
+}
+.diagnostic-review-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.diagnostic-slider {
+  position: relative; isolation: isolate; block-size: 22rem; inline-size: 100%; overflow: hidden;
+  border: 1px solid var(--project-border); border-radius: 12px;
+}
+.diagnostic-slide {
+  position: absolute; inset: 0; overflow: auto; scrollbar-gutter: stable; padding: 12px 16px;
+  background: var(--project-surface);
+}
+.diagnostic-slide .question { margin: 0 0 10px; font-size: 19px; }
+.diagnostic-review-footer {
+  position: sticky; bottom: 0; padding: 4px 0 max(8px, env(safe-area-inset-bottom));
+  z-index: 1; background: var(--project-surface);
+}
+.diagnostic-review-footer .feedback { min-height: 1.5em; margin: 0; }
+.diagnostic-review-footer .actions { margin-top: 4px; }
+.diagnostic-band {
+  display: flex; min-height: 8px; background: var(--project-border); border-radius: 8px; overflow: hidden; margin: 6px 0;
+}
+.diagnostic-band .correct { background: var(--project-primary); }
+.diagnostic-band .partial { background: var(--project-focus); }
+.diagnostic-band .wrong { background: var(--project-danger); }
+.diagnostic-band .pending { background: var(--project-muted); }
+.diagnostic .performance-groups { display: grid; gap: 16px; list-style: none; padding: 0; margin: 0; }
+.diagnostic .performance-groups h3 { margin: 0; font-size: 17px; }
+.diagnostic-rubric { border-bottom: 1px solid var(--project-border); padding: 6px 0; margin: 8px 0; }
+.diagnostic-original { white-space: pre-wrap; overflow-wrap: anywhere; }
+.diagnostic .variant-distribution p { margin: 0; }
+#diagnostic-summary { overflow-wrap: anywhere; }
+#diagnostic-summary .rows, .diagnostic .variant-distribution .rows { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 720px) {
+  .diagnostic-review-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 20px; }
+}

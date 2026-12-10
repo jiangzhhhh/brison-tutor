@@ -8,6 +8,7 @@
   const model = window.MathAssessment;
   const seatReview = window.MathSeatReview;
   const questionReview = window.MathQuestionReview;
+  const coaching = window.ReviewCoaching;
   const { bankVersion } = bank;
 
   function validRecord(raw, version = bankVersion) {
@@ -49,6 +50,7 @@
   let pendingResumedBackup = null;
   let view;
   let pendingSummary;
+  let reviewRevision = 0;
   let seatClient = null;
   let visibleReview = null;
   const pendingReviewStep = new WeakSet();
@@ -387,7 +389,20 @@
     const question = protocol.questionFor(trial);
     if (entering) mountReview(question, protocol);
 
-    if (trial.original === null) {
+    if (trial.coaching && !trial.coaching.done) {
+      const plan = protocol.coachingFor(trial);
+      const result = trial.coaching.result;
+      const content = result ?
+        `<p class="review-guidance" role="status" data-pinyin>${result.correct ? '这一步答对了。' : `这一步的答案是 ${escape(plan.expected)}。`}</p>
+         <p data-pinyin>${escape(plan.explanation)}</p>` :
+        `<p class="review-guidance" data-pinyin>${escape(plan.hint)}</p>
+         ${questionText({ ...plan.step, diagram: undefined })}${answerFields(plan.step, trial.coaching.draft, 'seat-coaching')}`;
+      showSeatSlide(result ? '看一看' : '按提示试一次', content);
+      const button = app.querySelector('#seat-confirm');
+      button.textContent = result ? '继续练习' : '确认答案';
+      window.PinyinAid.annotate(button);
+      showSeatWaiting(false);
+    } else if (trial.original === null) {
       showSeatSlide('原题', answerFields(question, [trial.draft], 'seat-original'));
     } else if (trial.current) {
       const step = protocol.stepsFor(trial).find(item => item.id === trial.current.stepId);
@@ -419,9 +434,25 @@
     const category = protocol === seatReview ? 'seat-review' : 'question-review';
     const reviewLog = entry => logAgent({ question: trial.questionId, reviewMode: adaptive ? 'adaptive' : 'standalone', ...entry });
     if (protocol.evaluate(trial)) {
+      if (!trial.coaching) {
+        const next = coaching.start(protocol.coachingFor(trial));
+        if (next) {
+          trial.coaching = next;
+          save();
+        }
+      }
+      if (trial.coaching && !trial.coaching.done) {
+        renderReview(records, protocol);
+        return;
+      }
       protocol.finish(records);
+      if (adaptive) {
+        delete state.streamSummary;
+        reviewRevision++;
+      }
       reviewLog({ action: `${category}-completed`, finding: trial.finding.code, status: trial.finding.status,
-        attempts: trial.attempts.length, original: trial.original, evidence: trial.attempts });
+        attempts: trial.attempts.length, original: trial.original, evidence: trial.attempts,
+        assisted: trial.coaching?.result });
       save();
       if (adaptive) resumeAdaptive();
       else renderSeatComplete(trial);
@@ -471,7 +502,12 @@
   function changeSeatAnswer(index, value) {
     const { records, protocol } = visibleReview;
     const trial = records.current;
-    const changed = trial.original === null ? seatReview.updateOriginal(trial, value) : protocol.update(trial, index, value);
+    let changed;
+    if (trial.coaching) {
+      const answers = [...trial.coaching.draft];
+      answers[index] = value;
+      changed = coaching.update(trial.coaching, protocol.coachingFor(trial), answers);
+    } else changed = trial.original === null ? seatReview.updateOriginal(trial, value) : protocol.update(trial, index, value);
     if (!changed) return false;
     save();
     app.querySelector('#seat-answer-notice').textContent = '';
@@ -481,9 +517,16 @@
   function submitSeatAnswer() {
     const { records, protocol } = visibleReview;
     const trial = records.current;
-    if (trial.original !== null && !trial.current) return;
+    if (trial.original !== null && !trial.current && !trial.coaching) return;
     const notice = app.querySelector('#seat-answer-notice');
-    if (trial.original === null) {
+    if (trial.coaching) {
+      if (trial.coaching.result) coaching.proceed(trial.coaching);
+      else if (!coaching.submit(trial.coaching, protocol.coachingFor(trial))) {
+        notice.textContent = '请完成这一问。';
+        window.PinyinAid.annotate(notice);
+        return;
+      }
+    } else if (trial.original === null) {
       if (!trial.draft.trim()) {
         notice.textContent = '请先完成这道题。';
         window.PinyinAid.annotate(notice);
@@ -553,6 +596,7 @@
       `<li><h3 data-pinyin>${item.title}</h3><small data-pinyin>${item.status}${item.correct + item.wrong ?
         ` · 答对 ${item.correct} · 答错 ${item.wrong}` : ''}</small></li>`).join('')}</ul>`) : '';
     const cached = state.streamSummary?.count === total.total ? state.streamSummary : null;
+    const recentReviews = recent.filter(item => item.review).slice(-5).reverse();
     const remaining = rows.filter(row => !row.counts.total).length;
     mount([
       card(`${heading('学习情况')}
@@ -564,6 +608,10 @@
         <div class="actions"><a class="primary route-link" href="#">${pinyin('继续练习')}</a></div>`),
       renderPerformanceChart(rows),
       seatSection,
+      recentReviews.length ? card(`${heading('最近追问')}<ul class="rows">${recentReviews.map(item =>
+        `<li><h3 data-pinyin>${escape(item.formLabel ?? item.type)}</h3>
+        <small data-pinyin>${escape(item.review.label)}${item.assisted ?
+          item.assisted.correct ? ' · 提示后答对' : ' · 提示后仍需练习' : ''}</small></li>`).join('')}</ul>`) : '',
       card(`${heading('题型分布')}${groupedRows(rows, row => `<li><h3 data-pinyin>${escape(row.title)}</h3>
         ${row.counts.total ? `<small data-pinyin>${statText(row.counts)}</small>${bar(row.counts)}` : '<small data-pinyin>未测</small>'}
         <details class="variant-distribution"><summary data-pinyin>已测 ${row.forms.filter(form => form.counts.total).length} / ${row.forms.length} 种问法</summary>
@@ -581,8 +629,10 @@
 
   async function refreshLearningStatus({ total, rows, recent, seat }) {
     const count = total.total;
-    if (pendingSummary === count) return;
-    pendingSummary = count;
+    const revision = reviewRevision;
+    const key = `${count}:${revision}`;
+    if (pendingSummary === key) return;
+    pendingSummary = key;
     try {
       const { value } = await requestAdaptive('summary', client => client.summarizeAssessment({
         streaming: true, answers: recent, total, seatDiagnostic: seat,
@@ -591,7 +641,7 @@
           forms: forms.filter(form => form.counts.total).map(form => ({ name: form.label, transfer: Boolean(form.transfer),
             correct: form.counts.correct, wrong: form.counts.wrong })) }))
       }));
-      if (bridge.invalidated || model.practiceContext(state).total.total !== count) return;
+      if (bridge.invalidated || reviewRevision !== revision || model.practiceContext(state).total.total !== count) return;
       const text = (value, limit) => typeof value === 'string' && Boolean(value.trim()) && value.length <= limit;
       if (text(value?.overview, 500)) {
         const findings = Array.isArray(value.findings) ? value.findings.filter(item =>
@@ -605,20 +655,20 @@
         '<p class="muted" data-pinyin>这次先看下方的作答记录。</p>';
       window.PinyinAid.annotate(panel);
     } finally {
-      if (pendingSummary === count) pendingSummary = undefined;
+      if (pendingSummary === key) pendingSummary = undefined;
     }
   }
 
   app.addEventListener('input', event => {
     const input = event.target;
-    if (input.dataset.answer === undefined) return;
+    if (input.dataset.answer === undefined || input.closest('[inert]')) return;
     const index = Number(input.dataset.answer);
     const radio = input.type === 'radio';
     const value = radio && !input.checked ? '' : input.value;
     if (view === 'adaptive') changeAdaptiveAnswer(index, value);
     else if (view === 'seat-trial' && !changeSeatAnswer(index, value)) {
       const trial = visibleReview.records.current;
-      input.value = trial.original === null ? trial.draft : trial.current.answers[index];
+      input.value = trial.coaching?.draft[index] ?? (trial.original === null ? trial.draft : trial.current?.answers[index] ?? '');
     }
   });
   app.addEventListener('submit', event => {
@@ -651,7 +701,7 @@
     const index = Number(option.dataset.answer);
     if (view === 'seat-trial') {
       const trial = visibleReview.records.current;
-      const answer = trial.original === null ? trial.draft : trial.current?.answers[index];
+      const answer = trial.coaching?.draft[index] ?? (trial.original === null ? trial.draft : trial.current?.answers[index]);
       if (answer !== option.value) return false;
       option.checked = false;
       changeSeatAnswer(index, '');
@@ -665,13 +715,14 @@
 
   app.addEventListener('keydown', event => {
     const option = event.target;
-    if (!['seat-trial', 'adaptive'].includes(view) || option.type !== 'radio' || option.dataset.answer === undefined || event.key !== ' ') return;
+    if (!['seat-trial', 'adaptive'].includes(view) || option.closest('[inert]') || option.type !== 'radio' ||
+        option.dataset.answer === undefined || event.key !== ' ') return;
     if (event.repeat || cancelSelectedChoice(option)) event.preventDefault();
   });
 
   app.addEventListener('click', event => {
     const option = event.target;
-    if (['seat-trial', 'adaptive'].includes(view) && option.type === 'radio' && option.dataset.answer !== undefined) {
+    if (['seat-trial', 'adaptive'].includes(view) && !option.closest('[inert]') && option.type === 'radio' && option.dataset.answer !== undefined) {
       cancelSelectedChoice(option);
       return;
     }

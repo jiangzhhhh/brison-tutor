@@ -53,6 +53,18 @@ window.EXERCISES = [
     path: 'exercises/grade-2/semester-1/chinese/reading-quest.html?mode=classified'
   },
   {
+    id: 'chinese-diagnostic',
+    storage: {
+      currentKey: 'brison-tutor:progress:chinese-diagnostic:v1', schemaVersion: 1,
+      bankVersion: '1.1', legacyPrefixes: ['brison-tutor:progress:chinese-diagnostic:']
+    },
+    grade: 2, semester: 1, subject: 'chinese',
+    title: '语文期末综合练习',
+    description: '打开接着答，答错逐步追问，随时查看学习情况。',
+    tags: ['期末', '连续练习', '题型分布'],
+    path: 'exercises/grade-2/semester-1/chinese/diagnostic.html'
+  },
+  {
     id: 'math-assessment',
     storage: {
       currentKey: 'brison-tutor:progress:math-assessment:v1', schemaVersion: 1,

@@ -1,7 +1,8 @@
 ((root, factory) => {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./math-assessment-bank.js'));
-  else root.MathSeatReview = factory(root.MathAssessmentBank);
-})(globalThis, bank => {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(require('./math-assessment-bank.js'), require('./math-review-guidance.js'), require('../../../../review-coaching.js'));
+  } else root.MathSeatReview = factory(root.MathAssessmentBank, root.MathReviewGuidance, root.ReviewCoaching);
+})(globalThis, (bank, guidance, coaching) => {
   'use strict';
 
   const version = 1;
@@ -141,7 +142,7 @@
   function finish(state, now = new Date().toISOString()) {
     const trial = state.current;
     const finding = trial && evaluate(trial);
-    if (!finding || trial.current) return null;
+    if (!finding || trial.current || (trial.coaching && !trial.coaching.done)) return null;
     trial.finding = finding;
     trial.finishedAt = now;
     state.history.push(trial);
@@ -185,6 +186,8 @@
       if (!checkStep(attempt, true)) return false;
       replay.attempts.push(attempt);
     }
+    if (trial.coaching !== undefined && (!coaching.valid(trial.coaching, coachingFor(replay)) ||
+        trial.current || (finished && !trial.coaching.done))) return false;
     if (!finished) return trial.finding === null && (trial.current === null || checkStep(trial.current, false));
     const finding = evaluate(replay);
     return trial.current === null && finding && trial.finding?.code === finding.code &&
@@ -197,6 +200,8 @@
       (data.current === null || validTrial(data.current, false));
   }
 
+  const coachingFor = trial => guidance.plan(questionFor(trial), stepsFor(trial), evaluate(trial), trial.attempts);
+
   return Object.freeze({ empty, start, startForQuestion, questionFor, stepsFor, evaluate, available, select, update, updateOriginal, complete, finish,
-    requestContext, validData });
+    requestContext, validData, coachingFor });
 });

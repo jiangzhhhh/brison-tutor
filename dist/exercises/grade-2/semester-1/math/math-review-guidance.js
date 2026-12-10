@@ -1,0 +1,111 @@
+((root, factory) => {
+  const guidance = factory();
+  if (typeof module === 'object' && module.exports) module.exports = guidance;
+  else root.MathReviewGuidance = guidance;
+})(globalThis, () => {
+  'use strict';
+
+  const byType = {
+    carry: '先把个位相加。满十就把一个十放到十位，个位留下还不到十的部分。',
+    borrow: '个位不够减时，从十位拿出一个十，换成十个一再减。十位也要少一个十。',
+    'same-add-sub': '先用手指指着最左边两个数算，再用刚算出的数和最后一个数算。',
+    'mixed-add-sub': '从左往右做。每算一步，先看清它前面是加号还是减号。',
+    product: '把算式想成几组一样多的东西。先说有几组、每组几个，再想对应的口诀。',
+    'missing-factor': '先试一个数，用乘法算出积，看是否符合原题的等号或大小要求。',
+    quotient: '想想哪两个乘数相乘能得到被除数，用这条乘法式检查。',
+    order: '圈出乘法或除法，先算这一块。再把得数带回去做加减。',
+    parentheses: '先遮住括号外面，只算括号里的两个数。再把括号当成一个数。',
+    array: '用手指沿一排数点，再逐排扫过去。留意哪一排多了或少了位置。',
+    comparison: '先找两个量里谁更大。把它们排齐，长出来的那一段就是相差的数量。',
+    'given-difference': '把题里已经知道的量当作起点，先看要找的量比这个起点多还是少。',
+    'equal-total': '先指出有几份，再指出每份几个。只有各份一样多，才按同一个数累加。',
+    'equal-share': '把东西一轮一轮分，每个人每轮都拿一样多。先数一个人拿到的数量。',
+    'equal-groups': '圈出每份要几个，再从总数里连续圈这样的整份。题目问的是圈出的份数。',
+    'two-step': '每发生一次变化，就在当时的数量上加或减。第二步接着用第一次的结果。',
+    'buy-together': '先把同一种东西算成一笔钱，再看还要买什么，或从所带的钱里扣什么。',
+    enough: '先划掉不能用的座位。把可用座位和需要坐下的人一一对上，恰好坐满也够。',
+    'unit-price': '先把两个包装换成同样多的物品来比。可以都换成一个物品的价钱。',
+    'length-unit': '想象一把短尺和一根一米长的尺子，再想哪个尺度和题里的物体接近。',
+    'length-convert': '先看每个数字后面跟着哪个长度单位。单位不同时，先换成同一种再算。',
+    ruler: '先沿两条虚线读出起点和终点。尺上量出来的是两条刻度之间的长度。',
+    angle: '想象有个直角贴住一条边，再看另一条边张开得更小、一样大还是更大。',
+    segments: '先沿图形的外边走一圈，再数里面单独画出的线。每条数过的线只记一次。',
+    intervals: '在纸上画几个点或一条绳。数清题目问的是点、两点之间的空当，还是切开的地方。',
+    clock: '先分清长针和短针。长针走过的是分钟，短针要看已经走过哪个整点。',
+    elapsed: '先画起点和终点。跨整点时，把到整点之前和之后的时间分开数。',
+    'time-convert': '1 小时是 60 分钟。把两边都改用小时或都改用分钟，再计算或比较。',
+    arrangement: '先固定第一项，把能跟它配的第二项逐一列完，再换第一项。',
+    view: '贴着题目指定的位置想象自己站在那里。面对面看时，左右顺序会调换。',
+    'within-twenty': '碰到快到十的数，可以先凑成十。十几减一位数时，也可以把十和几个一分开。',
+    'no-carry-borrow': '把个位和个位、十位和十位对齐。先算个位的结果，再算十位。',
+    'place-value': '同一个数字放在个位表示几个一，移到十位就表示几个十。',
+    'equation-relation': '先分清要求补哪个数，还是比较两边。求出的数可以放回原式验算。',
+    'number-pattern': '把相邻的两项排在一起，找每次增加或减少多少，再检查这条规律是不是一直成立。',
+    'minimum-needed': '先算能装满多少份。题目要求全部装完时，最后一份即使装不满也要算进去。',
+    'maximum-affordable': '只数钱够买或能够装满的整份。手里的余量要先和再来一份的数量比较。',
+    'reverse-operation': '从最后的数量往回走。最后加进去的要减掉，最后拿走的要加回来。',
+    'calculation-recovery': '分别读清错做的算式和应该做的算式。先从错的结果找回原数，再照原意算。',
+    'combined-constraints': '把题里的每一条要求分开检查。只符合其中一条的方案先划掉。',
+    'cycle-position': '先找每组怎样重复。把完整重复的组圈起来，组后剩下的部分再从下一组开头数。',
+    'state-tracking': '按事情发生的顺序记数量。东西移出的一边减少，移进的一边增加。',
+    'select-conditions': '先圈住题目问的对象和条件，再在原文或表格里找同时对得上的数。',
+    'nested-groups': '先说清在数哪一层。先数有多少个小组，再看每个小组里有几个。',
+    'problem-target': '先说清最后要填的是总数、差还是剩余。只用和这个问题有关的数据。',
+    direction: '先把自己放在题目指定的地点，再对照图上的北。返回时，先倒走最后一段。',
+    classification: '先找这一问按什么分类。要合并同一类，就顺着同一行或同一列读数。',
+    'logic-deduction': '依次检查看到的条件排除了哪些情况。先留下仍然有可能的选项。',
+    optimization: '挑两个可能的做法比一比，想想交换顺序或换一个位置会不会更省。',
+    'sum-and-difference': '先画两条长短不一的线。对齐它们，找两边相同的部分和多出来的那一段。'
+  };
+
+  const byStep = {
+    regrouping: '只看两个数的个位。加起来到十就进位，原来的个位不够减就退位。',
+    'ones-digit': '只计算个位。如果加出十几个，个位只留下几个一。如果借了十，要把它加到原个位里再减。',
+    'first-operation': '用纸遮住后面一段，只保留这一问要先算的那部分。',
+    'ruler-start': '沿铅笔左端的虚线往下看，找到虚线正对的数字。',
+    'ruler-end': '沿铅笔右端的虚线往下看，找到虚线正对的数字。',
+    'read-minute': '用手指从 12 开始顺着长针走。每个大格是 5 分钟，小格再一个一个数。',
+    'read-hour': '只看短针。夹在两个数字之间时，读它刚走过的那个数字。',
+    'round-up': '题目说要全部装下。看手里有没有余下的东西，再决定还需要几份。',
+    'round-down': '对照余下的量和装满一份要用的量。只有够凑满才多算一份。',
+    'flag-groups': '先用每组的面数一直圈整组。下一组圈不满时，没圈进去的就是剩下的面数。',
+    'full-group-reds': '先忽略没排满的那一组。只用完整组数和每组红旗数。',
+    'remaining-reds': '照题目的一组顺序画彩旗，红旗画红点，蓝旗画空圈。只数前面剩下的那几面。',
+    'combine-reds': '这一步只合计两部分的红旗。蓝旗和组数都不用加进去。',
+    'table-count': '用手指点桌子。桌子打了叉就跳过，只数能用的桌子。',
+    expression: '先想能用的桌子有几张，每张有几个座位。相同的座位数要按桌数重复相加。',
+    calculation: '把选好的算式读成几组一样多，再用口诀验算一次。',
+    comparison: '把每个新来的人和一个空位对起来。一个都没多出来，可以是恰好坐满。',
+    free: '从可用座位里先划掉已经有人坐的，没划掉的才是空座。',
+    shortage: '先让新来的人占用所有空座。剩下还没坐下的人，就是缺少的座位数。'
+  };
+
+  function plan(question, steps, finding, attempts) {
+    if (!finding || finding.code === 'original-correct') return null;
+    const last = attempts.at(-1);
+    const step = steps.find(step => step.id === finding.stepId);
+    if (finding.code === 'needs-retest' && last?.stepId === 'retry' && last.correct.every(Boolean)) return null;
+    const practice = step ?? question;
+    const independent = attempts.find(attempt => attempt.stepId === practice.id);
+    const fields = practice.fields.filter((field, index) => !independent || independent.correct[index] === false);
+    if (!fields.length) return null;
+    const validField = (field, value) => typeof value === 'string' && (field.options ?
+      value === '' || field.options.includes(value) : value.length <= 3);
+    const mark = (field, value) => field.options ? field.expected === value :
+      /^\d+$/u.test(value.normalize('NFKC').trim()) && Number(value.normalize('NFKC').trim()) === field.expected;
+    const hint = byStep[finding.code] ?? byStep[finding.stepId] ?? byType[question.typeId];
+    const prompt = fields.length < practice.fields.length ? `这次只填「${fields.map(field => field.label).join('、')}」。` :
+      practice.id === 'retry' ? '按这个方法，再算一次。' : practice.prompt;
+    return {
+      step: { ...practice, prompt, fields },
+      hint, explanation: question.explanation,
+      empty: fields.map(() => ''),
+      valid: value => Array.isArray(value) && value.length === fields.length && fields.every((field, i) => validField(field, value[i])),
+      ready: value => value.every(text => text.trim()),
+      correct: value => fields.every((field, i) => mark(field, value[i])),
+      expected: fields.map(field => String(field.expected)).join('、')
+    };
+  }
+
+  return Object.freeze({ plan, hints: byType });
+});

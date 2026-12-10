@@ -326,9 +326,12 @@
         const width = rest + 1;
         const red = reverse ? '最后两个' : '最前两个';
         const start = width * cycles + rest;
-        const expected = cycles * 2 + (reverse ? 1 : 2);
+        const fullRed = cycles * 2;
+        const remainderRed = reverse ? 1 : 2;
+        const flagGroups = { width, total: start, full: cycles, remainder: rest, fullRed, remainderRed };
         return result(`彩旗每 ${width} 面组成一组，每组${red}是红旗，其余是蓝旗。从头数前 ${start} 面中有多少面红旗？`,
-          expected, `完整的 ${cycles} 组有 ${cycles * 2} 面红旗，最后数过的 ${rest} 面里有 ${reverse ? 1 : 2} 面红旗。`, '红旗数量');
+          fullRed + remainderRed, `完整的 ${cycles} 组有 ${fullRed} 面红旗，最后数过的 ${rest} 面里有 ${remainderRed} 面红旗。`,
+          '红旗数量', { flagGroups });
       }, true);
 
     add('state-tracking', 'transfer-containers', '一个容器把物品移给另一个', [range(15, 33), range(11, 31), range(4, 12), bits],

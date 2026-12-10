@@ -297,14 +297,18 @@
       scenario: question.scenario, prompt: question.prompt };
   }
 
+  const questionReviews = round => new Map(round.adaptive?.questionReview?.history.map(trial => [trial.questionId, {
+    review: trial.finding, assisted: trial.coaching?.done ? { correct: trial.coaching.result.correct } : undefined
+  }]));
+
   function adaptiveEvidence(round) {
-    const reviews = new Map(round.adaptive.questionReview?.history.map(trial => [trial.questionId, trial.finding]));
+    const reviews = questionReviews(round);
     return round.questionIds.slice(0, round.current).map(id => {
       const question = bank.getQuestion(id);
       const answer = round.answers[id];
       return { ...describeQuestion(id),
         fields: question.fields.map(({ label, expected }, index) => ({ label, expected, answer: answer[index] })),
-        status: grade(question, answer), review: reviews.get(id) };
+        status: grade(question, answer), ...reviews.get(id) };
     });
   }
 
@@ -625,13 +629,13 @@
     for (let index = rounds.length - 1; index >= 0 && recent.length < limit; index--) {
       const round = rounds[index];
       const ids = round.mode === 'adaptive' ? round.questionIds.slice(0, round.current) : round.questionIds;
-      const reviews = new Map(round.adaptive?.questionReview?.history.map(trial => [trial.questionId, trial.finding]));
+      const reviews = questionReviews(round);
       for (let pos = ids.length - 1; pos >= 0 && recent.length < limit; pos--) {
         const id = ids[pos];
         const question = bank.getQuestion(id);
         const answer = round.answers[id];
         const status = grade(question, answer);
-        if (status !== 'blank') recent.push({ ...describeQuestion(id), status, review: reviews.get(id),
+        if (status !== 'blank') recent.push({ ...describeQuestion(id), status, ...reviews.get(id),
           fields: question.fields.map(({ label, expected }, fieldIndex) => ({ label, expected, answer: answer[fieldIndex] })) });
       }
     }

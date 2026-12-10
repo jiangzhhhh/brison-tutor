@@ -106,6 +106,55 @@ test('同一组参数把最少盒数的错误区分到乘法、处理剩余或�
   }
 });
 
+test('前 23 面彩旗分组、整组红旗、剩余红旗和合计可分别归因', () => {
+  const id = 'cycle-position:param-v1:count-through-position:5-3-0';
+  const flow = [
+    ['flag-groups', ['5', '3']],
+    ['full-group-reds', ['10']],
+    ['remaining-reds', ['2']],
+    ['retry', ['12']]
+  ];
+  const findings = ['flag-groups', 'full-group-reds', 'remaining-reds', 'combine-reds', 'needs-retest'];
+  for (const [wrongAt, finding] of findings.entries()) {
+    const state = model.emptyState();
+    const round = state.draft = model.startStream(null, [], options);
+    round.questionIds = [id];
+    round.answers[id] = ['10'];
+    assert.ok(model.confirmAdaptive(round));
+    const records = model.pendingReview(round);
+    const trial = records.current;
+    for (const [index, [step, expected]] of flow.entries()) {
+      answer(trial, step, definition => {
+        assert.deepEqual(correct(definition), expected);
+        return index === wrongAt ? expected.map((value, field) => field ? value : '0') : expected;
+      });
+      if (index === wrongAt) break;
+    }
+    assert.ok(review.finish(records, now));
+    assert.equal(trial.finding.code, finding);
+    assert.deepEqual(trial.original, ['10']);
+    assert.ok(model.validData(roundTrip(state)));
+    assert.equal(model.adaptiveRequest(round, [], options).answers[0].review.code, finding);
+  }
+  const reverse = review.startForQuestion('cycle-position:param-v1:count-through-position:5-3-1', ['10'], now);
+  const tail = review.stepsFor(reverse).find(step => step.id === 'remaining-reds');
+  assert.deepEqual(correct(tail), ['1']);
+});
+
+test('旧版彩旗追问的重答草稿和已归档结果仍能按原定义读取', () => {
+  const id = 'cycle-position:param-v1:count-through-position:5-3-0';
+  const base = { version: 1, questionId: id, original: ['10'], startedAt: now, finishedAt: null,
+    current: { stepId: 'retry', source: 'local', answers: ['12'] }, finding: null,
+    attempts: [{ stepId: 'period-length', source: 'local', answers: ['4'], correct: [true] }] };
+  const saved = roundTrip({ current: base, history: [] });
+  assert.ok(review.validData(saved));
+  assert.ok(review.complete(saved.current));
+  assert.ok(review.finish(saved, now));
+  assert.deepEqual(saved.history[0].finding, { code: 'needs-retest', label: '需要换数字复测',
+    status: 'unresolved', stepId: 'retry', corrected: true });
+  assert.ok(review.validData(roundTrip(saved)));
+});
+
 test('读尺子可以先查任一端，读数都对再判断是否会相减', () => {
   const records = review.empty();
   const trial = records.current = review.startForQuestion('ruler:param-v1:offset-mark:3-9', ['9'], now);
