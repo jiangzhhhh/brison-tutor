@@ -359,7 +359,8 @@ async function guidedAge(browser, help) {
   assert.equal(finalStep.overflow, false);
   assert.match(await browser.evaluate(() => document.querySelector('.seat-slide:last-child .question').textContent), /12.*8|8.*12/s);
   await submit(browser, ['4']);
-  const retest = await until(browser, state => state.original && state.title === '换题复测' && state.id !== id, '没有直接切到换数字复测');
+  const retest = await until(browser, state => state.original && state.title === '换题复测' && state.id !== id &&
+    state.history.at(-1)?.questionId === id, '没有保存年龄题复盘并切到换数字复测');
   assert.equal(bank.getQuestion(retest.id).form, 'age-difference');
   assert.deepEqual(retest.history.at(-1).attempts.map(attempt => attempt.stepId), ['age-bar-gap', 'age-bar-gap', 'age-bar-unit', 'age-bar-unit', 'retry']);
   assert.equal(retest.history.at(-1).trigger, help ? 'help' : undefined);
