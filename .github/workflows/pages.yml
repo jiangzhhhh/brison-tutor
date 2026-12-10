@@ -53,10 +53,22 @@ jobs:
             --connect-timeout 10 --max-time 90 --output "$archive" \
             "https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VERSION/linux64/chrome-headless-shell-linux64.zip"
           unzip -q "$archive" -d "$RUNNER_TEMP"
+          sudo install -d /opt/brison-ci
+          sudo cp -R "$RUNNER_TEMP/chrome-headless-shell-linux64" /opt/brison-ci/
+          sudo chmod -R go-w /opt/brison-ci/chrome-headless-shell-linux64
       - name: Run browser regression tests
         env:
-          CHROME_BIN: ${{ runner.temp }}/chrome-headless-shell-linux64/chrome-headless-shell
+          CHROME_BIN: /opt/brison-ci/chrome-headless-shell-linux64/chrome-headless-shell
         run: |
+          # Ubuntu 仅允许此路径的浏览器使用用户命名空间，保留 Chrome 沙箱。
+          profile="$RUNNER_TEMP/brison-ci-chrome.apparmor"
+          cat > "$profile" <<EOF
+          abi <abi/4.0>,
+          profile brison-ci-chrome $CHROME_BIN flags=(unconfined) {
+            userns,
+          }
+          EOF
+          sudo apparmor_parser -r "$profile"
           "$CHROME_BIN" --version
           node --test tests/math-review-browser.test.cjs
       - name: Configure Pages
