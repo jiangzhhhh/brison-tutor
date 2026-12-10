@@ -20,12 +20,12 @@ const sample = (type, variant, position = options.random()) => variant.seat ?
   bank.seating.generate(variant.seat, { relation: variant.relation, random: () => position }) :
   bank.variants.generate(type.id, { form: variant.form, random: () => position });
 
-function answer(trial, id, pick, source = 'local') {
-  const step = review.available(trial).find(candidate => candidate.id === id);
+function answer(trial, id, pick, source = 'local', protocol = review) {
+  const step = protocol.available(trial).find(candidate => candidate.id === id);
   assert.ok(step, id);
-  assert.ok(review.select(trial, id, source));
-  pick(step).forEach((value, index) => assert.ok(review.update(trial, index, value)));
-  assert.ok(review.complete(trial));
+  assert.ok(protocol.select(trial, id, source));
+  pick(step).forEach((value, index) => assert.ok(protocol.update(trial, index, value)));
+  assert.ok(protocol.complete(trial));
 }
 
 test('覆盖所有题型和问法，每道题至少有一条可判分的专项追问', () => {
@@ -335,6 +335,74 @@ test('综合练习完成追问后先排同问法复测，同时保留同类题�
     assert.ok(model.validData(roundTrip(state)));
   }
 });
+
+for (const [name, initialId, archive, useAgent] of [
+  ['钟面', 'clock:param-v1:later-same-hour:3-40-5', false, false],
+  ['座位', 'enough:seat-v1:compare:3-2-0-0-4', true, true]
+]) {
+  test(`${name}连续答错后穿插三道别题，再换数字独立复测`, () => {
+    let state = model.emptyState();
+    const round = state.draft = model.startStream(null, [], options);
+    const first = bank.getQuestion(initialId);
+    const form = bank.describeForm(first).form;
+    const prefix = archive ? bank.types.filter(type => type.id !== first.typeId).slice(0, 22).map(type => type.ids[0]) : [];
+    round.questionIds = [...prefix, first.id];
+    round.current = prefix.length;
+    round.answers = Object.fromEntries(prefix.map(id => [id, correct(bank.getQuestion(id))]));
+    const current = () => bank.getQuestion(state.draft.questionIds[state.draft.current]);
+    const submit = values => {
+      state.draft.answers[current().id] = values;
+      assert.ok(model.confirmAdaptive(state.draft));
+    };
+    const advance = () => {
+      model.archiveStream(state, '2026-12-10T00:05:00.000Z');
+      const { draft, history } = state;
+      model.refillAdaptive(draft, history, options);
+      const request = model.adaptiveRequest(draft, history, options);
+      const otherIds = request.candidates.filter(item => bank.getQuestion(item.id).typeId !== first.typeId)
+        .slice(0, request.slots).map(item => item.id);
+      assert.ok(model.applyAdaptivePlan(draft, request, useAgent ? { action: 'continue', ids: otherIds } : undefined));
+    };
+    const finishWrong = () => {
+      const question = current();
+      submit(wrong(question));
+      const records = model.pendingReview(state.draft);
+      const protocol = question.scenario ? seat : review;
+      answer(records.current, protocol.available(records.current)[0].id, wrong, 'local', protocol);
+      assert.notEqual(finishAfterGuidance(protocol, records, now), false);
+      return records.history.at(-1);
+    };
+    assert.ok(model.scheduleReviewRetest(state, finishWrong(), options));
+    advance();
+    const second = current();
+    assert.equal(bank.describeForm(second).form, form);
+    assert.notEqual(second.id, first.id);
+    assert.equal(model.scheduleReviewRetest(state, finishWrong(), options), false);
+    advance();
+    if (archive) assert.equal(state.history.length, 1);
+    for (let index = 0; index < 3; index++) {
+      assert.notEqual(current().typeId, first.typeId, '复测必须遵守同类题间隔');
+      submit(correct(current()));
+      if (!archive && index === 0) {
+        const request = model.adaptiveRequest(state.draft, state.history, options);
+        assert.ok(request.candidates.some(item => item.form === form && item.reviewUse === 'same-form'),
+          '穿插题答完后仍有待复测的同一问法');
+      }
+      advance();
+      if (index === 0) {
+        state = roundTrip(state);
+        assert.ok(model.validData(state));
+      }
+    }
+    const retest = current();
+    assert.equal(bank.describeForm(retest).form, form, '间隔满足后立即回到待复测的同一问法');
+    assert.ok(![first.id, second.id].includes(retest.id));
+    submit(correct(retest));
+    const request = model.adaptiveRequest(state.draft, state.history, options);
+    assert.ok(!request.candidates.some(item => item.form === form && item.reviewUse === 'same-form'));
+    assert.ok(model.validData(roundTrip(state)));
+  });
+}
 
 test('旧版最少盒数分别保留乘法、处理剩余或证据不足的判定', () => {
   const question = bank.getQuestion('minimum-needed:param-v1:all-with-extra:5-5-2-0');

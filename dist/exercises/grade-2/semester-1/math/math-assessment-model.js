@@ -303,10 +303,10 @@
       assisted: trial.coaching?.done ? { correct: trial.coaching.result.correct } : undefined });
     const reviews = new Map(round.adaptive?.questionReview?.history.map(trial => [trial.questionId, details(trial, trial.finding)]));
     for (const trial of round.adaptive?.seatReview?.history ?? []) {
-      if (trial.trigger !== 'help') continue;
+      if (trial.trigger !== 'help' && !isStream(round)) continue;
       const step = seatReview.stepsFor(trial).find(item => item.id === trial.finding.stepId);
       reviews.set(trial.questionId, details(trial, { ...trial.finding, label: step?.title ?? '需要换数字复测',
-        status: step ? 'observed' : 'unresolved' }));
+        status: step && trial.finding.code !== 'needs-retest' ? 'observed' : 'unresolved' }));
     }
     return reviews;
   }
@@ -378,16 +378,12 @@
     return counts;
   }
 
-  function streamChoices(type, { counts, previous, retest, seen, exclude, diagnostic, random, purposes }) {
+  function streamChoices(type, { counts, retests, seen, exclude, diagnostic, random, purposes }) {
     const choices = [];
     const forms = shuffle(bank.formsFor(type.id), random);
     const visits = variant => counts.get(`${type.id}:${variant.form}`)?.total ?? 0;
-    forms.sort((a, b) => visits(a) - visits(b));
-    const previousForm = previous && bank.describeForm(previous)?.form;
-    if (retest && type.id === previous.typeId) {
-      const index = forms.findIndex(variant => variant.form === previousForm);
-      if (index > 0) forms.unshift(...forms.splice(index, 1));
-    }
+    const previousFor = variant => retests.get(`${type.id}:${variant.form}`)?.question;
+    forms.sort((a, b) => Number(Boolean(previousFor(b))) - Number(Boolean(previousFor(a))) || visits(a) - visits(b));
     if (type.id === 'enough' && diagnostic.issue) {
       const issue = diagnostic.issue;
       const followups = adaptiveSeatingChoices(bank.getQuestion(issue.id), seen, exclude, random, issue.finding);
@@ -396,9 +392,7 @@
     }
     let generated = 0;
     for (const variant of forms) {
-      const sameForm = retest && variant.form === previousForm;
-      const question = generateForm(type.id, variant, { seen, exclude, random,
-        previous: sameForm ? previous : undefined });
+      const question = generateForm(type.id, variant, { seen, exclude, random, previous: previousFor(variant) });
       if (!question) continue;
       choices.push(question.id);
       exclude.push(question);
@@ -423,6 +417,11 @@
     const latestInStream = streaming ? new Map(evidence.map(item => [bank.getQuestion(item.id).typeId, item.status])) : null;
     const forms = streaming ? confirmedForms(history, evidence) : null;
     const shown = streaming ? round.questionIds.map(bank.getQuestion) : null;
+    const retests = streaming ? pendingStreamRetests(round, history) : new Map();
+    for (const question of shown?.slice(round.current, fixed) ?? []) {
+      const key = reviewFormKey(question);
+      if (isRetestVariant(retests.get(key)?.question, question)) retests.delete(key);
+    }
     const lastEvidence = evidence.at(-1) ?? recentAnswers?.at(-1);
     const last = lastEvidence?.id;
     const lastType = last ? bank.getQuestion(last).typeId : null;
@@ -444,7 +443,7 @@
     const previous = bank.getQuestion(last);
     const choices = types.filter(type => eligible(type.id)).flatMap(type => {
       if (streaming) {
-        return streamChoices(type, { counts: forms, previous, retest: lastType === type.id && lastNeedsPractice,
+        return streamChoices(type, { counts: forms, retests,
           seen: [...byType[type.id].lastSeen.keys()].map(bank.getQuestion),
           exclude: shown.filter(question => question.typeId === type.id), diagnostic, random, purposes });
       }
@@ -476,7 +475,6 @@
       for (const candidate of candidates) candidate.coverage = !locked.has(bank.getQuestion(candidate.id).typeId);
     }
     if (streaming) {
-      const retest = lastEvidence;
       for (const candidate of candidates) {
         const question = bank.getQuestion(candidate.id);
         const variant = bank.describeForm(question);
@@ -488,13 +486,15 @@
           candidate.formWrong = counts.wrong;
           candidate.formLatest = counts.latest;
         }
-        if (retest?.review && retest.type === candidate.type && retest.form === candidate.form) {
-          candidate.retestFinding = retest.review.label;
+        const pending = retests.get(reviewFormKey(question));
+        if (isRetestVariant(pending?.question, question)) {
+          candidate.retestFinding = pending.finding.label;
+          if (pending.question.id !== last) candidate.deferredRetestOf = pending.question.id;
           candidate.reviewUse = 'same-form';
-        } else if (retest?.review?.status === 'observed' && retest.type === candidate.type && !question.scenario) {
-          const step = questionReview.diagnosticStep(question, retest.review.stepId);
-          if (step?.title === retest.review.label) {
-            candidate.retestFinding = retest.review.label;
+        } else if (lastEvidence?.review?.status === 'observed' && lastEvidence.type === candidate.type && !question.scenario) {
+          const step = questionReview.diagnosticStep(question, lastEvidence.review.stepId);
+          if (step?.title === lastEvidence.review.label) {
+            candidate.retestFinding = lastEvidence.review.label;
             candidate.reviewUse = 'changed-form';
           }
         }
@@ -525,16 +525,24 @@
 
   function spaceStreamQuestions(request, preferred) {
     const { window, maxPerType, recentTypes } = request.typeSpacing;
-    const types = new Map(request.candidates.map(item => [item.id, item.type]));
-    const queue = [...new Set([...preferred, ...types.keys()])];
+    const candidates = new Map(request.candidates.map(item => [item.id, item]));
+    const queue = [...new Set([...preferred, ...candidates.keys()])];
     const recent = [...recentTypes];
     const selected = [];
+    const scheduled = new Set();
+    const fits = id => recent.filter(type => type === candidates.get(id).type).length < maxPerType;
     while (selected.length < request.slots) {
-      const index = queue.findIndex(id => recent.filter(type => type === types.get(id)).length < maxPerType);
+      const retestIndex = queue.findIndex(id => {
+        const { deferredRetestOf } = candidates.get(id);
+        return deferredRetestOf && !scheduled.has(deferredRetestOf) && fits(id);
+      });
+      const index = retestIndex < 0 ? queue.findIndex(fits) : retestIndex;
       if (index < 0) break;
       const [id] = queue.splice(index, 1);
+      const { deferredRetestOf, type } = candidates.get(id);
+      if (deferredRetestOf) scheduled.add(deferredRetestOf);
       selected.push(id);
-      recent.push(types.get(id));
+      recent.push(type);
       if (recent.length >= window) recent.shift();
     }
     return selected;
@@ -566,11 +574,6 @@
     const queue = request.candidates.filter(item => !ids.includes(item.id));
     const groups = new Set(request.candidates.filter(item => ids.includes(item.id)).map(item => item.group));
     let retestScheduled = request.candidates.some(item => item.reviewUse === 'same-form' && ids.includes(item.id));
-    const shown = bank.getQuestion(request.current);
-    const latest = request.answers.at(-1) ?? request.recentAnswers?.at(-1);
-    if (shown && latest?.review && typesById.get(shown.typeId).title === latest.type && bank.describeForm(shown)?.form === latest.form) {
-      retestScheduled = true;
-    }
     while (ids.length < request.slots && queue.length) {
       const rank = item => Number(!groups.has(item.group)) + (request.streaming ?
         4 * Number(item.coverage) + 2 * Number(item.formCoverage) + 7 * Number(!retestScheduled && item.reviewUse === 'same-form') : 0);
@@ -654,13 +657,47 @@
 
   const meaning = question => JSON.stringify([question.prompt, question.diagram, question.fields.map(field => field.expected)]);
 
+  function reviewFormKey(question) {
+    const form = bank.describeForm(question);
+    if (form) return `${question.typeId}:${form.form}`;
+  }
+
+  function isRetestVariant(previous, question) {
+    if (!previous || previous.id === question.id || reviewFormKey(previous) !== reviewFormKey(question)) return false;
+    const seat = bank.seating.scenarioFor(previous);
+    if (seat) return bank.seating.numberKey(seat) !== bank.seating.numberKey(bank.seating.scenarioFor(question));
+    return meaning(question) !== meaning(previous) && (!difference.supports(previous) ||
+      (question.parameters[2] === previous.parameters[2] &&
+        question.fields.every((field, index) => field.expected !== previous.fields[index].expected)));
+  }
+
+  function pendingStreamRetests(round, history) {
+    const pending = new Map();
+    // 只由已提交的独立作答和已完成的复盘更新待复测，归档和穿插题不会丢掉它。
+    for (const batch of [...history, round].filter(isStream)) {
+      const reviews = questionReviews(batch);
+      for (const id of batch.questionIds.slice(0, batch.current)) {
+        const question = bank.getQuestion(id);
+        const key = reviewFormKey(question);
+        if (!key) continue;
+        const finding = reviews.get(id)?.review;
+        if (finding) pending.set(key, { question, finding });
+        else if (isRetestVariant(pending.get(key)?.question, question) && grade(question, batch.answers[id]) !== 'blank') {
+          pending.delete(key);
+        }
+      }
+    }
+    return pending;
+  }
+
+  function isReviewRetest(state, question) {
+    const prior = pendingStreamRetests(state.draft, state.history).get(reviewFormKey(question));
+    return isRetestVariant(prior?.question, question);
+  }
+
   function generateForm(type, variant, { random, seen = [], exclude = [], previous }) {
     if (variant.seat) return bank.seating.generate(variant.seat, { relation: variant.relation, seen, exclude, random });
-    const accept = !previous ? undefined : question => meaning(question) !== meaning(previous) &&
-      (!difference.supports(previous) || (
-        (question.parameters[0] !== previous.parameters[0] || question.parameters[1] !== previous.parameters[1]) &&
-        question.parameters[2] === previous.parameters[2] &&
-        question.fields.every((field, index) => field.expected !== previous.fields[index].expected)));
+    const accept = previous && (question => isRetestVariant(previous, question));
     return bank.variants.generate(type, { form: variant.form, random, seen, exclude, accept });
   }
 
@@ -1048,5 +1085,5 @@
     profile, plan, seatDiagnostic, startRound, promoteDraft, submit, validData, validTimestamp, validAnswer, recordActivity, recordProbe, probeStatus,
     adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, refillAdaptive, confirmAdaptive, finishAdaptive,
     isStream, startStream, archiveStream, practiceContext, pendingReview, requestReview,
-    previousPractice, scheduleReviewRetest });
+    previousPractice, isReviewRetest, scheduleReviewRetest });
 });

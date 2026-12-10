@@ -188,10 +188,7 @@
       return;
     }
     const number = state.history.filter(model.isStream).reduce((count, item) => count + item.current, round.current + 1);
-    const previous = model.previousPractice(state);
-    const priorQuestion = previous && bank.getQuestion(previous.id);
-    const retest = previous?.retest && question.typeId === priorQuestion.typeId &&
-      bank.describeForm(question)?.form === bank.describeForm(priorQuestion)?.form;
+    const retest = model.isReviewRetest(state, question);
     const title = retest ? '换题复测' : `第 ${number} 题`;
     mount(card(`${practiceHeading(title, adaptiveQuestionSource(round))}${questionText(question)}
       <form id="adaptive-answer-form">${answerFields(question, round.answers[question.id] ?? model.emptyAnswers(question))}
