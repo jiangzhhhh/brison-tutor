@@ -134,7 +134,8 @@ async function startBrowser(t) {
     await evaluate(({ key, record }) => localStorage.setItem(key, JSON.stringify(record)), { key, record });
     await load('Page.reload');
   }
-  return { seed, reload: () => load('Page.reload'), evaluate };
+  const open = path => load('Page.navigate', { url: new URL(path, url).href });
+  return { seed, reload: () => load('Page.reload'), evaluate, open };
 }
 
 async function pageState(browser) {
@@ -159,6 +160,7 @@ async function pageState(browser) {
       position: text(slide?.querySelector('.review-rectangle-position')),
       shape: shape?.getAttribute('aria-label'),
       equation: text(slide?.querySelector('.age-equation')),
+      walkthrough: Boolean(why),
       clipped: Boolean(why && why.getBoundingClientRect().bottom > slide.getBoundingClientRect().bottom + 1),
       overflow: document.documentElement.scrollWidth > innerWidth + 1 ||
         [...(slide?.querySelectorAll('.review-allocation-panel') ?? [])].some(panel => panel.scrollWidth > panel.clientWidth + 1),
@@ -204,7 +206,7 @@ async function until(browser, predicate, message) {
 
 async function finishReview(browser, id, answer) {
   const former = bank.getQuestion(id);
-  await click(browser, '#seat-confirm');
+  if ((await pageState(browser)).title !== '按提示试一次') await click(browser, '#seat-confirm');
   await until(browser, state => state.title === '按提示试一次', '图解后没有进入提示重答');
   await submit(browser, [answer]);
   await until(browser, state => state.title === '看一看' && state.review?.coaching?.result?.correct, '提示重答未正确判分');
@@ -281,4 +283,125 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
     await t.test(`${width}px 添桌`, () => tables(browser, width));
   }
   await t.test('320px 每桌 9 个座位', () => tables(browser, 320, 9));
+  await t.test('数学书架和长度专项保留独立草稿、追问和换题复测', () => focusedLength(browser));
+  await t.test('专项菜单下能编除法题、分步做算式、继续数位练习', () => focusedSkills(browser));
 });
+
+async function focusedLength(browser) {
+  const mixed = 'minimum-needed:param-v1:add-capacity:5-2-7-1';
+  await browser.seed(mixed, 320);
+  await browser.evaluate(() => {
+    const input = document.querySelector('#adaptive-answer-form input');
+    input.value = '1';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await until(browser, state => state.currentAnswers[mixed]?.[0] === '1', '综合题草稿未保存');
+  await browser.open('/index.html#grade=2&semester=1&subject=math');
+  const cards = await browser.evaluate(() => [...document.querySelectorAll('#results h3')].map(node => node.textContent));
+  assert.deepEqual(cards, ['数学期末综合练习', '数学思维']);
+  const assessmentLink = await browser.evaluate(() => document.querySelector('#results .start').href);
+  await browser.open(assessmentLink);
+  await click(browser, '#practice-link');
+  const menu = await waitFor(() => browser.evaluate(() => {
+    const groups = [...document.querySelectorAll('.practice-topics')];
+    return groups.length && { sizes: groups.map(group => group.children.length), fits: document.documentElement.scrollWidth <= innerWidth + 1 };
+  }), '专项练习菜单未显示');
+  assert.deepEqual(menu.sizes, [10, 5, 3]);
+  assert.ok(menu.fits, '窄屏专项菜单不应横向溢出');
+  await click(browser, '[href="#practice/length-ruler"]');
+  let state = await until(browser, state => state.original && state.id?.startsWith('ruler:'), '刻度尺专项未出题');
+  if (bank.getQuestion(state.id).form !== 'rope-path') {
+    const first = bank.getQuestion(state.id);
+    await submit(browser, first.fields.map(field => String(field.expected)), true);
+    state = await until(browser, state => state.id !== first.id && state.original, '尺子专项没有继续出题');
+  }
+  const original = bank.getQuestion(state.id);
+  assert.equal(original.form, 'rope-path');
+  assert.equal(await browser.evaluate(() => Boolean(document.querySelector('.ruler-diagram .ruler-scale'))), true);
+  await submit(browser, ['0'], true);
+  await until(browser, state => state.review?.current, '长度题答错后没有子题');
+  await click(browser, '#practice-link');
+  await waitFor(() => browser.evaluate(() => document.querySelectorAll('.practice-topics').length === 3), '未回到专项菜单');
+  await click(browser, '.practice-group + .actions > a');
+  const resumed = await until(browser, state => state.original && state.id === mixed, '恢复综合题失败');
+  assert.equal(resumed.currentAnswers[mixed][0], '1');
+  await click(browser, '#practice-link');
+  await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('[href="#practice/length-ruler"]'))), '专项菜单未返回');
+  await click(browser, '[href="#practice/length-ruler"]');
+  await until(browser, state => state.review?.questionId === original.id && state.review?.current, '切换后长度题追问未恢复');
+  await browser.reload();
+  await until(browser, state => state.review?.questionId === original.id && state.review?.current, '刷新后长度题追问未恢复');
+  await submit(browser, ['0']);
+  await until(browser, state => state.walkthrough, '长度题错答后没有讲解');
+  for (let step = 0; (await pageState(browser)).walkthrough; step++) {
+    assert.ok(step < 5, '讲解没有走到提示重答');
+    await click(browser, '#seat-confirm');
+  }
+  await until(browser, state => state.title === '按提示试一次', '长度题没有出现提示重答');
+  await finishReview(browser, original.id, String(original.fields[0].expected));
+  await click(browser, '#learning-status-link');
+  const resumeHref = await waitFor(() => browser.evaluate(() => location.hash === '#learning-status' &&
+    document.querySelector('#assessment .primary.route-link')?.getAttribute('href')),
+    '学习情况未提供续练');
+  assert.equal(resumeHref, '#practice/length-ruler');
+  await click(browser, '#practice-link');
+  await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('[href="#practice/minimum-needed"]'))), '专项菜单未返回');
+  await click(browser, '[href="#practice/minimum-needed"]');
+  await until(browser, state => state.original && state.id?.startsWith('minimum-needed:'), '应用题专项未出题');
+  await click(browser, '#practice-link');
+  await waitFor(() => browser.evaluate(() => document.querySelectorAll('.practice-topics').length === 3), '未回到专项菜单');
+}
+
+async function focusedSkills(browser) {
+  const links = await browser.evaluate(() => [...document.querySelectorAll('.practice-group:last-of-type a')].map(node => node.href));
+  assert.equal(links.length, 3);
+  const [compose, order, digits] = links;
+  await browser.open(compose);
+  assert.equal(await browser.evaluate(() => document.querySelectorAll('#category-options details').length), 1);
+  await click(browser, '[data-question-id="compose-example"]');
+  await browser.evaluate(() => {
+    const question = window.ArithmeticBank.example;
+    for (const [index, field] of question.fields.entries()) {
+      const options = [...document.querySelectorAll('#fields fieldset')][index].querySelectorAll('.option');
+      for (const id of field.correct) {
+        const text = field.options.find(option => option.id === id).label;
+        [...options].find(button => {
+          const label = button.querySelector('[data-pinyin]').cloneNode(true);
+          label.querySelectorAll('rt,rp').forEach(node => node.remove());
+          return label.textContent === text;
+        }).click();
+      }
+    }
+    document.getElementById('submit').click();
+  });
+  assert.equal(await browser.evaluate(() => document.querySelector('#feedback [data-correct="false"]') === null && !document.getElementById('feedback').hidden), true);
+  const back = await browser.evaluate(() => document.querySelector('nav a[href$="#practice"]').href);
+  await browser.open(back);
+  await browser.open(order);
+  assert.equal(await browser.evaluate(() => document.querySelectorAll('#category-options details').length), 5);
+  await click(browser, '[data-question-id="mul-first-2"]');
+  await click(browser, '.operator-row button:last-of-type');
+  await click(browser, '#submit');
+  assert.equal(await browser.evaluate(() => document.querySelector('#original-expression u').textContent), '3×5');
+  const chooseNumber = value => browser.evaluate(value => {
+    [...document.querySelectorAll('#fields fieldset:not([hidden]) .option')]
+      .find(button => button.querySelector('[data-pinyin]').textContent === value).click();
+    document.getElementById('submit').click();
+  }, value);
+  await chooseNumber('15');
+  assert.equal(await browser.evaluate(() => document.getElementById('new-expression').textContent), '＝7＋15');
+  await browser.reload();
+  assert.equal(await browser.evaluate(() => document.getElementById('new-expression').textContent), '＝7＋15');
+  await chooseNumber('22');
+  assert.equal(await browser.evaluate(() => Boolean(document.querySelector('#feedback > [data-correct="true"]'))), true);
+  const streak = await browser.evaluate(() => document.getElementById('random-mode').href);
+  await browser.open(streak);
+  assert.equal(await browser.evaluate(() => !document.getElementById('intro').hidden), true);
+  await click(browser, '#start');
+  assert.match(await browser.evaluate(() => document.getElementById('mastered').textContent), /0 \/ 10/);
+  await browser.open(digits);
+  await click(browser, '.step-form [data-action="hint"]');
+  assert.equal(await browser.evaluate(() => document.querySelector('.step-form [data-action="hint"]') === null), true);
+  await browser.reload();
+  assert.equal(await browser.evaluate(() => Boolean(document.querySelector('.step-form input')) && !document.querySelector('.step-form [data-action="hint"]')), true);
+}

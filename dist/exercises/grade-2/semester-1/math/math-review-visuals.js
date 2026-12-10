@@ -76,11 +76,27 @@
         );
       }
       case 'overlap-at-many-joins': {
-        const overlap = q.parameters[3] ? b / 3 : c;
+        const mode = q.parameters[3];
+        const length = mode === 2 ? c * 3 : b;
+        const overlap = mode === 1 ? b / 3 : c;
         return bars(...Array.from({ length: a }, (_, index) => ({
-          name: `第 ${index + 1} 段`, offset: index * (b - overlap), parts: [{ size: b, text: `${b} 厘米` }]
+          name: `第 ${index + 1} 段`, offset: index * (length - overlap), parts: [{ size: length, text: mode === 2 ? '原长？' : `${b} 厘米` }]
         })));
       }
+      case 'unequal-overlaps': {
+        const [, , , first, second] = q.parameters;
+        return bars({ name: `第一段 ${a} 厘米`, parts: [{ size: a - first }, { size: first, text: `重叠 ${first} 厘米`, tone: 'accent' }] },
+          { name: `第二段 ${b} 厘米`, offset: a - first, parts: [{ size: first, tone: 'accent' }, { size: b - first - second },
+            { size: second, text: `重叠 ${second} 厘米`, tone: 'accent' }] },
+          { name: `第三段 ${c} 厘米`, offset: a + b - first - second, parts: [{ size: second, tone: 'accent' }, { size: c - second }] });
+      }
+      case 'sign-between-ends': {
+        const mode = q.parameters[3];
+        if (!mode) return numberLine('起点', '路牌', '终点');
+        if (mode === 3) return numberLine('现在的牌', `向前 ${a} 米`, '下一块', `再走 ${a} 米`, '第二块');
+        return numberLine('起点', `每隔 ${a} 米有一块牌`, '最后一块牌', '终点');
+      }
+      case 'runner-equal-gaps': return numberLine('起点', '丙', '乙在正中间', '甲', '终点');
       case 'road-sign': return numberLine('路牌', `花园 ${a} 米`, `书店 ${a + b} 米`);
       case 'move-to-next-sign': return numberLine('起点', `← ${a} 米`, '路牌', `${b} 米 →`, '终点');
       case 'middle-runner': return numberLine('起点', `丙已跑 ${a} 米`, '乙在正中间', `甲距终点 ${c} 米`, '终点');
@@ -257,6 +273,7 @@
         return flow(`甲盒 ${a}`, `${fromB ? '←' : '→'} 移 ${c}`, `乙盒 ${b}`, ...(q.form === 'two-transfers' ? [`再移回甲 ${d}`] : []));
       }
       if (q.form === 'bus-stops') return flow(`原有 ${a} 人`, `第一站 ↓ ${b} ↑ ${c}`, `第二站 ↓ ${e} ↑ ${d}`);
+      if (q.form === 'climb-last-step' && d === 3) return flow(`第一次爬 ${a} 米`, '下滑？', `第二次爬 ${a} 米`, '到顶');
       return { kind: 'review-climb', up: a, down: b };
     },
     'select-conditions': (q, a, b, c) => q.form === 'subset-total' ? table(['故事书', '画册', '连环画'], [a, b, c]) :

@@ -83,7 +83,7 @@ test('HTML bank keeps archived questions, answer choices, explanations and local
   for(const m of html.matchAll(/(?:href|src)="([^"#]+)(?:#[^"]*)?"/g))assert(fs.existsSync(path.resolve(folder,m[1].replaceAll('&amp;','&'))),m[1]);
 });
 
-test('书架通过主入口打开分类练习，搜索子练习仍找到主入口',()=>{
+test('数学书架保留综合练习与数学思维，搜索已合并专项可找到综合练习',()=>{
   const window={};
   vm.runInNewContext(fs.readFileSync('dist/catalog.js','utf8'),{window});
   const index=fs.readFileSync('dist/index.html','utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
@@ -95,11 +95,10 @@ test('书架通过主入口打开分类练习，搜索子练习仍找到主入�
     return nodes.results.innerHTML;
   }
   const links=results();
-  assert.doesNotMatch(links,/阶段卷错题/);
-  assert.match(links,/href="exercises\/grade-2\/semester-1\/math\/math-focus.html"/);
-  assert.match(links,/href="exercises\/grade-2\/semester-1\/math\/arithmetic.html\?mode=classified"/);
-  assert.doesNotMatch(links,/href="[^"]*math-streak.html"/);
-  assert.match(results('应用题随机闯关'),/打开练习：应用题分类练习/);
+  assert.deepEqual([...links.matchAll(/<h3>([^<]+)<\/h3>/g)].map(match=>match[1]),['数学期末综合练习','数学思维']);
+  for(const name of ['应用题分类练习','长度与距离','乘除意义与运算顺序','交换数位找规律']) {
+    assert.match(results(name),/打开练习：数学期末综合练习/);
+  }
   assert(window.EXERCISES.some(item=>item.id==='math-streak'));
   const semantic=window.EXERCISES.find(item=>item.id==='semantic-blocks');
   assert.equal(semantic.storage.currentKey,'semantic-blocks-v4');

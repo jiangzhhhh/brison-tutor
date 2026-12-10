@@ -14,6 +14,9 @@
   const bank = window.ArithmeticBank;
   const training = window.ArithmeticTraining;
   const emptyData = classified ? training.emptyClassifiedData : training.emptyData;
+  const requestedSkill = new URLSearchParams(location.search).get('skill');
+  const skill = classified && ['compose', 'order'].includes(requestedSkill) ? requestedSkill : null;
+  const practiceCategories = bank.categories.filter(category => !skill || (skill === 'compose' ? category.id === 'compose' : category.track === 'order'));
   const $ = id => document.getElementById(id);
   const labelByField = { facts: '已知条件', unknown: '要问的问题', equation: '算式', first: '运算顺序', intermediate: '中间数', result: '最后结果' };
   const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
@@ -73,7 +76,12 @@
   let fieldViews = [];
 
   function activeRound() {
-    return classified ? training.classifiedQuestion(data, data.practice?.questionId) : data.round;
+    if (!classified) return data.round;
+    const round = training.classifiedQuestion(data, data.practice?.questionId);
+    if (!skill || !round) return round;
+    const question = training.current(round);
+    const categoryId = question === bank.example ? 'compose' : question.category;
+    return practiceCategories.some(category => category.id === categoryId) ? round : null;
   }
 
   function save() {
@@ -361,8 +369,9 @@
   function buildQuestionList() {
     const active = activeRound();
     const activeQuestion = active ? training.current(active) : null;
-    const expanded = activeQuestion === bank.example ? 'compose' : activeQuestion?.category ?? data.categoryId ?? bank.categories[0].id;
-    for (const { id, title } of bank.categories) {
+    const preferred = activeQuestion === bank.example ? 'compose' : activeQuestion?.category ?? data.categoryId;
+    const expanded = (practiceCategories.find(category => category.id === preferred) ?? practiceCategories[0]).id;
+    for (const { id, title } of practiceCategories) {
       const group = element('details');
       group.className = 'practice-question-group';
       group.open = id === expanded;
@@ -421,6 +430,11 @@
     $(classified || round.completedAt === null ? 'feedback' : 'completion-title').focus();
   };
   $(classified ? 'classified-mode' : 'random-mode').setAttribute('aria-current', 'page');
+  if (skill) {
+    $('classified-mode').href = `arithmetic.html?mode=classified&skill=${skill}`;
+    $('random-mode').textContent = '连对闯关';
+    $('arithmetic-title').textContent = skill === 'compose' ? '用除法编题' : '分步练运算顺序';
+  }
   if (classified) {
     $('intro').hidden = true;
     $('question-list-return').hidden = false;

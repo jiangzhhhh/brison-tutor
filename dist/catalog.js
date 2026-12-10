@@ -72,12 +72,13 @@ window.EXERCISES = [
     },
     grade: 2, semester: 1, subject: 'math',
     title: '数学期末综合练习',
-    description: '打开接着答，根据作答调整后续题目，随时查看学习情况。',
+    description: '打开接着答，也可以单练应用题、长度与距离、算式和数位。',
     tags: ['期末', '连续练习', '题型分布'],
+    keywords: ['应用题分类练习', '乘除意义与运算顺序', '用除法编题', '交换数位找规律'],
     path: 'exercises/grade-2/semester-1/math/math-assessment.html'
   },
   {
-    id: 'arithmetic-foundations',
+    id: 'arithmetic-foundations', parentId: 'math-assessment',
     storage: {
       currentKey: 'brison-tutor:progress:arithmetic-foundations:v3', schemaVersion: 3, bankVersion: '1.1', legacyPrefixes: [],
       auxiliaryKeys: ['brison-tutor:progress:arithmetic-foundations:migration:v3', 'brison-tutor:progress:arithmetic-foundations:migration:v1-v2'],
@@ -101,14 +102,14 @@ window.EXERCISES = [
     path: 'exercises/grade-2/semester-1/math/arithmetic.html?mode=classified'
   },
   {
-    id: 'math-focus', storage: {currentKey: 'brison-tutor:progress:math-focus:v1', schemaVersion: 1, bankVersion: '2026-11-21.1', legacyPrefixes: ['brison-tutor:progress:math-focus:']}, grade: 2, semester: 1, subject: 'math',
+    id: 'math-focus', parentId: 'math-assessment', storage: {currentKey: 'brison-tutor:progress:math-focus:v1', schemaVersion: 1, bankVersion: '2026-11-21.1', legacyPrefixes: ['brison-tutor:progress:math-focus:']}, grade: 2, semester: 1, subject: 'math',
     title: '应用题分类练习', subtitle: '',
     description: '按题型练习最少与最多、倒推、多条件筛选等应用题，也可参加应用题随机闯关。',
     tags: ['应用题', '数量关系', '审题', '计算检查', '随机抽题'],
     path: 'exercises/grade-2/semester-1/math/math-focus.html'
   },
   {
-    id: 'math-length',
+    id: 'math-length', parentId: 'math-assessment',
     storage: {
       currentKey: 'brison-tutor:progress:math-length:v1', schemaVersion: 1,
       bankVersion: '2026-11-29.2', legacyPrefixes: ['brison-tutor:progress:math-length:']
@@ -133,7 +134,7 @@ window.EXERCISES = [
     path: 'exercises/grade-2/semester-1/math/math-length-streak.html'
   },
   {
-    id: 'reversed-digits',
+    id: 'reversed-digits', parentId: 'math-assessment',
     storage: {
       currentKey: 'brison-tutor:progress:reversed-digits:v1', schemaVersion: 1,
       bankVersion: '1.6', legacyPrefixes: ['brison-tutor:progress:reversed-digits:']

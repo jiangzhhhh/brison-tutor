@@ -28,6 +28,9 @@
 
   const app = document.getElementById('assessment');
   const statusLink = document.getElementById('learning-status-link');
+  const practiceLink = document.getElementById('practice-link');
+  const practiceTopicIds = new Set(model.practiceGroups.flatMap(group => group.topics.map(topic => topic.id)));
+  const practiceHash = topic => `#practice/${topic}`;
   const notice = document.getElementById('storage-error');
   const adaptiveErrorCodes = new Set(['authorization', 'balance', 'rate_limit', 'timeout', 'network', 'truncated', 'result', 'http']);
   const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
@@ -147,7 +150,40 @@
     }).join('');
   }
 
+  function renderPracticeMenu() {
+    view = 'practice';
+    const link = (title, href) => `<li><a class="secondary route-link" href="${href}">${pinyin(title)}</a></li>`;
+    const groupLinks = (title, links) => `<section class="practice-group"><h3 data-pinyin>${title}</h3>
+      <ul class="practice-topics">${links.join('')}</ul></section>`;
+    mount(card(`${heading('专项练习')}
+      ${model.practiceGroups.map(({ title, topics }) => groupLinks(title, topics.map(topic => link(topic.title, practiceHash(topic.id))))).join('')}
+      ${groupLinks('算式与数位', [
+        link('用除法编题', 'arithmetic.html?mode=classified&amp;skill=compose'),
+        link('分步练运算顺序', 'arithmetic.html?mode=classified&amp;skill=order'),
+        link('交换数位找规律', 'reversed-digits.html')
+      ])}
+      <div class="actions"><a class="primary route-link" href="#">${pinyin('继续综合练习')}</a></div>`), true);
+  }
+
+  function resumePractice(topic) {
+    if (model.switchPractice(state, topic)) {
+      repairSavedBuffer = true;
+      save();
+    }
+    resumeAdaptive();
+  }
+
   function renderRoute() {
+    const topic = location.hash.match(/^#practice\/([a-z-]+)$/)?.[1];
+    const practicing = location.hash === '#practice' || Boolean(topic);
+    if (practicing) practiceLink.setAttribute('aria-current', 'page');
+    else practiceLink.removeAttribute('aria-current');
+    if (practicing) {
+      statusLink.removeAttribute('aria-current');
+      if (practiceTopicIds.has(topic)) resumePractice(topic);
+      else renderPracticeMenu();
+      return;
+    }
     if (location.hash === '#seat-review') {
       statusLink.removeAttribute('aria-current');
       startSeatTrial();
@@ -164,7 +200,7 @@
       url.hash = '';
       history.replaceState(history.state, '', url);
     }
-    resumeAdaptive();
+    resumePractice();
   }
 
   function getCurrent() {
@@ -226,6 +262,7 @@
   }
 
   function adaptiveQuestionSource(round) {
+    if (model.topicFor(round)) return 'local';
     if (!adaptiveClient) return 'unavailable';
     return agentPlanRound === round && round.adaptive.source === 'agent' ? 'agent' : 'local';
   }
@@ -233,7 +270,7 @@
   function updateAdaptiveStatus(round) {
     const icon = app.querySelector('[data-question-source]');
     const source = adaptiveQuestionSource(round);
-    const fallback = source === 'local' && round.adaptive.source === 'local';
+    const fallback = source === 'local' && round.adaptive.source === 'local' && !model.topicFor(round);
     if (icon && (icon.dataset.questionSource !== source || icon.hasAttribute('data-local-fallback') !== fallback)) {
       const label = fallback ? '暂用本地题库' : sourceLabel(source);
       icon.dataset.questionSource = source;
@@ -291,7 +328,8 @@
           canStop: request.canStop, slots: request.slots, reserved: request.coverageSlots, remaining: request.coverageRemaining,
           seatRetest: request.seatRetest, candidates: request.candidates.map(({ id, type, form, coverage, formCoverage, seatVariant, retestFinding, reviewUse }) =>
             ({ id, type, form, coverage, formCoverage, seatVariant, retestFinding, reviewUse })) });
-        const { value: decision, error } = await requestAdaptive('plan', client => client.planAssessment(request));
+        const { value: decision, error } = model.topicFor(round) ? {} :
+          await requestAdaptive('plan', client => client.planAssessment(request));
         if (!currentRound()) return;
         let rejections;
         const applied = model.applyAdaptivePlan(round, request, decision, details => { rejections = details; });
@@ -656,6 +694,7 @@
 
   function renderLearningStatus() {
     view = 'summary';
+    const topic = model.topicFor(state.draft);
     const { rounds, distribution, total, forms, recent } = model.practiceContext(state);
     const rows = bank.streamTypes.map(type => ({ ...type, counts: distribution[type.id], forms: forms[type.id] }));
     const seat = seatResult(rounds, state.seatReview?.history);
@@ -672,7 +711,7 @@
         <div id="practice-summary" aria-live="polite">${cached ? summaryText(cached) :
           `<p class="muted" data-pinyin>${!recent.length ? '答几道题后，这里会显示学习情况。' : total.total && adaptiveClient ?
             '正在整理学习情况。' : '下方是作答记录。'}</p>`}</div>
-        <div class="actions"><a class="primary route-link" href="#">${pinyin('继续练习')}</a></div>`),
+        <div class="actions"><a class="primary route-link" href="${topic ? practiceHash(topic.id) : '#'}">${pinyin('继续练习')}</a></div>`),
       renderPerformanceChart(rows),
       seatSection,
       recentReviews.length ? card(`${heading('最近追问')}<ul class="rows">${recentReviews.map(item =>

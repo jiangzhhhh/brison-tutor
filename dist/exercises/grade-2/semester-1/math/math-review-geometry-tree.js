@@ -102,6 +102,30 @@
               '把每个接头重叠的长度数一遍，接头数乘每处的长度。', { requires: ['overlap-count'] })])
         ];
       }
+      case 'unequal-overlaps': {
+        const left = d;
+        const right = q.parameters[4];
+        return [number('unjoined-total', '合计三段原长', '还没接起来时，三段彩带一共长多少厘米？', a + b + c,
+          '把三段原来各自的长度相加。', { signals: [signal(0, a + b + c)] }),
+        number('removed-overlap', '合计两处重复的长度', '两个接头的重叠一共占多少厘米？', left + right,
+          '两个接头的重叠长度不同，要把它们各算一次。')];
+      }
+      case 'sign-between-ends': {
+        if (!d) return [choose('endpoint-distances', '路牌把全程分成两段', '怎样用牌上的两个距离算出小路的全长？',
+          '把两段相加', ['把两段相加', '用大数减小数', '只看离终点的距离'], '从起点先走到牌，再接着走到终点。')];
+        if (d === 3) return [number('sign-movement', '算清走过几个间隔', `相邻的牌相隔 ${a} 米。往前走到第二块牌，一共走了几米？`, a * 2,
+          '现在的位置不算一块新到的牌。每到下一块牌，走过一个间隔。', { targets: [0, 1] })];
+        return [choose('last-sign-rule', '最后一块牌必须在终点前', '最后一块牌离起点多远，应怎样从每隔几米的记录里找？',
+          '取小于全长的最大整倍数', ['取小于全长的最大整倍数', '直接用小路全长', '始终只取第一个间隔'],
+          '从起点一格一格向前数，到了终点或超出终点的位置都不能放牌。', { targets: q.fields.map((_, index) => index) })];
+      }
+      case 'runner-equal-gaps': {
+        const gap = d === 1 ? 2 * b : b;
+        return [number('known-runner-gap', '用同一端的两个读数求相距', '先只看题中两个已知的已跑或剩余路程。这两个人相距几米？', gap,
+          '两个距离都从同一端量，较长的减去较短的。'), choose('same-runner-gap', '理解正中间的距离相等',
+          '甲和乙的间距、乙和丙的间距，是什么关系？', '一样长', ['一样长', '前面一段更长', '后面一段更长'],
+          '在正中间的位置，把两边分成同样长的两段。', { requires: ['known-runner-gap'] })];
+      }
       case 'road-sign': return [
         choose('distance-reference', '看出两个地点在路牌的同一方向', '从路牌看，花园和书店是朝同一个方向走，还是朝相反方向走？',
           '同一个方向', ['同一个方向', '相反方向'], '找路牌指的方向，看两个地点是不是都在箭头那一边。'),
@@ -139,6 +163,14 @@
 
   function ruler(q) {
     const [a, width, offset, sameEnd] = q.parameters ?? [];
+    if (q.form === 'rope-path') {
+      const { lengths, total, other } = q.reviewFacts;
+      const segments = lengths.map((length, index) => number(`rope-part-${index + 1}`, '分别量每一段',
+        `从上往下数，第 ${index + 1} 段绳子长几厘米？`, length, '找到这一段的两个端点，用大刻度减小刻度。'));
+      if (other !== null) segments.push(number('rope-total', '先算拉直后的全长', '先不用比较，这根绳子拉直后约长多少厘米？', total,
+        '沿绳子从头到尾走，把每一小段都加起来。', { requires: segments.map(segment => segment.id) }));
+      return segments;
+    }
     if (q.form === 'place-endpoint') {
       const fromRight = q.parameters[2];
       return [

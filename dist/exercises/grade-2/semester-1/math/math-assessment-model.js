@@ -26,6 +26,22 @@
   const isStream = round => round?.blueprint === streamBlueprint;
   const pendingReview = round => [round?.adaptive?.seatReview, round?.adaptive?.questionReview].find(records => records?.current);
   const typesById = new Map(bank.streamTypes.map(type => [type.id, type]));
+  const practiceGroups = [
+    { title: '应用题', topics: [
+      'minimum-needed', 'maximum-affordable', 'reverse-operation', 'calculation-recovery', 'combined-constraints',
+      'cycle-position', 'state-tracking', 'select-conditions', 'nested-groups', 'problem-target'
+    ].map(typeId => ({ id: typeId, typeId, title: typesById.get(typeId).title })) },
+    { title: '长度与距离', topics: [
+      { id: 'length-overlap', title: '搭接与重叠', typeId: 'length-convert', forms: ['overlap-joined', 'overlap-at-many-joins', 'unequal-overlaps'] },
+      { id: 'length-ruler', title: '刻度尺量绳子', typeId: 'ruler', forms: ['folded-rope-markings', 'rope-path'] },
+      { id: 'length-sign', title: '读道路指示牌', typeId: 'length-convert', forms: ['road-sign', 'move-to-next-sign', 'sign-between-ends'] },
+      { id: 'length-climb', title: '爬升与下滑', typeId: 'state-tracking', forms: ['climb-and-slip', 'height-after-slide', 'climb-last-step'] },
+      { id: 'length-race', title: '赛跑中的等距位置', typeId: 'length-convert', forms: ['middle-runner', 'runner-equal-gaps'] }
+    ] }
+  ];
+  const practiceTopics = new Map(practiceGroups.flatMap(group => group.topics.map(topic => [topic.id, topic])));
+  const topicFor = round => practiceTopics.get(round?.adaptive?.topic);
+  const draftKey = round => topicFor(round)?.id ?? 'mixed';
   const fixedTypeIds = new Set(bank.types.map(type => type.id));
   const extraDirect = new Set(['borrow', 'comparison', 'equal-total', 'equal-share', 'equal-groups',
     'length-unit', 'length-convert', 'angle', 'clock', 'arrangement']);
@@ -378,9 +394,9 @@
     return counts;
   }
 
-  function streamChoices(type, { counts, retests, seen, exclude, diagnostic, random, purposes }) {
+  function streamChoices(type, { counts, retests, seen, exclude, diagnostic, random, purposes, topic }) {
     const choices = [];
-    const forms = shuffle(bank.formsFor(type.id), random);
+    const forms = shuffle(bank.formsFor(type.id).filter(variant => !topic?.forms || topic.forms.includes(variant.form)), random);
     const visits = variant => counts.get(`${type.id}:${variant.form}`)?.total ?? 0;
     const previousFor = variant => retests.get(`${type.id}:${variant.form}`)?.question;
     forms.sort((a, b) => Number(Boolean(previousFor(b))) - Number(Boolean(previousFor(a))) || visits(a) - visits(b));
@@ -405,6 +421,7 @@
     const current = round.questionIds[round.current] ?? null;
     const fixed = adaptiveFixedLength(round);
     const streaming = isStream(round);
+    const topic = topicFor(round);
     const recentAnswers = streaming ? recentPracticeEvidence(history, 8) : undefined;
     const protectedCoverage = hasProtectedCoverage(round);
     const tested = protectedCoverage ? adaptiveTypeCounts(round.questionIds.slice(0, round.current)) : new Map();
@@ -439,11 +456,12 @@
     const missingForm = typeId => bank.formsFor(typeId).some(variant => !forms.has(`${typeId}:${variant.form}`));
     const rank = type => streaming && !covered(type.id) ? -3 : type.id === lastType && lastNeedsPractice ? -2 :
       streaming && missingForm(type.id) ? -1.5 : groups.has(type.group) ? Number(byType[type.id].status === 'mastered') : -1;
-    const types = shuffle(availableTypes, random).sort((a, b) => rank(a) - rank(b));
+    const eligibleTypes = topic ? [typesById.get(topic.typeId)] : availableTypes;
+    const types = shuffle(eligibleTypes, random).sort((a, b) => rank(a) - rank(b));
     const previous = bank.getQuestion(last);
     const choices = types.filter(type => eligible(type.id)).flatMap(type => {
       if (streaming) {
-        return streamChoices(type, { counts: forms, retests,
+        return streamChoices(type, { counts: forms, retests, topic,
           seen: [...byType[type.id].lastSeen.keys()].map(bank.getQuestion),
           exclude: shown.filter(question => question.typeId === type.id), diagnostic, random, purposes });
       }
@@ -501,7 +519,7 @@
       }
     }
     const typeSpacing = streaming ? {
-      window: streamTypeWindow, maxPerType: streamTypeLimit,
+      window: streamTypeWindow, maxPerType: topic ? streamTypeWindow : streamTypeLimit,
       recentTypes: [...recentAnswers.map(item => item.type),
         ...round.questionIds.slice(Math.max(0, fixed - streamTypeWindow + 1), fixed).map(id => typesById.get(bank.getQuestion(id).typeId).title)
       ].slice(1 - streamTypeWindow)
@@ -511,7 +529,7 @@
       candidates, slots,
       streaming: streaming || undefined,
       recentAnswers, typeSpacing,
-      coverageRemaining: streaming ? availableTypes.filter(type => !covered(type.id)).length : protectedCoverage ? uncovered : undefined,
+      coverageRemaining: streaming ? eligibleTypes.filter(type => !covered(type.id)).length : protectedCoverage ? uncovered : undefined,
       coverageSlots: protectedCoverage ? Math.min(bank.types.length - locked.size, slots, Math.max(1, slots - 1)) : undefined,
       canStop: streaming ? undefined : protectedCoverage ? uncovered === 0 && fixed <= round.current + 1 : evidence.length > 0,
       seatRetest: issue ? { id: issue.id, finding: issue.finding ?? 'needs-retest' } : null,
@@ -591,9 +609,12 @@
     const round = { blueprint: planVersion, bankVersion: bank.bankVersion, mode: 'adaptive',
       startedAt: now, finishedAt: null, questionIds: [], current: 0, answers: {},
       adaptive: { reviewed: -1, stop: null, source: null, summary: null } };
-    const seat = profile(history, options.seatTrials).enough;
-    const target = nextSeatQuestion(seat.seatDiagnostic, seat.lastSeen, options.random);
-    if (target) round.questionIds.push(target.id);
+    if (options.topic) round.adaptive.topic = options.topic;
+    else {
+      const seat = profile(history, options.seatTrials).enough;
+      const target = nextSeatQuestion(seat.seatDiagnostic, seat.lastSeen, options.random);
+      if (target) round.questionIds.push(target.id);
+    }
     round.questionIds.push(...fallbackAdaptiveIds(adaptiveRequest(round, history, options)));
     return round;
   }
@@ -626,6 +647,18 @@
     return startAdaptive(history, now, { random, seatTrials }, streamBlueprint);
   }
 
+  function switchPractice(state, topic, { random = Math.random, now = new Date().toISOString() } = {}) {
+    if ((topic && !practiceTopics.has(topic)) || draftKey(state.draft) === (topic ?? 'mixed')) return false;
+    const drafts = state.practiceDrafts ??= {};
+    if (state.draft) drafts[draftKey(state.draft)] = state.draft;
+    const key = topic ?? 'mixed';
+    state.draft = drafts[key] ?? (topic ? startAdaptive(state.history, now, { random, topic }, streamBlueprint) : null);
+    delete drafts[key];
+    if (!Object.keys(drafts).length) delete state.practiceDrafts;
+    delete state.streamSummary;
+    return true;
+  }
+
   function archiveStream(state, now = new Date().toISOString()) {
     const round = state.draft;
     if (!isStream(round) || round.current < streamArchiveSize || pendingReview(round)) return false;
@@ -642,7 +675,8 @@
     }));
     state.draft = segment(queued, now, null, 0, {
       carried: Math.max(0, carried - round.current) || undefined, reviewed: -1, stop: null, summary: null,
-      source: round.adaptive.source, advice: round.adaptive.advice
+      source: round.adaptive.source, advice: round.adaptive.advice,
+      ...(topicFor(round) ? { topic: round.adaptive.topic } : {})
     });
     return true;
   }
@@ -666,7 +700,7 @@
     if (!previous || previous.id === question.id || reviewFormKey(previous) !== reviewFormKey(question)) return false;
     const seat = bank.seating.scenarioFor(previous);
     if (seat) return bank.seating.numberKey(seat) !== bank.seating.numberKey(bank.seating.scenarioFor(question));
-    return meaning(question) !== meaning(previous) && (!difference.supports(previous) ||
+    return question.reviewVariant === previous.reviewVariant && meaning(question) !== meaning(previous) && (!difference.supports(previous) ||
       (question.parameters[2] === previous.parameters[2] &&
         question.fields.every((field, index) => field.expected !== previous.fields[index].expected)));
   }
@@ -710,7 +744,7 @@
     const variant = bank.describeForm(previous);
     const recent = [...state.history.flatMap(batch => batch.questionIds.slice(0, batch.current)),
       ...round.questionIds.slice(0, round.current)].slice(1 - streamTypeWindow);
-    if (!variant || recent.filter(id => bank.getQuestion(id).typeId === previous.typeId).length >= streamTypeLimit) return false;
+    if (!variant || (!topicFor(round) && recent.filter(id => bank.getQuestion(id).typeId === previous.typeId).length >= streamTypeLimit)) return false;
     const seen = state.history.flatMap(batch => batch.questionIds.map(bank.getQuestion));
     const exclude = round.questionIds.slice(0, round.current).map(bank.getQuestion);
     const next = generateForm(previous.typeId, variant, { random, previous, seen, exclude });
@@ -740,9 +774,11 @@
   }
 
   function practiceContext(state) {
-    const draft = state.draft;
-    const ids = draft?.mode === 'adaptive' ? draft.questionIds.slice(0, draft.current) : draft?.questionIds;
-    const rounds = ids?.length ? [...state.history, { ...draft, questionIds: ids, finishedAt: new Date().toISOString() }] : state.history;
+    const drafts = [...Object.values(state.practiceDrafts ?? {}), state.draft].filter(Boolean);
+    const rounds = [...state.history, ...drafts.flatMap(draft => {
+      const questionIds = draft.mode === 'adaptive' ? draft.questionIds.slice(0, draft.current) : draft.questionIds;
+      return questionIds.length ? [{ ...draft, questionIds, finishedAt: new Date().toISOString() }] : [];
+    })];
     const distribution = typeCounts(emptyCounts, bank.streamTypes);
     const total = emptyCounts();
     for (const round of rounds) {
@@ -982,6 +1018,13 @@
     const protectedCoverage = hasProtectedCoverage(round);
     if (!streaming && questionIds.some(id => !fixedTypeIds.has(bank.getQuestion(id).typeId))) return false;
     if ((!streaming && !protectedCoverage && round.blueprint !== legacyAdaptiveBlueprint) || !knownBankVersion(round.bankVersion) || !isRecord(adaptive)) return false;
+    if (adaptive.topic !== undefined) {
+      const topic = topicFor(round);
+      if (!streaming || !topic || questionIds.some(id => {
+        const question = bank.getQuestion(id);
+        return question.typeId !== topic.typeId || (topic.forms && !topic.forms.includes(bank.describeForm(question)?.form));
+      })) return false;
+    }
     const resumed = round.blueprint === resumedAdaptiveBlueprint;
     const { carried } = adaptive;
     if (resumed || carried !== undefined) {
@@ -1070,6 +1113,9 @@
   function validData(state) {
     return isRecord(state) && Array.isArray(state.history) && state.history.every(round => validRound(round, true)) &&
       (state.draft === null || validRound(state.draft, false)) &&
+      (state.practiceDrafts === undefined || (isRecord(state.practiceDrafts) &&
+        Object.entries(state.practiceDrafts).every(([key, draft]) =>
+          validRound(draft, false) && key === draftKey(draft) && key !== draftKey(state.draft)))) &&
       (state.seatReview === undefined || seatReview.validData(state.seatReview)) &&
       (state.streamSummary === undefined || validStreamSummary(state.streamSummary));
   }
@@ -1084,6 +1130,6 @@
   return Object.freeze({ modes, labels, minimumMastery, adaptiveLimit, emptyState, emptyAnswers, grade, summarize,
     profile, plan, seatDiagnostic, startRound, promoteDraft, submit, validData, validTimestamp, validAnswer, recordActivity, recordProbe, probeStatus,
     adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, refillAdaptive, confirmAdaptive, finishAdaptive,
-    isStream, startStream, archiveStream, practiceContext, pendingReview, requestReview,
+    isStream, startStream, switchPractice, practiceGroups, topicFor, archiveStream, practiceContext, pendingReview, requestReview,
     previousPractice, isReviewRetest, scheduleReviewRetest });
 });

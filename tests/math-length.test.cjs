@@ -15,7 +15,7 @@ function loadUnit() {
   const run = file => vm.runInContext(fs.readFileSync(file, 'utf8'), context);
   run('dist/catalog.js');
   const entry = window.EXERCISES.find(item => item.id === unitId);
-  assert.ok(entry, '长度与距离须有独立的书架入口');
+  assert.equal(entry?.parentId, 'math-assessment', '原进度登记保留在综合练习下');
   const html = fs.readFileSync('dist/' + entry.path, 'utf8');
   assert.match(html, /data-exercise="math-length"/);
   run(folder + 'math-length-bank.js');

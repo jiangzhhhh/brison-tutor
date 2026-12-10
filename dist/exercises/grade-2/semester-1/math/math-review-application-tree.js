@@ -335,6 +335,15 @@
           numeric('noon-stock', '更新中午后的库存', `早上结束还有 ${a - b} 个，再做表里中午这行变化。中午结束有几个？`,
             a - b + c, '“存入”让库存变多，在早上的结果上继续算。', { requires: ['morning-stock'] })
         ];
+      case 'climb-last-step': {
+        if (d === 3) {
+          return [numeric('previous-start', '从竿顶倒推第二次开始的位置', '第二次从哪里开始，爬完这一段就到顶？', a - b,
+            '用竹竿全高减去第二次往上爬的米数。')];
+        }
+        return [numeric('net-change', '求一次爬完又滑下的净升高', '还没到顶时，爬完又下滑，合起来净升几米？', a - b,
+          '向上爬加上米数，向下滑减去米数。'), choose('last-climb', '到顶就停', '最后一次已经到了顶，还要扣掉一次下滑吗？',
+          '不用', ['不用', '要扣掉'], '题目问的是到顶那次，看看它到顶后会不会再滑。', { requires: ['net-change'] })];
+      }
       case 'climb-and-slip':
       case 'height-after-slide': {
         const both = q.form === 'height-after-slide';

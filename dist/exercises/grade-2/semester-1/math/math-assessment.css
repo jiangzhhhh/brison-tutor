@@ -1,3 +1,8 @@
+.assessment-nav, .assessment-nav .project-header-actions { flex-wrap: wrap; }
+.assessment-nav a { white-space: nowrap; }
+.assessment-nav a[aria-current="page"] { font-weight: 700; }
+.practice-group { margin-top: 20px; }
+.practice-topics { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .assessment .diagram { display: block; width: min(100%, 360px); height: auto; margin: 12px 0 16px; color: var(--project-ink); }
 .assessment .diagram.face { width: min(100%, 240px); }
 .assessment .diagram.objects { font-size: 2rem; letter-spacing: .48em; padding-inline-start: .32em; }

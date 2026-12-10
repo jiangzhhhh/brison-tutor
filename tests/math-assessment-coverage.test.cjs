@@ -77,6 +77,70 @@ test('同样的数字在保留全部和只算整份时有不同的答案', () =>
   assert.deepEqual(expected('number-pattern', 'reversed-digit-difference', [2, 7, 1]), [54, 6]);
 });
 
+test('专项限制题型和问法，跨专项累计作答并保留每个草稿', () => {
+  let seed = 4027;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const options = { random, now };
+  let state = model.emptyState();
+  const mixed = state.draft = model.startStream(null, [], options);
+  const mixedId = mixed.questionIds[0];
+  mixed.answers[mixedId] = correct(bank.getQuestion(mixedId));
+  let answered = 0;
+  const topics = model.practiceGroups.flatMap(group => group.topics);
+  assert.deepEqual(model.practiceGroups.map(group => group.topics.length), [10, 5]);
+  for (const topic of topics) {
+    assert.ok(model.switchPractice(state, topic.id, options));
+    const expected = topic.forms ?? bank.formsFor(topic.typeId).map(form => form.form);
+    const seen = new Set();
+    for (let index = 0; index < 26; index++) {
+      const { draft } = state;
+      assert.equal(model.topicFor(draft)?.id, topic.id);
+      for (const id of draft.questionIds) {
+        const question = bank.getQuestion(id);
+        assert.equal(question.typeId, topic.typeId);
+        assert.ok(expected.includes(bank.describeForm(question).form), id);
+      }
+      const id = draft.questionIds[draft.current];
+      const question = bank.getQuestion(id);
+      seen.add(bank.describeForm(question).form);
+      draft.answers[id] = correct(question);
+      assert.ok(model.confirmAdaptive(draft), id);
+      model.archiveStream(state, now);
+      model.refillAdaptive(state.draft, state.history, options);
+      assert.ok(model.applyAdaptivePlan(state.draft, model.adaptiveRequest(state.draft, state.history, options)));
+      answered++;
+    }
+    assert.deepEqual([...seen].sort(), [...expected].sort(), topic.id);
+    state = JSON.parse(JSON.stringify(state));
+    assert.ok(model.validData(state), topic.id);
+  }
+  assert.ok(model.switchPractice(state, undefined, options));
+  assert.equal(state.draft.questionIds[0], mixedId);
+  assert.deepEqual(state.draft.answers[mixedId], mixed.answers[mixedId]);
+  assert.equal(model.practiceContext(state).total.correct, answered);
+  assert.ok(model.validData(state));
+});
+
+test('长度专项补齐原题库中的关键结构', () => {
+  assert.deepEqual(correct(lookup('length-convert', 'unequal-overlaps', [8, 8, 7, 1, 3])), ['19']);
+  const rope = lookup('ruler', 'rope-path', [3, 5, 2, 3, 1, 1]);
+  assert.deepEqual(rope.diagram.readings, [11, 6, 9, 3, 8]);
+  assert.deepEqual(correct(rope), ['3']);
+  assert.deepEqual(correct(lookup('length-convert', 'sign-between-ends', [4, 4, 0, 2])), ['12', '4']);
+  assert.deepEqual(correct(lookup('length-convert', 'sign-between-ends', [4, 4, 1, 1])), ['1']);
+  assert.deepEqual(correct(lookup('length-convert', 'sign-between-ends', [3, 3, 0, 3])), ['12', '6']);
+  assert.deepEqual(correct(lookup('length-convert', 'runner-equal-gaps', [10, 4, 9, 2])), ['19']);
+  for (let up = 3; up <= 8; up++) for (let down = 1; down < Math.min(up, 5); down++) {
+    for (let count = 2; count <= 5; count++) {
+      const question = lookup('state-tracking', 'climb-last-step', [up, down, count, 0]);
+      const height = Number(question.prompt.match(/竹竿高 (\d+) 米/)[1]);
+      let at = 0;
+      while (at + up < height) at += up - down;
+      assert.deepEqual(correct(question), [String(at)], question.id);
+    }
+  }
+});
+
 test('本地连续练习可实际作答每个问法，分布只使用已确认结果', () => {
   let seed = 9703;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;

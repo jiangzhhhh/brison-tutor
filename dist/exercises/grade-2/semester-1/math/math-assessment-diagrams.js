@@ -562,6 +562,11 @@
 
   function render(placeholder, diagram) {
     if (!diagram) return;
+    if (diagram.kind === 'rope-ruler') {
+      placeholder.innerHTML = window.MathLengthDiagrams.render(diagram);
+      window.PinyinAid.annotate(placeholder);
+      return;
+    }
     if (diagram.kind === 'review-timeline') {
       placeholder.replaceChildren(renderTimeline(diagram));
       window.PinyinAid.annotate(placeholder);

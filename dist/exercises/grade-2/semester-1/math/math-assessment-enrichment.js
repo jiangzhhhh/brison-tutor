@@ -314,6 +314,75 @@
         [field('白天爬到（米）', peak), field('夜里下滑后（米）', peak - down)],
         `前 ${day - 1} 天每天净升 ${up - down} 米。白天再爬 ${up} 米，夜里退回 ${down} 米。`);
     }, true);
+    add('length-convert', 'unequal-overlaps', '三段长度和两个不同的重叠处',
+      [range(7, 11), range(8, 12), range(6, 10), range(1, 2), range(3, 4)], (first, middle, last, left, right) => {
+        const total = first + middle + last;
+        return result(`三段彩带依次长 ${first}、${middle}、${last} 厘米。第一个接头重叠 ${left} 厘米，第二个接头重叠 ${right} 厘米。接好后一共长多少厘米？`,
+          total - left - right, `三段原长相加得 ${total} 厘米。两个接头多算了 ${left}＋${right}＝${left + right} 厘米，合起来长 ${total - left - right} 厘米。`, '全长（厘米）');
+      }, true);
+    add('ruler', 'rope-path', '沿尺子量多次折回的绳，或与另一根比较',
+      [range(1, 3), range(4, 6), range(1, 3), range(0, 3), bits, bits], (low, width, offset, turns, fromRight, compare) => {
+        const relative = [0, width, offset, width + 3, offset + 1].slice(0, 2 + turns);
+        const readings = relative.map(value => low + (fromRight ? width + 3 - value : value));
+        const lengths = readings.slice(1).map((value, index) => Math.abs(value - readings[index]));
+        const total = sum(lengths);
+        const other = Math.max(2, total - offset - 1);
+        return result(compare ? `沿着尺子量这根绳子。拉直后，约比 ${other} 厘米长的绳子长多少厘米？` :
+          '沿着尺子量这根绳子。拉直后约长多少厘米？', compare ? total - other : total,
+          `逐段用大刻度减小刻度，长度分别约为 ${lengths.join('、')} 厘米，合起来约 ${total} 厘米。${compare ? `再减去 ${other} 厘米，约长 ${total - other} 厘米。` : ''}`,
+          '答案（厘米）', { reviewVariant: compare, diagram: { kind: 'rope-ruler', rulerStart: low - 1, rulerEnd: low + width + 4, readings },
+            reviewFacts: { lengths, total, other: compare ? other : null } });
+      }, true);
+    add('length-convert', 'sign-between-ends', '从指示牌求全长或找离终点最近的牌',
+      [range(3, 6), range(2, 5), range(0, 5), range(0, 3)], (step, intervals, extra, mode) => {
+        if (extra >= step) return;
+        const total = step * intervals + extra;
+        const fromEnd = extra || step;
+        const fromStart = total - fromEnd;
+        const review = { reviewVariant: mode };
+        if (!mode) return result(`路中间的牌上写着「离起点 ${fromStart} 米，离终点 ${fromEnd} 米」。这条小路全长多少米？`,
+          total, `把牌到起点和终点的两段路相加，${fromStart}＋${fromEnd}＝${total}（米）。`, '全长（米）', review);
+        if (mode === 3) return item(`相邻两块指示牌相距 ${step} 米。这块牌写着「离起点 ${step * 2} 米，离终点 ${step * (intervals + 1)} 米」。往终点走到前方第二块牌时，离两端各几米？`,
+          [field('离起点（米）', step * 4), field('离终点（米）', step * (intervals - 1))],
+          `两块牌间隔要走两次，一共 ${step}×2＝${step * 2} 米。离起点增加这么多，离终点减少这么多。`, review);
+        const prompt = `小路全长 ${total} 米。从起点出发每走 ${step} 米就有一块牌，终点处不放牌。`;
+        const explanation = `从起点依次找 ${step} 的倍数，最后一块牌在离起点 ${fromStart} 米处，离终点 ${total}－${fromStart}＝${fromEnd}（米）。`;
+        return mode === 1 ? result(`${prompt}离终点最近的牌还差几米到终点？`, fromEnd, explanation, '离终点（米）', review) :
+          item(`${prompt}离终点最近的牌，离起点和终点各几米？`, [field('离起点（米）', fromStart), field('离终点（米）', fromEnd)], explanation, review);
+      }, true);
+    add('state-tracking', 'climb-last-step', '求最后起爬位置、离井口距离、杆高或下滑量',
+      [range(3, 8), range(1, 4), range(2, 5), range(0, 3)], (up, down, climb, mode) => {
+        if (down >= up || (mode === 3 && climb !== 2)) return;
+        const gain = up - down;
+        const start = (climb - 1) * gain;
+        const peak = start + up;
+        const left = up + 1;
+        const rows = [
+          [`竹竿高 ${peak - Number(gain > 1)} 米，每次向上爬 ${up} 米，没到顶就下滑 ${down} 米。最后一次从离地面几米处开始爬？`, start,
+            `每次没到顶就净升 ${gain} 米。前 ${climb - 1} 次后离地 ${start} 米，再爬就到顶。`],
+          [`井深 ${peak + left} 米。蜗牛每次向上爬 ${up} 米，没到井口就下滑 ${down} 米。第 ${climb} 次爬完、还没下滑时，离井口几米？`, left,
+            `这次从离井底 ${start} 米的位置爬到 ${peak} 米处，还差 ${peak + left}－${peak}＝${left}（米）。`],
+          [`小猴每次向上爬 ${up} 米，没到顶就下滑 ${down} 米。第 ${climb} 次刚好爬满 ${up} 米到顶。这根竹竿高多少米？`, peak,
+            `前 ${climb - 1} 次合计净升 ${start} 米，最后爬 ${up} 米停在顶上，所以高 ${peak} 米。`],
+          [`竹竿高 ${peak} 米。小猴第一次向上爬 ${up} 米，随后下滑。第二次又爬了 ${up} 米，刚好到顶。第一次下滑了几米？`, down,
+            `第二次从离地 ${peak}－${up}＝${start}（米）处开始。第一次从 ${up} 米滑到 ${start} 米，下滑了 ${down} 米。`]
+        ];
+        return result(...rows[mode], '答案（米）', { reviewVariant: mode });
+      }, true);
+    add('length-convert', 'runner-equal-gaps', '按同一端量等距位置，并倒推赛道全长',
+      [range(5, 16), range(2, 8), range(3, 9), range(0, 2)], (back, gap, rest, mode) => {
+        const middle = back + gap;
+        const front = middle + gap;
+        const rows = [
+          [`乙在甲和丙的正中间。丙已经跑了 ${back} 米，乙已经跑了 ${middle} 米。甲已经跑了几米？`, front,
+            `乙比丙多跑 ${middle}－${back}＝${gap}（米）。甲又比乙多跑 ${gap} 米，所以甲已跑 ${front} 米。`],
+          [`乙在甲和丙的正中间。甲还差 ${rest} 米到终点，丙还差 ${rest + 2 * gap} 米到终点。乙还差几米？`, rest + gap,
+            `两人的剩余路程相差 ${2 * gap} 米。乙在正中间，剩余路程比甲多 ${gap} 米，还差 ${rest + gap} 米。`],
+          [`乙在甲和丙的正中间。甲已跑 ${front} 米，乙已跑 ${middle} 米，丙还差 ${rest} 米到终点。赛道全长几米？`, back + rest,
+            `甲和乙相距 ${gap} 米，丙比乙少跑 ${gap} 米，已跑 ${back} 米。赛道全长 ${back}＋${rest}＝${back + rest}（米）。`]
+        ];
+        return result(...rows[mode], '答案（米）', { reviewVariant: mode });
+      }, true);
     add('state-tracking', 'two-transfers', '两边来回转移后追踪各自数量', [range(15, 35), range(12, 33), range(3, 9), range(2, 7)],
       (first, second, out, back) => item(`甲盒有 ${first} 个球，乙盒有 ${second} 个。甲盒拿 ${out} 个放进乙盒，接着乙盒拿 ${back} 个放回甲盒。现在两个盒各有几个？`,
         [field('甲盒', first - out + back), field('乙盒', second + out - back)],

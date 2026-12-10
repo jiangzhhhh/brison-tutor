@@ -41,7 +41,9 @@ function page(values, exerciseId, isManagementFrame = false) {
     getItem: key => values.get(key) ?? null,
     setItem: (key, raw) => values.set(key, raw)
   };
-  vm.runInNewContext(fs.readFileSync(folder + 'arithmetic.js', 'utf8'), { window, document, localStorage });
+  vm.runInNewContext(fs.readFileSync(folder + 'arithmetic.js', 'utf8'), {
+    window, document, localStorage, URLSearchParams, location: { search: '' }
+  });
   return { get: document.getElementById, nodes, bridge: window.ProgressBridge };
 }
 

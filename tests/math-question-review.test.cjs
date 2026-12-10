@@ -316,7 +316,7 @@ test('综合练习的已知差问法从定向追问到图解和提示后重答�
   assert.ok(model.validData(roundTrip(state)));
 });
 
-test('综合练习的 213 种问法都可以追问、提示后重答并换题复测', () => {
+test('综合练习的 218 种问法都可以追问、提示后重答并换题复测', () => {
   let checked = 0;
   const semanticContent = question => JSON.stringify([question.prompt, question.diagram,
     question.fields.map(field => field.expected)]);
@@ -352,6 +352,7 @@ test('综合练习的 213 种问法都可以追问、提示后重答并换题复
     const next = bank.getQuestion(round.questionIds[round.current]);
     assert.equal(next.typeId, type.id, id);
     assert.equal(bank.describeForm(next).form, form, id);
+    assert.equal(next.reviewVariant, question.reviewVariant, id);
     assert.notEqual(semanticContent(next), semanticContent(question), id);
     round.answers[next.id] = correct(next);
     assert.ok(model.confirmAdaptive(round), next.id);
@@ -360,7 +361,7 @@ test('综合练习的 213 种问法都可以追问、提示后重答并换题复
     assert.ok(model.validData(roundTrip(state)), next.id);
     checked++;
   }
-  assert.equal(checked, 213);
+  assert.equal(checked, 218);
 });
 
 test('综合练习完成追问后先排同问法复测，同时保留同类题的间隔', () => {

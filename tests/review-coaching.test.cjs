@@ -38,7 +38,7 @@ function chineseStep(item, makeAnswer) {
   assert.ok(chineseReview.confirm(item));
 }
 
-test('50 类数学题型及 213 种问法可在某一步失误后生成可完成的提示练习', () => {
+test('50 类数学题型及 218 种问法可在某一步失误后生成可完成的提示练习', () => {
   assert.deepEqual(new Set(Object.keys(mathHints)), new Set(bank.streamTypes.map(type => type.id)));
   for (const type of bank.streamTypes) for (const variant of bank.formsFor(type.id)) {
     const random = () => .38;
