@@ -17,7 +17,7 @@
     return retry ? [...nodes, retry] : nodes;
   }
 
-  function available(question, original, attempts, steps, matches) {
+  function available(question, original, attempts, steps, matches, guided = false) {
     const originalErrors = question.fields.flatMap((field, index) => matches(field, original[index]) ? [] : [index]);
     const pendingErrors = new Set(originalErrors);
     const answered = new Set(attempts.map(attempt => attempt.stepId));
@@ -40,21 +40,26 @@
     if (!pendingErrors.size) return retry ? [retry] : [];
 
     const relevant = new Map();
-    function include(step, score) {
-      if ((relevant.get(step.id) ?? -1) >= score) return;
-      relevant.set(step.id, score);
-      for (const input of step.requires ?? []) include(byId.get(input), score);
-    }
+    const queue = [];
+    const include = (step, score) => queue.push({ step, score, depth: 0 });
     for (const step of nodes) {
       if (answered.has(step.id)) continue;
       if (signals(step).some(({ index }) => pendingErrors.has(index))) include(step, 2);
       else if (step.targets?.some(index => pendingErrors.has(index))) include(step, 1);
       else if (!step.targets?.length) include(step, 0);
     }
-    if (!relevant.size && !attempts.length) {
+    if (!queue.length && !attempts.length) {
       for (const step of nodes) include(step, 0);
     }
 
+    // 从错格相关节点按层检查前置条件。保留旧版的同级顺序。
+    for (let index = 0; index < queue.length; index++) {
+      const { step, score, depth } = queue[index];
+      const weight = guided ? score * (nodes.length + 1) - depth : score;
+      if ((relevant.get(step.id) ?? -Infinity) >= weight) continue;
+      relevant.set(step.id, weight);
+      for (const input of step.requires ?? []) queue.push({ step: byId.get(input), score, depth: depth + 1 });
+    }
     const candidates = nodes.filter(step => relevant.has(step.id) && !answered.has(step.id) &&
       (step.requires ?? []).every(id => answered.has(id)));
     if (!candidates.length) return retry ? [retry] : [];

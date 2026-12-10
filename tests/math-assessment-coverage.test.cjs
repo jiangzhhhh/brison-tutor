@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { finishAfterGuidance } = require('./math-guidance-helpers.cjs');
 const bank = require('../dist/exercises/grade-2/semester-1/math/math-assessment-bank.js');
 const model = require('../dist/exercises/grade-2/semester-1/math/math-assessment-model.js');
 const review = require('../dist/exercises/grade-2/semester-1/math/math-question-review.js');
@@ -7,6 +9,17 @@ const review = require('../dist/exercises/grade-2/semester-1/math/math-question-
 const now = '2026-12-09T00:00:00Z';
 const correct = question => question.fields.map(field => String(field.expected));
 const lookup = (type, form, params) => bank.getQuestion(`${type}:param-v1:${form}:${params.join('-')}`);
+
+test('数学追问的脚本共用版本化地址，避免浏览器混用新旧接口', () => {
+  const page = readFileSync(require.resolve('../dist/exercises/grade-2/semester-1/math/math-assessment.html'), 'utf8');
+  const urls = [...page.matchAll(/<script\s+src="([^"]+)"/g)].map(match => new URL(match[1], 'http://localhost/'));
+  const coupled = ['math-assessment-variants.js', 'math-review-guidance.js', 'math-seat-review.js',
+    'math-review-tree.js', 'math-difference-review.js', 'math-question-review.js',
+    'math-assessment-model.js', 'math-review-visuals.js', 'math-assessment-diagrams.js', 'math-assessment.js'];
+  const versions = coupled.map(name => urls.find(url => url.pathname.endsWith('/' + name))?.searchParams.get('v'));
+  assert.ok(versions[0], '同一套数学追问脚本应使用带版本的地址');
+  assert.deepEqual(versions, coupled.map(() => versions[0]));
+});
 
 test('每个已注册问法可生成不同实例、还原题面并通过判分', () => {
   for (const type of bank.streamTypes) {
@@ -113,7 +126,7 @@ test('Agent 可切换到新问法，已显示题和各问法作答证据各自�
   const { options: choices, expected } = check.fields[0];
   assert.ok(review.update(records.current, 0, choices.find(value => value !== expected)));
   assert.ok(review.complete(records.current));
-  assert.ok(review.finish(records, now));
+  assert.ok(finishAfterGuidance(review, records, now));
 
   const request = model.adaptiveRequest(round, state.history, options);
   const unseen = request.candidates.find(candidate => candidate.type === '全部装下至少需要多少' && candidate.formCoverage);

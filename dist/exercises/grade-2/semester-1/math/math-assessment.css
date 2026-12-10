@@ -247,6 +247,81 @@
   content: '';
 }
 
+.assessment .review-timeline {
+  margin: 16px 0 12px;
+  padding-inline: 30px;
+}
+.assessment .review-timeline-track {
+  --axis-y: 55px;
+  position: relative;
+  block-size: 64px;
+}
+.assessment .review-timeline-track[data-detail] { block-size: 115px; }
+.assessment .review-timeline-track::before,
+.assessment .review-timeline-track::after,
+.assessment .review-time-point::after {
+  position: absolute;
+  content: '';
+}
+.assessment .review-timeline-track::before {
+  inset-block-start: var(--axis-y);
+  inset-inline: -12px -15px;
+  border-block-start: 2px solid var(--project-primary);
+}
+.assessment .review-timeline-track::after {
+  inset-block-start: calc(var(--axis-y) - 4px);
+  inset-inline-end: -15px;
+  inline-size: 8px;
+  block-size: 8px;
+  border-block-start: 2px solid var(--project-primary);
+  border-inline-end: 2px solid var(--project-primary);
+  transform: rotate(45deg);
+  box-sizing: content-box;
+}
+.assessment .review-time-point {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--time-position);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  block-size: 44px;
+  line-height: 1.1;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.assessment .review-time-point::after {
+  inset-block-start: 47px;
+  inset-inline-start: calc(50% - 1px);
+  block-size: 10px;
+  border-inline-start: 2px solid var(--project-primary);
+}
+.assessment .review-time-point[data-middle] {
+  inset-block-start: 69px;
+  justify-content: flex-start;
+}
+.assessment .review-time-point[data-middle]::after {
+  inset-block-start: -13px;
+  block-size: 9px;
+}
+.assessment .review-time-label {
+  margin-block-end: 3px;
+  color: var(--project-muted);
+  font-size: 14px;
+}
+.assessment .review-time-value {
+  font-size: 19px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.assessment .review-time-duration {
+  position: absolute;
+  inset: 69px 0 auto;
+  font-size: 15px;
+  text-align: center;
+}
+
 .assessment .review-bar-row p,
 .assessment .review-group-set p {
   font-size: 15px;

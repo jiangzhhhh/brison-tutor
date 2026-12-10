@@ -108,6 +108,28 @@
     };
   }
 
+  function stepWalkthrough(question, steps, finding, attempts) {
+    if (!finding) return [];
+    const step = steps.find(item => item.id === finding.stepId);
+    if (!step || (step.id === 'retry' && attempts.at(-1)?.correct.every(Boolean))) return [];
+    const prior = (step.requires ?? []).flatMap(id => {
+      const answered = attempts.find(attempt => attempt.stepId === id && attempt.correct.every(Boolean));
+      if (!answered) return [];
+      const prerequisite = steps.find(item => item.id === id);
+      return prerequisite.fields.map((field, index) => `${field.label}：${answered.answers[index]}`);
+    });
+    const hint = step.hint ?? byStep[finding.code] ?? byStep[step.id] ?? byType[question.typeId];
+    const frames = prior.length ? [{ title: '用已经找到的量', equation: prior.join('，'), why: '接着用刚算出的结果。' }] : [];
+    frames.push({ title: step.id === 'retry' ? '再看原题' : step.title,
+      equation: step.id === 'retry' ? undefined : step.prompt, why: hint, diagram: step.diagram });
+    const intermediate = step.id !== 'retry' && step.fields.every(field =>
+      !question.fields.some(answer => answer.expected === field.expected));
+    if (intermediate) frames.push({ title: '把这一步接回原题',
+      equation: step.fields.map(field => `${field.label}：${field.expected}`).join('，'),
+      why: '用这个结果，再试着回答原题。' });
+    return frames;
+  }
+
   function ageWalkthrough(question) {
     if (question?.form !== 'age-difference' || !question.parameters) return [];
     const [child, ratio, years] = question.parameters;
@@ -193,5 +215,5 @@
     ];
   }
 
-  return Object.freeze({ plan, ageWalkthrough, animalWalkthrough, hints: byType });
+  return Object.freeze({ plan, stepWalkthrough, ageWalkthrough, animalWalkthrough, hints: byType });
 });

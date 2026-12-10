@@ -159,6 +159,11 @@
       return;
     }
     statusLink.removeAttribute('aria-current');
+    if (/^#(?:debug|given-difference)(?:\/|$)/.test(location.hash)) {
+      const url = new URL(location.href);
+      url.hash = '';
+      history.replaceState(history.state, '', url);
+    }
     resumeAdaptive();
   }
 
@@ -183,7 +188,12 @@
       return;
     }
     const number = state.history.filter(model.isStream).reduce((count, item) => count + item.current, round.current + 1);
-    mount(card(`${practiceHeading(`第 ${number} 题`, adaptiveQuestionSource(round))}${questionText(question)}
+    const previous = model.previousPractice(state);
+    const priorQuestion = previous && bank.getQuestion(previous.id);
+    const retest = previous?.retest && question.typeId === priorQuestion.typeId &&
+      bank.describeForm(question)?.form === bank.describeForm(priorQuestion)?.form;
+    const title = retest ? '换题复测' : `第 ${number} 题`;
+    mount(card(`${practiceHeading(title, adaptiveQuestionSource(round))}${questionText(question)}
       <form id="adaptive-answer-form">${answerFields(question, round.answers[question.id] ?? model.emptyAnswers(question))}
       <p class="feedback" id="adaptive-answer-notice" role="alert" data-pinyin></p>
       <div class="actions"><button type="submit" class="primary" data-pinyin>确认答案</button>
@@ -388,7 +398,7 @@
     window.PinyinAid.annotate(status);
   }
 
-  function showWalkthrough(frame, trial) {
+  function showWalkthrough(frame, trial, protocol) {
     const length = size => `${100 * size / frame.scale}%`;
     const rows = frame.rows?.map(row => `<div class="age-row">
       <div class="age-row-label"><span data-pinyin>${escape(row.label)}</span>${row.value ? pinyin(row.value) : ''}</div>
@@ -397,14 +407,14 @@
     </div>`).join('');
     const bracket = frame.bracket;
     showSeatSlide(frame.title, `
-      ${frame.diagram ? '<div data-diagram></div>' : `<figure class="age-diagram">${rows}${bracket ?
+      ${frame.diagram ? '<div data-diagram></div>' : rows ? `<figure class="age-diagram">${rows}${bracket ?
         `<div class="age-bracket" style="--start:${length(bracket.from)};--length:${length(bracket.size)}">
-        <span data-pinyin>${escape(bracket.label)}</span></div>` : ''}</figure>`}
-      <p class="age-equation" data-pinyin>${escape(frame.equation)}</p>
+        <span data-pinyin>${escape(bracket.label)}</span></div>` : ''}</figure>` : ''}
+      ${frame.equation ? `<p class="age-equation" data-pinyin>${escape(frame.equation)}</p>` : ''}
       <p class="age-why" data-pinyin>${escape(frame.why)}</p>
       ${frame.check ? `<p class="age-check" data-pinyin>${escape(frame.check)}</p>` : ''}`, frame.diagram);
     const button = app.querySelector('#seat-confirm');
-    button.textContent = frame.index + 1 < frame.count ? '下一步' : questionReview.coachingFor(trial) ? '再答一问' : '继续练习';
+    button.textContent = frame.index + 1 < frame.count ? '下一步' : protocol.coachingFor(trial) ? '再答一问' : '继续练习';
     window.PinyinAid.annotate(button);
     showSeatWaiting(false);
   }
@@ -416,17 +426,21 @@
     view = 'seat-trial';
     const question = protocol.questionFor(trial);
     if (entering) mountReview(question, protocol);
-    const frame = protocol === questionReview && questionReview.walkthroughFrame(trial);
+    const frame = protocol.walkthroughFrame?.(trial);
     app.querySelector('#walkthrough-back').hidden = !frame || frame.index === 0;
 
     if (frame) {
-      showWalkthrough(frame, trial);
+      showWalkthrough(frame, trial, protocol);
       return;
     }
 
     if (trial.coaching && !trial.coaching.done) {
       const plan = protocol.coachingFor(trial);
       const result = trial.coaching.result;
+      if (result && question.typeId === 'elapsed') {
+        const diagram = reviewVisuals.overview(question, { showAnswer: true });
+        if (diagram?.kind === 'review-elapsed-clock') draw(app.querySelector('.seat-scene'), { diagram });
+      }
       const replay = { ...plan.step, diagram: reviewVisuals.forStep(question, plan.step) };
       const content = result ?
         `<p class="review-guidance" role="status" data-pinyin>${result.correct ? '这一步答对了。' : `这一步的答案是 ${escape(plan.expected)}。`}</p>
@@ -472,7 +486,7 @@
     const reviewLog = entry => logAgent({ question: trial.questionId, reviewMode: adaptive ? 'adaptive' : 'standalone',
       trigger: trial.trigger, ...entry });
     if (protocol.evaluate(trial)) {
-      if (protocol === questionReview && questionReview.walkthroughFrame(trial)) {
+      if (protocol.walkthroughFrame?.(trial)) {
         renderReview(records, protocol);
         return;
       }
@@ -488,7 +502,9 @@
         return;
       }
       protocol.finish(records);
+      if (records.current) return;
       if (adaptive) {
+        model.scheduleReviewRetest(state, trial);
         delete state.streamSummary;
         reviewRevision++;
       }
@@ -560,7 +576,7 @@
   function submitSeatAnswer() {
     const { records, protocol } = visibleReview;
     const trial = records.current;
-    if (protocol === questionReview && questionReview.moveWalkthrough(trial, 1)) {
+    if (protocol.moveWalkthrough?.(trial, 1)) {
       save();
       void continueReview(records, protocol);
       return;
@@ -780,10 +796,10 @@
       }
       return;
     }
-    if (view === 'seat-trial' && option.closest('#walkthrough-back') && visibleReview.protocol === questionReview &&
-        questionReview.moveWalkthrough(visibleReview.records.current, -1)) {
+    if (view === 'seat-trial' && option.closest('#walkthrough-back') &&
+        visibleReview.protocol.moveWalkthrough?.(visibleReview.records.current, -1)) {
       save();
-      renderReview(visibleReview.records, questionReview);
+      renderReview(visibleReview.records, visibleReview.protocol);
       return;
     }
     if (['seat-trial', 'adaptive'].includes(view) && !option.closest('[inert]') && option.type === 'radio' && option.dataset.answer !== undefined) {

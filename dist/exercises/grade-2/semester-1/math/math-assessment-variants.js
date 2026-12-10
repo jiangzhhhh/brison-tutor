@@ -59,7 +59,8 @@
 
   const signature = question => JSON.stringify([question.prompt, question.diagram, question.fields.map(({ options }) => options)]);
 
-  function generate(typeId, { form, transfer = false, random = Math.random, seen = [], exclude = [], preferForm, diversify = false } = {}) {
+  function generate(typeId, { form, transfer = false, random = Math.random, seen = [], exclude = [], preferForm,
+    diversify = false, accept } = {}) {
     const forms = (types.get(typeId) ?? []).filter(spec => form ? spec.form === form : spec.transfer === transfer);
     if (!forms.length) return;
     const offset = Math.floor(random() * forms.length);
@@ -77,7 +78,7 @@
       const start = Math.floor(random() * spec.size);
       for (let index = 0; index < spec.size; index++) {
         const question = at(spec, (start + index) % spec.size);
-        if (!question) continue;
+        if (!question || (accept && !accept(question))) continue;
         const key = signature(question);
         if (omitted.has(key)) continue;
         if (!tried.has(key)) return question;

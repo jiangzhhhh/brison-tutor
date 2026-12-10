@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { finishAfterGuidance } = require('./math-guidance-helpers.cjs');
 const folder = '../dist/exercises/grade-2/semester-1/math/';
 const bank = require(folder + 'math-assessment-bank.js');
 const model = require(folder + 'math-assessment-model.js');
@@ -7,6 +8,7 @@ const review = require(folder + 'math-question-review.js');
 const seat = require(folder + 'math-seat-review.js');
 const guidance = require(folder + 'math-review-guidance.js');
 const visuals = require(folder + 'math-review-visuals.js');
+const coaching = require('../dist/review-coaching.js');
 
 const now = '2026-12-10T00:00:00.000Z';
 const options = { random: () => .61, now };
@@ -90,6 +92,31 @@ test('每种问法及旧题都能生成与题面对应的图示数据', () => {
   assert.ok(visuals.overview(ribbon).rows[0].parts.some(part => part.text === '重叠？'));
 });
 
+test('到整点的时长在钟面上分段标记，提示后提交才揭示待求段', () => {
+  const question = bank.getQuestion('elapsed:param-v1:cross-hour:8-11-49');
+  const clock = { kind: 'review-elapsed-clock', hour: 8, minute: 11 };
+  assert.deepEqual(visuals.overview(question), { ...clock, remaining: null });
+  assert.deepEqual(visuals.overview(question, { showAnswer: true }), { ...clock, remaining: 49 });
+});
+
+test('经过时间的时间轴依时间比例标整点，保留待求时刻', () => {
+  const timeline = (form, parameters) => visuals.overview(bank.getQuestion(`elapsed:param-v1:${form}:${parameters}`));
+  assert.deepEqual(timeline('cross-hour', '8-55-20').points, [
+    { label: '开始', value: '8:55', position: 0 },
+    { label: '整点', value: '9:00', position: 0.25 },
+    { label: '结束', value: '9:15', position: 1 }
+  ]);
+  assert.deepEqual(timeline('same-hour', '8-11-14').points.map(point => point.value), ['8:11', '8:25']);
+  assert.deepEqual(timeline('latest-start', '9-10-20'), {
+    kind: 'review-timeline',
+    points: [
+      { label: '出发', value: '？', position: 0 },
+      { label: '到达', value: '9:10', position: 1 }
+    ],
+    duration: '步行 20 分钟'
+  });
+});
+
 test('鸡兔同笼逐只替换，直接求助、错因与旧版续答分别可恢复', () => {
   const id = 'sum-and-difference:param-v1:two-and-four-legs:6-4';
   const check = (trial, index, rabbits, legs) => {
@@ -149,7 +176,8 @@ test('所有题型的错答进入追问，完成后归因随原答传给下一�
     const trial = records.current;
     const firstStep = review.available(trial)[0];
     answer(trial, firstStep.id, wrong);
-    assert.ok(review.finish(records, now));
+    while (!review.evaluate(trial)) answer(trial, review.available(trial)[0].id, correct);
+    assert.ok(finishAfterGuidance(review, records, now));
     const stored = roundTrip(state);
     assert.ok(model.validData(stored), type.id);
     const request = model.adaptiveRequest(stored.draft, [], options);
@@ -159,6 +187,152 @@ test('所有题型的错答进入追问，完成后归因随原答传给下一�
     assert.deepEqual(records.history[0].original, wrong(question));
     assert.equal(model.practiceContext(stored).total.wrong, 1);
     assert.ok(model.applyAdaptivePlan(stored.draft, request, undefined));
+  }
+});
+
+test('已知差四种问法按错答选第一问，保留旧追问草稿', () => {
+  const ids = ['known-reference', 'known-compared', 'compare-and-sum', 'reverse-and-sum'];
+  for (const form of ids) {
+    for (const more of [0, 1]) {
+      const id = `given-difference:param-v1:${form}:24-6-${more}`;
+      const question = bank.getQuestion(id);
+      const opposite = String(48 - question.fields[0].expected);
+      const original = question.fields.length === 2 ? [opposite, '0'] : [opposite];
+      const trial = review.startForQuestion(id, original, now);
+      assert.equal(trial.version, 6);
+      assert.equal(review.available(trial)[0].id, 'compare-target-direction');
+      assert.equal(review.available(trial)[0].fields[0].expected, Number(opposite) > 24 ? '少' : '多');
+      const misread = review.startForQuestion(id, ['24', ...original.slice(1)], now);
+      assert.equal(review.available(misread)[0].id, 'difference-known');
+      const numberError = review.startForQuestion(id, ['0', ...original.slice(1)], now);
+      assert.equal(review.available(numberError)[0].id, 'difference-operation');
+      if (question.fields.length === 2) {
+        const sum = review.startForQuestion(id, [String(question.fields[0].expected), '40'], now);
+        assert.equal(review.available(sum)[0].id, 'compare-sum-operation');
+        answer(sum, 'compare-sum-operation', correct);
+        assert.equal(review.available(sum)[0].fields.length, 1);
+      }
+      trial.version = 4;
+      assert.ok(review.select(trial, 'compare-target-direction', 'local'));
+      assert.ok(review.update(trial, 0, '大'));
+      assert.ok(review.validData(roundTrip({ current: trial, history: [] })));
+    }
+  }
+});
+
+test('综合练习的已知差问法从定向追问到图解和提示后重答，再换数字复测', () => {
+  const form = 'reverse-and-sum';
+  const state = model.emptyState();
+  const round = state.draft = model.startStream(null, [], options);
+  const id = `given-difference:param-v1:${form}:24-6-1`;
+  round.questionIds = [id];
+  round.answers[id] = ['30', '54'];
+  assert.ok(model.confirmAdaptive(round));
+  const records = model.pendingReview(round);
+  const trial = records.current;
+  answer(trial, 'compare-target-direction', () => ['多']);
+  assert.equal(review.evaluate(trial), null);
+  assert.ok(model.validData(roundTrip(state)));
+  answer(trial, 'difference-known', () => ['二班']);
+  assert.equal(review.evaluate(trial).code, 'compare-target-direction');
+  assert.equal(review.walkthroughFrame(trial).title, '对齐两班人数');
+  assert.ok(review.moveWalkthrough(trial, 1));
+  assert.equal(review.walkthroughFrame(trial).equation, '24 － 6 ＝ □（人）');
+  assert.ok(model.validData(roundTrip(state)));
+  while (review.moveWalkthrough(trial, 1)) {}
+  assert.equal(review.finish(records, now), false);
+  const plan = review.coachingFor(trial);
+  trial.coaching = coaching.start(plan);
+  assert.ok(coaching.update(trial.coaching, plan, ['18', '42']));
+  assert.ok(coaching.submit(trial.coaching, plan));
+  assert.ok(coaching.proceed(trial.coaching));
+  assert.ok(review.finish(records, now));
+  assert.deepEqual(round.answers[id], ['30', '54']);
+  assert.ok(model.previousPractice(state).retest);
+  assert.ok(model.scheduleReviewRetest(state, records.history[0], options));
+  const next = bank.getQuestion(round.questionIds[round.current]);
+  assert.equal(next.form, form);
+  assert.equal(next.parameters[2], 1);
+  assert.notDeepEqual(next.parameters.slice(0, 2), [24, 6]);
+  assert.notEqual(next.fields[0].expected, 18);
+  assert.notEqual(next.fields[1].expected, 42);
+  round.answers[next.id] = correct(next);
+  assert.ok(model.confirmAdaptive(round));
+  assert.equal(model.grade(next, round.answers[next.id]), 'correct');
+  assert.equal(model.previousPractice(state).retest, false);
+  assert.ok(model.validData(roundTrip(state)));
+});
+
+test('综合练习的 213 种问法都可以追问、提示后重答并换题复测', () => {
+  let checked = 0;
+  const semanticContent = question => JSON.stringify([question.prompt, question.diagram,
+    question.fields.map(field => field.expected)]);
+  for (const type of bank.streamTypes) for (const variant of bank.formsFor(type.id)) {
+    const state = model.emptyState();
+    const { form } = variant;
+    const round = state.draft = model.startStream(null, [], options);
+    const question = sample(type, variant);
+    const id = question.id;
+    round.questionIds = [id];
+    assert.equal(bank.describeForm(question).form, form, id);
+    round.answers[id] = wrong(question);
+    assert.ok(model.confirmAdaptive(round), id);
+    const records = model.pendingReview(round);
+    const protocol = question.scenario ? seat : review;
+    const trial = records.current;
+    const first = protocol.available(trial)[0];
+    assert.ok(first && first.id !== 'retry', id);
+    assert.ok(protocol.select(trial, first.id, 'local'), id);
+    wrong(first).forEach((value, index) => assert.ok(protocol.update(trial, index, value), id));
+    assert.ok(protocol.complete(trial), id);
+    while (!protocol.evaluate(trial)) {
+      const next = protocol.available(trial)[0];
+      assert.ok(next && protocol.select(trial, next.id, 'local'), id);
+      correct(next).forEach((value, index) => assert.ok(protocol.update(trial, index, value), id));
+      assert.ok(protocol.complete(trial), id);
+    }
+    assert.ok(protocol.walkthroughFrame(trial), id);
+    assert.ok(model.validData(roundTrip(state)), id);
+    assert.notEqual(finishAfterGuidance(protocol, records, now), null, id);
+    assert.equal(records.history[0].coaching.result.correct, true, id);
+    assert.ok(model.scheduleReviewRetest(state, records.history[0], options), id);
+    const next = bank.getQuestion(round.questionIds[round.current]);
+    assert.equal(next.typeId, type.id, id);
+    assert.equal(bank.describeForm(next).form, form, id);
+    assert.notEqual(semanticContent(next), semanticContent(question), id);
+    round.answers[next.id] = correct(next);
+    assert.ok(model.confirmAdaptive(round), next.id);
+    assert.equal(model.grade(next, round.answers[next.id]), 'correct', next.id);
+    assert.equal(model.pendingReview(round), undefined);
+    assert.ok(model.validData(roundTrip(state)), next.id);
+    checked++;
+  }
+  assert.equal(checked, 213);
+});
+
+test('综合练习完成追问后先排同问法复测，同时保留同类题的间隔', () => {
+  const id = 'state-tracking:param-v1:climb-and-slip:4-1-2';
+  const another = 'state-tracking:param-v1:climb-and-slip:4-1-3';
+  const question = bank.getQuestion(id);
+  for (const alreadyRepeated of [false, true]) {
+    const state = model.emptyState();
+    const round = state.draft = model.startStream(null, [], options);
+    const prefix = alreadyRepeated ? [another] : [];
+    round.questionIds = [...prefix, id, ...round.questionIds];
+    round.current = prefix.length;
+    round.answers = Object.fromEntries(prefix.map(key => [key, correct(bank.getQuestion(key))]));
+    round.answers[id] = wrong(question);
+    assert.ok(model.confirmAdaptive(round));
+    const records = model.pendingReview(round);
+    answer(records.current, review.available(records.current)[0].id, wrong);
+    assert.ok(finishAfterGuidance(review, records, now));
+    assert.equal(model.scheduleReviewRetest(state, records.history[0], options), !alreadyRepeated);
+    if (!alreadyRepeated) {
+      const next = bank.getQuestion(round.questionIds[round.current]);
+      assert.equal(bank.describeForm(next).form, 'climb-and-slip');
+      assert.notEqual(next.prompt, question.prompt);
+    }
+    assert.ok(model.validData(roundTrip(state)));
   }
 });
 
@@ -299,7 +473,7 @@ test('同样余下两个时，至少用几盒和最多装满几盒走不同追�
   answer(maximum, 'round-down', wrong);
   for (const trial of [minimum, maximum]) {
     const plan = review.coachingFor(trial);
-    assert.equal(plan.step.id, review.evaluate(trial).stepId);
+    assert.equal(plan.step.id, 'retry');
     assert.ok(plan.correct(correct(plan.step)));
     assert.equal(plan.correct(wrong(plan.step)), false);
   }
@@ -372,7 +546,7 @@ test('归档边界等追问完成才切换，原答与归因跨刷新和跨批�
   const records = model.pendingReview(round);
   const first = review.available(records.current)[0];
   answer(records.current, first.id, wrong);
-  assert.ok(review.finish(records, now));
+  assert.ok(finishAfterGuidance(review, records, now));
   assert.ok(model.archiveStream(state, now));
   const restored = roundTrip(state);
   assert.ok(model.validData(restored));

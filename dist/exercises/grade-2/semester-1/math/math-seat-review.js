@@ -5,7 +5,8 @@
 })(globalThis, (bank, guidance, coaching) => {
   'use strict';
 
-  const version = 2;
+  const splitVersion = 2;
+  const version = 3;
   const questionFor = trial => bank.getQuestion(trial.questionId);
   const empty = () => ({ current: null, history: [] });
   const filled = value => typeof value === 'string' && value.trim() !== '';
@@ -83,6 +84,8 @@
         prompt: `算一算 ${expression}，一共能坐几人？`, fields: [combined.fields[1]] },
       { ...firstAfterCapacity, code: firstAfterCapacity.id, requires: ['seat-capacity'] });
     if (last) list.push({ ...last, code: last.id, requires: [firstAfterCapacity.id] });
+    if (trial.version === version) list.push({ id: 'retry', title: '再答原题',
+      prompt: '看上面的原题，再答这一问。', fields: questionFor(trial).fields, requires: [list.at(-1).id] });
     return list;
   }
 
@@ -108,9 +111,10 @@
     if (trial.trigger !== 'help' && fieldCorrect(question.fields[0], trial.original)) return { code: 'original-correct' };
     const attempts = new Map(trial.attempts.map(attempt => [attempt.stepId, attempt]));
     const steps = stepsFor(trial);
-    if (trial.version === version) {
+    if (trial.version >= splitVersion) {
       const failed = steps.find(step => attempts.has(step.id) && !mark(step, attempts.get(step.id).answers).every(Boolean));
-      if (failed) return { code: failed.code, stepId: failed.id };
+      if (failed && failed.id !== 'retry') return { code: failed.code, stepId: failed.id };
+      if (trial.version === version && attempts.has('retry')) return { code: 'needs-retest', stepId: 'retry' };
       return attempts.size === steps.length ? { code: 'needs-retest' } : null;
     }
     const [tables, capacity, ...later] = steps;
@@ -132,7 +136,7 @@
     if (trial.original === null || trial.current || evaluate(trial)) return [];
     const steps = stepsFor(trial);
     const asked = new Set(trial.attempts.map(attempt => attempt.stepId));
-    if (trial.version === version) return steps.filter(step => !asked.has(step.id) &&
+    if (trial.version >= splitVersion) return steps.filter(step => !asked.has(step.id) &&
       (step.requires ?? []).every(id => asked.has(id)));
     const capacity = trial.attempts.find(attempt => attempt.stepId === 'capacity');
     // 算式选错时先核对可用桌数，再判断卡的是读图还是列式。
@@ -172,7 +176,8 @@
   function finish(state, now = new Date().toISOString()) {
     const trial = state.current;
     const finding = trial && evaluate(trial);
-    if (!finding || trial.current || (trial.coaching && !trial.coaching.done)) return null;
+    if (!finding || trial.current || walkthroughFrame(trial) || (trial.coaching && !trial.coaching.done)) return null;
+    if (trial.version === version && coachingFor(trial) && !trial.coaching?.done) return null;
     trial.finding = finding;
     trial.finishedAt = now;
     state.history.push(trial);
@@ -195,13 +200,13 @@
   }
 
   function validTrial(trial, finished) {
-    if (!isRecord(trial) || ![1, version].includes(trial.version) || !bank.seating.scenarioFor(questionFor(trial)) ||
+    if (!isRecord(trial) || ![1, splitVersion, version].includes(trial.version) || !bank.seating.scenarioFor(questionFor(trial)) ||
         !timestamp(trial.startedAt) || (finished ? !timestamp(trial.finishedAt) : trial.finishedAt !== null) ||
         !Array.isArray(trial.attempts) || trial.attempts.length > stepsFor(trial).length) return false;
     const field = questionFor(trial).fields[0];
     const validDraft = field.options ? fieldValid(field, trial.draft) : typeof trial.draft === 'string' && trial.draft.length <= 3;
     const help = trial.trigger === 'help';
-    if (!validDraft || (trial.trigger !== undefined && (!help || trial.version !== version)) ||
+    if (!validDraft || (trial.trigger !== undefined && (!help || trial.version < splitVersion)) ||
         (help ? trial.original !== trial.draft : trial.original !== null &&
           (!filled(trial.original) || trial.original !== trial.draft))) return false;
     const replay = { ...trial, current: null, attempts: [], finding: null };
@@ -219,6 +224,13 @@
       if (!checkStep(attempt, true)) return false;
       replay.attempts.push(attempt);
     }
+    if (trial.version === version) {
+      const length = walkthroughFor(replay).length;
+      if (trial.walkthrough !== undefined && (!length || !Number.isInteger(trial.walkthrough) ||
+          trial.walkthrough < 0 || trial.walkthrough > length)) return false;
+      if ((finished || trial.coaching) && ((length && trial.walkthrough !== length) ||
+          (finished && Boolean(coachingFor(replay)) !== Boolean(trial.coaching)))) return false;
+    }
     if (trial.coaching !== undefined && (!coaching.valid(trial.coaching, coachingFor(replay)) ||
         trial.current || (finished && !trial.coaching.done))) return false;
     if (!finished) return trial.finding === null && (trial.current === null || checkStep(trial.current, false));
@@ -233,8 +245,32 @@
       (data.current === null || validTrial(data.current, false));
   }
 
-  const coachingFor = trial => guidance.plan(questionFor(trial), stepsFor(trial), evaluate(trial), trial.attempts);
+  function coachingFor(trial) {
+    const finding = evaluate(trial);
+    const steps = stepsFor(trial);
+    const target = trial.version === version && finding ? { ...finding, stepId: 'retry' } : finding;
+    return guidance.plan(questionFor(trial), steps, target, trial.attempts);
+  }
+
+  function walkthroughFor(trial) {
+    if (trial.version !== version) return [];
+    return guidance.stepWalkthrough(questionFor(trial), stepsFor(trial), evaluate(trial), trial.attempts);
+  }
+
+  function walkthroughFrame(trial) {
+    if (trial.current || trial.coaching) return null;
+    const frames = walkthroughFor(trial);
+    const index = trial.walkthrough ?? 0;
+    return frames[index] ? { ...frames[index], index, count: frames.length } : null;
+  }
+
+  function moveWalkthrough(trial, direction) {
+    const frame = walkthroughFrame(trial);
+    if (!frame || (direction !== 1 && direction !== -1) || frame.index + direction < 0) return false;
+    trial.walkthrough = frame.index + direction;
+    return true;
+  }
 
   return Object.freeze({ empty, start, startForQuestion, questionFor, stepsFor, evaluate, available, select, update, updateOriginal, complete, finish,
-    requestContext, validData, coachingFor });
+    requestContext, validData, coachingFor, walkthroughFrame, moveWalkthrough });
 });

@@ -27,7 +27,28 @@
     return values.length > 1 ? flow(...values) : flow(values[0], '换单位', `□ ${values[0].endsWith(small) ? large : small}`);
   };
   const fmtTime = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
+  const timeline = (points, duration) => ({ kind: 'review-timeline', points, ...(duration ? { duration } : {}) });
   const compass = ['北', '东', '南', '西'];
+
+  function elapsedTimeline(start, end, showAnswer) {
+    const hour = Math.floor(start / 60) * 60;
+    const boundary = hour + 60;
+    if (end === boundary) {
+      return { kind: 'review-elapsed-clock', hour: hour / 60, minute: start - hour,
+        remaining: showAnswer ? end - start : null };
+    }
+    const points = [{ label: '开始', value: fmtTime(start), position: 0 }];
+    if (boundary < end) {
+      points.push({ label: '整点', value: fmtTime(boundary), position: (boundary - start) / (end - start) });
+    }
+    points.push({ label: '结束', value: fmtTime(end), position: 1 });
+    return timeline(points);
+  }
+
+  const departureTimeline = (end, duration) => timeline([
+    { label: '出发', value: '？', position: 0 },
+    { label: '到达', value: fmtTime(end), position: 1 }
+  ], duration);
 
   function comparison(q, a, b) {
     const values = q.prompt.match(/\d+/g).map(Number);
@@ -99,13 +120,15 @@
     }
   }
 
-  function elapsed(q, a, b, c) {
-    if (q.form === 'latest-start') return numberLine('出发？', `走 ${c} 分钟`, fmtTime(a * 60 + b));
-    if (q.form === 'compare-calendar') return numberLine('早', fmtTime(a * 60 + b * 5), '晚');
+  function elapsed(q, a, b, c, showAnswer = false) {
+    if (q.form === 'latest-start') return departureTimeline(a * 60 + b, `步行 ${c} 分钟`);
+    if (q.form === 'compare-calendar') return timeline([
+      { label: '更早', position: 0 },
+      { label: '到校', value: fmtTime(a * 60 + b * 5), position: 0.5 },
+      { label: '更晚', position: 1 }
+    ]);
     const start = a * 60 + b;
-    const end = start + c;
-    const boundary = (a + 1) * 60;
-    return numberLine(fmtTime(start), ...(end > boundary ? [fmtTime(boundary)] : []), fmtTime(end));
+    return elapsedTimeline(start, start + c, showAnswer);
   }
 
   function arrangement(q, a, b, c) {
@@ -202,7 +225,6 @@
     segments: (q, a, b) => grid(a, b),
     intervals,
     clock: (q, a, b, c) => ({ kind: 'clock', hour: a, minute: b * 5, hide: c ? 'hour' : 'minute' }),
-    elapsed,
     'time-convert': q => conversion(q, '小时', '分钟'),
     arrangement,
     view: (_q, a, b) => ({ kind: 'review-solid', type: a, side: Boolean(b) }),
@@ -258,7 +280,7 @@
     'sum-and-difference': sumAndDifference
   };
 
-  function legacyOverview(q) {
+  function legacyOverview(q, showAnswer) {
     const [a, b, c] = q.prompt.match(/\d+/g)?.map(Number) ?? [];
     switch (q.typeId) {
       case 'carry': return columns(a, b, '＋');
@@ -295,18 +317,25 @@
       case 'intervals':
         return q.form === 'distance' ? numberLine(...Array.from({ length: a }, (_, i) => String(i + 1))) :
           numberLine('0', `每隔 ${b} 米`, `${a} 米`);
-      case 'elapsed':
-        return q.form === 'latest-start' ? numberLine('出发？', ...given(q.prompt).slice(2), fmtTime(a * 60 + b)) :
-          numberLine(fmtTime(a * 60 + b), fmtTime(c * 60 + Number(q.prompt.match(/(\d+)\s*分\s*结束/u)[1])));
+      case 'elapsed': {
+        const start = a * 60 + b;
+        return q.form === 'latest-start' ? departureTimeline(start, given(q.prompt).slice(2).join(' ＋ ')) :
+          elapsedTimeline(start, start + q.fields[0].expected, showAnswer);
+      }
       case 'arrangement':
         return q.form === 'one-to-one' ? grid(3, 3) : arrangement({ form: q.form === 'clothes' ? 'outfits' : q.form }, a, b, c);
       default: return undefined;
     }
   }
 
-  function overview(question) {
+  function overview(question, { showAnswer = false } = {}) {
     if (question.diagram) return question.diagram;
-    return question.parameters ? visualizers[question.typeId]?.(question, ...question.parameters) : legacyOverview(question);
+    if (!question.parameters) return legacyOverview(question, showAnswer);
+    if (question.typeId === 'elapsed') {
+      const [hour, minute, duration] = question.parameters;
+      return elapsed(question, hour, minute, duration, showAnswer);
+    }
+    return visualizers[question.typeId]?.(question, ...question.parameters);
   }
 
   function forStep(question, step) {

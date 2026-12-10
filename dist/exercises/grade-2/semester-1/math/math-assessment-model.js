@@ -1,10 +1,11 @@
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./math-assessment-bank.js'), require('./math-seat-review.js'), require('./math-question-review.js'));
+    module.exports = factory(require('./math-assessment-bank.js'), require('./math-seat-review.js'),
+      require('./math-question-review.js'), require('./math-difference-review.js'));
   } else {
-    root.MathAssessment = factory(root.MathAssessmentBank, root.MathSeatReview, root.MathQuestionReview);
+    root.MathAssessment = factory(root.MathAssessmentBank, root.MathSeatReview, root.MathQuestionReview, root.MathDifferenceReview);
   }
-})(globalThis, (bank, seatReview, questionReview) => {
+})(globalThis, (bank, seatReview, questionReview, difference) => {
   'use strict';
 
   const modes = Object.freeze({ full: '完整摸底', review: '重点复测 · 少出已掌握题', focus: '重点复测 · 跳过已掌握题', adaptive: '智能测验' });
@@ -395,8 +396,9 @@
     }
     let generated = 0;
     for (const variant of forms) {
-      const question = variant.seat ? bank.seating.generate(variant.seat, { relation: variant.relation, seen, exclude, random }) :
-        bank.variants.generate(type.id, { form: variant.form, seen, exclude, random });
+      const sameForm = retest && variant.form === previousForm;
+      const question = generateForm(type.id, variant, { seen, exclude, random,
+        previous: sameForm ? previous : undefined });
       if (!question) continue;
       choices.push(question.id);
       exclude.push(question);
@@ -639,6 +641,45 @@
       carried: Math.max(0, carried - round.current) || undefined, reviewed: -1, stop: null, summary: null,
       source: round.adaptive.source, advice: round.adaptive.advice
     });
+    return true;
+  }
+
+  function previousPractice(state) {
+    const round = state.draft?.current ? state.draft : state.history.at(-1);
+    const id = round?.questionIds[round.current - 1];
+    if (!id) return null;
+    const records = round.adaptive;
+    return { id, retest: [records?.seatReview, records?.questionReview].some(review => review?.history.some(trial => trial.questionId === id)) };
+  }
+
+  const meaning = question => JSON.stringify([question.prompt, question.diagram, question.fields.map(field => field.expected)]);
+
+  function generateForm(type, variant, { random, seen = [], exclude = [], previous }) {
+    if (variant.seat) return bank.seating.generate(variant.seat, { relation: variant.relation, seen, exclude, random });
+    const accept = !previous ? undefined : question => meaning(question) !== meaning(previous) &&
+      (!difference.supports(previous) || (
+        (question.parameters[0] !== previous.parameters[0] || question.parameters[1] !== previous.parameters[1]) &&
+        question.parameters[2] === previous.parameters[2] &&
+        question.fields.every((field, index) => field.expected !== previous.fields[index].expected)));
+    return bank.variants.generate(type, { form: variant.form, random, seen, exclude, accept });
+  }
+
+  function scheduleReviewRetest(state, trial, { random = Math.random } = {}) {
+    const round = state.draft;
+    if (!isStream(round) || pendingReview(round) || round.questionIds[round.current - 1] !== trial.questionId ||
+        adaptiveFixedLength(round) > round.current + 1 ||
+        round.questionIds.slice(round.current).some(id => Object.hasOwn(round.answers, id))) return false;
+    const previous = bank.getQuestion(trial.questionId);
+    const variant = bank.describeForm(previous);
+    const recent = [...state.history.flatMap(batch => batch.questionIds.slice(0, batch.current)),
+      ...round.questionIds.slice(0, round.current)].slice(1 - streamTypeWindow);
+    if (!variant || recent.filter(id => bank.getQuestion(id).typeId === previous.typeId).length >= streamTypeLimit) return false;
+    const seen = state.history.flatMap(batch => batch.questionIds.map(bank.getQuestion));
+    const exclude = round.questionIds.slice(0, round.current).map(bank.getQuestion);
+    const next = generateForm(previous.typeId, variant, { random, previous, seen, exclude });
+    if (!next) return false;
+    round.questionIds.splice(round.current, Infinity, next.id);
+    round.adaptive.source = 'local';
     return true;
   }
 
@@ -1006,5 +1047,6 @@
   return Object.freeze({ modes, labels, minimumMastery, adaptiveLimit, emptyState, emptyAnswers, grade, summarize,
     profile, plan, seatDiagnostic, startRound, promoteDraft, submit, validData, validTimestamp, validAnswer, recordActivity, recordProbe, probeStatus,
     adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, refillAdaptive, confirmAdaptive, finishAdaptive,
-    isStream, startStream, archiveStream, practiceContext, pendingReview, requestReview });
+    isStream, startStream, archiveStream, practiceContext, pendingReview, requestReview,
+    previousPractice, scheduleReviewRetest });
 });

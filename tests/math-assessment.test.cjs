@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { finishAfterGuidance } = require('./math-guidance-helpers.cjs');
 const bank = require('../dist/exercises/grade-2/semester-1/math/math-assessment-bank.js');
 const model = require('../dist/exercises/grade-2/semester-1/math/math-assessment-model.js');
 const seat = require('../dist/exercises/grade-2/semester-1/math/math-seat-review.js');
@@ -89,7 +90,7 @@ test('点我不会保留未提交草稿，从头追问并单独记录复测证�
   });
   assert.ok(review.complete(trial));
   while (review.walkthroughFrame(trial)) assert.ok(review.moveWalkthrough(trial, 1));
-  assert.ok(review.finish(records, end));
+  assert.ok(finishAfterGuidance(review, records, end));
   assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
   const context = model.practiceContext(state);
   assert.deepEqual(context.total, { correct: 0, wrong: 0, blank: 0, total: 0 });
@@ -129,7 +130,7 @@ test('错题允许立即复测一次，Agent 重复选同类时保留合规题�
   assert.ok(review.select(records.current, review.available(records.current)[0].id, 'local'));
   assert.ok(review.update(records.current, 0, '0'));
   assert.ok(review.complete(records.current));
-  assert.ok(review.finish(records, end));
+  assert.ok(finishAfterGuidance(review, records, end));
   const request = model.adaptiveRequest(round, [], options);
   const repeats = request.candidates.filter(item => bank.getQuestion(item.id).typeId === type.id).map(item => item.id);
   assert.equal(repeats.length, 2);
@@ -297,7 +298,7 @@ function finishSeatDiagnosticRound(step, answer) {
   assert.ok(model.confirmAdaptive(round));
   reachSeatStep(round.adaptive.seatReview.current, step);
   submitSeatStep(round.adaptive.seatReview.current, step, [answer]);
-  assert.equal(seat.finish(round.adaptive.seatReview, end), 0);
+  assert.equal(finishAfterGuidance(seat, round.adaptive.seatReview, end), 0);
   assert.ok(model.applyAdaptivePlan(round, model.adaptiveRequest(round, [], options), { action: 'stop', ids: [] }));
   assert.equal(model.finishAdaptive(state, null, end), 0);
   const restored = JSON.parse(JSON.stringify(state));
@@ -445,7 +446,7 @@ test('即使 Agent 每次优先追测错题，所有题型都保留基础出题�
     if (review?.current) {
       reachSeatStep(review.current, 'tables');
       submitSeatStep(review.current, 'tables', [String(question.scenario.tables)]);
-      assert.notEqual(seat.finish(review, end), null);
+      assert.notEqual(finishAfterGuidance(seat, review, end), null);
     }
     tested.set(question.typeId, (tested.get(question.typeId) ?? 0) + 1);
     if (round.adaptive.stop) break;
@@ -741,7 +742,7 @@ test('座位试做的原答和归因保留，完整摸底使用独立进度', ()
   assert.ok(seat.update(trial, 0, String(question.diagram.tables)));
   assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
   assert.ok(seat.complete(trial));
-  assert.equal(seat.finish(state.seatReview, end), 0);
+  assert.equal(finishAfterGuidance(seat, state.seatReview, end), 0);
   assert.deepEqual(trial.attempts.at(-1).correct, [false]);
   assert.equal(trial.finding.code, 'table-count');
   assert.deepEqual(trial.finding, { code: 'table-count', stepId: 'tables' });
@@ -770,7 +771,7 @@ test('重点复测使用座位题归因加出一道变式，换题独立答对�
   assert.ok(seat.update(trial, 0, String(question.diagram.tables)));
   assert.ok(seat.complete(trial));
   const reviewedAt = '2026-12-09T00:21:00Z';
-  assert.equal(seat.finish(state.seatReview, reviewedAt), 0);
+  assert.equal(finishAfterGuidance(seat, state.seatReview, reviewedAt), 0);
   const seatTrials = state.seatReview.history;
   const subject = model.profile(state.history, seatTrials);
   assert.equal(subject.enough.status, 'mastered');
@@ -797,7 +798,7 @@ test('重点复测使用座位题归因加出一道变式，换题独立答对�
   const next = state.seatReview.current = seat.start(seatTrials, { ...options, now: reviewedAt });
   next.original = next.draft = seat.questionFor(next).fields[0].expected;
   assert.notEqual(next.questionId, question.id);
-  assert.equal(seat.finish(state.seatReview, latest.finishedAt), 1);
+  assert.equal(finishAfterGuidance(seat, state.seatReview, latest.finishedAt), 1);
   assert.equal(model.profile(state.history, seatTrials).enough.seatRetest, null);
 });
 
@@ -838,9 +839,9 @@ test('座位场景原题与 Review 共用数量关系，支持恰好坐满、换
   const records = seat.empty();
   const trial = records.current = seat.startForQuestion(compare.id, '不够', start);
   const steps = seat.stepsFor(trial);
-  assert.deepEqual(steps.map(step => step.fields.at(-1).expected), ['够', 5, '5 × 4', 20, '＝']);
+  assert.deepEqual(steps.map(step => step.fields.at(-1).expected), ['够', 5, '5 × 4', 20, '＝', '够']);
   submitSeatStep(trial, 'exact-capacity', ['不够']);
-  assert.equal(seat.finish(records, end), 0);
+  assert.equal(finishAfterGuidance(seat, records, end), 0);
   const same = records.current = seat.start(records.history, options);
   const retest = seat.questionFor(same);
   assert.equal(retest.form, compare.form);
@@ -848,7 +849,7 @@ test('座位场景原题与 Review 共用数量关系，支持恰好坐满、换
   assert.notEqual(seating.solve(retest.scenario).capacity, 20);
   assert.ok(seat.updateOriginal(same, '够'));
   same.original = same.draft;
-  assert.equal(seat.finish(records, end), 1);
+  assert.equal(finishAfterGuidance(seat, records, end), 1);
   const migration = records.current = seat.start(records.history, options);
   const changed = seat.questionFor(migration);
   assert.equal(changed.form, 'seating-shortage');
@@ -872,7 +873,7 @@ test('旧座位图的历史追问仍可按原题和原答案恢复', () => {
   assert.equal(seat.stepsFor(trial).find(step => step.id === 'comparison').fields[0].expected, '＜');
   submitSeatStep(trial, 'comparison', ['＞']);
   const record = { current: trial, history: [] };
-  assert.equal(seat.finish(record, end), 0);
+  assert.equal(finishAfterGuidance(seat, record, end), 0);
   assert.ok(seat.validData(JSON.parse(JSON.stringify(record))));
 });
 
@@ -899,7 +900,7 @@ test('智能测验可抽到实时生成的座位题，追问后为 Agent 提供�
   assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
   assert.equal(model.confirmAdaptive(round), false);
   submitSeatStep(records.current, 'exact-capacity', ['不够']);
-  assert.equal(seat.finish(records, end), 0);
+  assert.equal(finishAfterGuidance(seat, records, end), 0);
   const request = model.adaptiveRequest(round, [], options);
   assert.deepEqual(request.seatRetest, { id: boundary.id, finding: 'comparison' });
   const retest = request.candidates.find(item => item.seatVariant === 'retest');

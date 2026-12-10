@@ -21,6 +21,16 @@
     else ctx.stroke();
   }
 
+  function elapsedClockLabels({ hour, minute, remaining }) {
+    const start = `${hour}:00`;
+    const activity = `${hour}:${String(minute).padStart(2, '0')}`;
+    const end = `${hour + 1}:00`;
+    return {
+      whole: `${start} → ${end}`, elapsed: `已过 ${minute} 分钟`, elapsedRange: `${start} → ${activity}`,
+      remaining: remaining === null ? '还差 ？分钟' : `还差 ${remaining} 分钟`, remainingRange: `${activity} → ${end}`
+    };
+  }
+
   const figures = {
     'uneven-rows': {
       label: '分行排布的同学人数图',
@@ -167,6 +177,61 @@
         if (hide !== 'hour') line(ctx, centre, polar(centre, hour * 30 + minute * .5, 51), 6);
         if (hide !== 'minute') line(ctx, centre, polar(centre, minute * 6, 73), 3);
         circle(ctx, centre, 4, true);
+      }
+    },
+    'review-elapsed-clock': {
+      label(diagram) {
+        const labels = elapsedClockLabels(diagram);
+        return `钟面按顺时针走一圈：${labels.whole}，共 60 分钟。${labels.elapsedRange}，${labels.elapsed}；${labels.remainingRange}，${labels.remaining}。`;
+      },
+      size: [300, 344],
+      paint(ctx, diagram, style) {
+        const centre = [150, 174];
+        const radius = 113;
+        const angle = minute => minute * Math.PI / 30 - Math.PI / 2;
+        const ink = ctx.fillStyle;
+        const elapsedColor = style.getPropertyValue('--project-focus').trim() || ink;
+        const remainingColor = style.getPropertyValue('--project-primary').trim() || ink;
+        const arc = (from, to, color) => {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.arc(...centre, radius, angle(from), angle(to));
+          ctx.stroke();
+        };
+        const labels = elapsedClockLabels(diagram);
+
+        ctx.save();
+        ctx.translate(centre[0] - 115, centre[1] - 115);
+        figures.clock.paint(ctx, diagram);
+        ctx.restore();
+        arc(0, diagram.minute, elapsedColor);
+        arc(diagram.minute, 60, remainingColor);
+
+        const mark = polar(centre, diagram.minute * 6, radius);
+        ctx.fillStyle = elapsedColor;
+        circle(ctx, mark, 5.5, true);
+        ctx.strokeStyle = ink;
+        line(ctx, [150, 49], polar(centre, 0, radius), 1.5);
+        ctx.fillStyle = ink;
+        circle(ctx, polar(centre, 0, radius), 5.5, true);
+        ctx.textAlign = 'center';
+        ctx.font = '650 20px system-ui, sans-serif';
+        ctx.fillText(labels.whole, 150, 24);
+        ctx.font = '16px system-ui, sans-serif';
+        ctx.fillText('一圈 60 分钟', 150, 45);
+
+        for (const [x, color, duration, range] of [
+          [76, elapsedColor, labels.elapsed, labels.elapsedRange],
+          [224, remainingColor, labels.remaining, labels.remainingRange]
+        ]) {
+          ctx.fillStyle = color;
+          ctx.font = '650 17px system-ui, sans-serif';
+          ctx.fillText(duration, x, 313);
+          ctx.fillStyle = ink;
+          ctx.font = '15px system-ui, sans-serif';
+          ctx.fillText(range, x, 336);
+        }
       }
     },
     'clock-pair': {
@@ -327,6 +392,26 @@
     return element;
   }
 
+  function renderTimeline({ points, duration }) {
+    const figure = node('figure', 'review-timeline');
+    figure.setAttribute('role', 'img');
+    const labels = points.map(({ label, value }) => [label, value].filter(Boolean).join(' '));
+    figure.setAttribute('aria-label', ['时间轴，从左到右', ...labels, duration].filter(Boolean).join('，'));
+    const track = node('div', 'review-timeline-track');
+    if (points.length > 2 || duration) track.dataset.detail = '';
+    points.forEach(({ label, value, position }, index) => {
+      const point = node('div', 'review-time-point');
+      point.style.setProperty('--time-position', `${position * 100}%`);
+      if (index > 0 && index < points.length - 1) point.dataset.middle = '';
+      point.append(node('span', 'review-time-label', label));
+      if (value) point.append(node('span', 'review-time-value', value));
+      track.append(point);
+    });
+    if (duration) track.append(node('span', 'review-time-duration', duration));
+    figure.append(track);
+    return figure;
+  }
+
   const reviewFigures = {
     'review-flow': () => node('ol', 'review-flow'),
     'review-track': () => node('ol', 'review-track'),
@@ -397,6 +482,11 @@
 
   function render(placeholder, diagram) {
     if (!diagram) return;
+    if (diagram.kind === 'review-timeline') {
+      placeholder.replaceChildren(renderTimeline(diagram));
+      window.PinyinAid.annotate(placeholder);
+      return;
+    }
     if (Object.hasOwn(reviewFigures, diagram.kind)) {
       placeholder.replaceChildren(renderReviewFigure(diagram));
       window.PinyinAid.annotate(placeholder);
@@ -443,13 +533,14 @@
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.scale(2, 2);
-      const ink = getComputedStyle(placeholder).color;
+      const style = getComputedStyle(placeholder);
+      const ink = style.color;
       ctx.strokeStyle = ink;
       ctx.fillStyle = ink;
       ctx.font = '14px system-ui, sans-serif';
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      paint(ctx, diagram);
+      paint(ctx, diagram, style);
     }
     placeholder.replaceChildren(canvas);
   }

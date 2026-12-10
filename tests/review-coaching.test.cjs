@@ -48,6 +48,8 @@ test('50 类数学题型及 213 种问法可在某一步失误后生成可完成
     const original = wrongMath(q);
     const trial = protocol.startForQuestion(q.id, variant.seat ? original[0] : original, now);
     mathStep(protocol, trial, wrongMath);
+    while (!protocol.evaluate(trial)) mathStep(protocol, trial, correctMath);
+    while (protocol.moveWalkthrough?.(trial, 1)) {}
     const plan = protocol.coachingFor(trial);
     assert.ok(plan?.hint && plan.step.fields.length, q.id);
     const guided = trial.coaching = C.start(plan);
