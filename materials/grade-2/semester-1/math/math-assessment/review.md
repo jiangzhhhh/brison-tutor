@@ -28,3 +28,5 @@
 年龄倍数题在独立追问结束后提供五步线段图。先画两人现在的年龄，再比较同时长一岁后的年龄差。把到那一年时较小的年龄看成一份，用差值和多出的份数求一份是多少岁，再减去现在的年龄。可以前后翻看，刷新后续看原来的步骤。图解后的重答按提示后作答记录。
 
 新追问由[算术与基础应用](../../../../../dist/exercises/grade-2/semester-1/math/math-review-arithmetic-tree.js)、[测量与图形](../../../../../dist/exercises/grade-2/semester-1/math/math-review-geometry-tree.js)和[应用与推理](../../../../../dist/exercises/grade-2/semester-1/math/math-review-application-tree.js)提供节点。[优化 Prompt](review-optimization-prompt.md) · [覆盖回归](../../../../../tests/math-question-review.test.cjs)
+
+数学复盘的浏览器回归随 `node --test tests/*.test.cjs` 运行，也可以在仓库根目录单独运行 `node --test tests/math-review-browser.test.cjs`。测试用独立 Chrome 进度在 814 和 320 像素宽度走完数长方形、添桌、提示后重答和换题复测，并检查分类续做、按钮行为和图解裁切。找不到 Chrome 或 Chromium 时会明确跳过，可用 `CHROME_BIN` 指定可执行文件路径。

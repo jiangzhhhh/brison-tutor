@@ -286,6 +286,15 @@
 @media (max-width: 420px) {
   .assessment .seat-slider { block-size: 25rem; }
   .assessment .seat-slide .question { font-size: 18px; line-height: 1.65; }
+  .assessment .review-allocation {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 68px), 1fr));
+    gap: 6px;
+  }
+  .assessment .review-allocation-panel { gap: 4px; padding-inline: 2px; }
+  .assessment .review-allocation-places {
+    grid-template-columns: repeat(var(--place-columns), 11px);
+    gap: 2px;
+  }
 }
 .assessment-table { border-collapse: collapse; margin: 12px 0 16px; }
 .assessment-table td, .assessment-table th { padding: 6px 10px; border: 1px solid var(--project-border); overflow-wrap: anywhere; }
