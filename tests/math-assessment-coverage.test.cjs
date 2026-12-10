@@ -86,8 +86,7 @@ test('专项限制题型和问法，跨专项累计作答并保留每个草稿',
   const mixedId = mixed.questionIds[0];
   mixed.answers[mixedId] = correct(bank.getQuestion(mixedId));
   let answered = 0;
-  const topics = [...model.lengthTopics, model.practiceTopic('minimum-needed')];
-  assert.equal(model.lengthTopics.length, 5);
+  const topics = ['length-overlap', 'length-ruler', 'length-sign', 'length-climb', 'length-race', 'minimum-needed'].map(model.practiceTopic);
   for (const topic of topics) {
     assert.ok(model.switchPractice(state, topic.id, options));
     const expected = topic.forms ?? bank.formsFor(topic.typeId).map(form => form.form);

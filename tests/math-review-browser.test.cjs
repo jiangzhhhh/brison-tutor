@@ -314,6 +314,8 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
 
 async function focusedLength(browser) {
   const mixed = 'minimum-needed:param-v1:add-capacity:5-2-7-1';
+  const form = 'ruler/rope-path';
+  const formLink = '[href="#practice/ruler/rope-path"]';
   await browser.seed(mixed, 320);
   await browser.evaluate(() => {
     const input = document.querySelector('#adaptive-answer-form input');
@@ -328,34 +330,32 @@ async function focusedLength(browser) {
   await browser.open(assessmentLink);
   await click(browser, '#practice-link');
   const menu = await waitFor(() => browser.evaluate(() => {
-    const groups = [...document.querySelectorAll('.practice-topics')];
-    return groups.length && { sizes: groups.map(group => group.children.length), fits: document.documentElement.scrollWidth <= innerWidth + 1 };
+    const groups = document.querySelectorAll('.practice-library > details');
+    return groups.length && { size: groups.length, sections: document.querySelectorAll('#assessment .card > section').length,
+      fits: document.documentElement.scrollWidth <= innerWidth + 1 };
   }), '专项练习菜单未显示');
-  assert.deepEqual(menu.sizes, [5, 3]);
+  assert.deepEqual({ size: menu.size, sections: menu.sections }, { size: 7, sections: 1 });
   assert.ok(menu.fits, '窄屏专项菜单不应横向溢出');
-  await click(browser, '[href="#practice/length-ruler"]');
-  let state = await until(browser, state => state.original && state.id?.startsWith('ruler:'), '刻度尺专项未出题');
-  if (bank.getQuestion(state.id).form !== 'rope-path') {
-    const first = bank.getQuestion(state.id);
-    await submit(browser, first.fields.map(field => String(field.expected)), true);
-    state = await until(browser, state => state.id !== first.id && state.original, '尺子专项没有继续出题');
-  }
+  await expandPracticeType(browser, '测量与图形', 'ruler');
+  await click(browser, formLink);
+  const state = await untilPractice(browser, form, state => state.original, '刻度尺量绳问法未出题');
   const original = bank.getQuestion(state.id);
   assert.equal(original.form, 'rope-path');
   assert.equal(await browser.evaluate(() => Boolean(document.querySelector('.ruler-diagram .ruler-scale'))), true);
   await submit(browser, ['0'], true);
-  await until(browser, state => state.review?.current, '长度题答错后没有子题');
+  await untilPractice(browser, form, state => state.review?.current, '长度题答错后没有子题');
   await click(browser, '#practice-link');
-  await waitFor(() => browser.evaluate(() => document.querySelectorAll('.practice-topics').length === 2), '未回到专项菜单');
-  await click(browser, '.practice-group + .actions > a');
+  await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '未回到专项菜单');
+  await click(browser, '.practice-library + .actions > a');
   const resumed = await until(browser, state => state.original && state.id === mixed, '恢复综合题失败');
   assert.equal(resumed.currentAnswers[mixed][0], '1');
   await click(browser, '#practice-link');
-  await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('[href="#practice/length-ruler"]'))), '专项菜单未返回');
-  await click(browser, '[href="#practice/length-ruler"]');
-  await until(browser, state => state.review?.questionId === original.id && state.review?.current, '切换后长度题追问未恢复');
+  await waitFor(() => browser.evaluate(selector => Boolean(document.querySelector(selector)), formLink), '专项菜单未返回');
+  await expandPracticeType(browser, '测量与图形', 'ruler');
+  await click(browser, formLink);
+  await untilPractice(browser, form, state => state.review?.questionId === original.id && state.review?.current, '切换后长度题追问未恢复');
   await browser.reload();
-  await until(browser, state => state.review?.questionId === original.id && state.review?.current, '刷新后长度题追问未恢复');
+  await untilPractice(browser, form, state => state.review?.questionId === original.id && state.review?.current, '刷新后长度题追问未恢复');
   await submit(browser, ['0']);
   await until(browser, state => state.walkthrough, '长度题错答后没有讲解');
   for (let step = 0; (await pageState(browser)).walkthrough; step++) {
@@ -368,22 +368,35 @@ async function focusedLength(browser) {
   const resumeHref = await waitFor(() => browser.evaluate(() => location.hash === '#learning-status' &&
     document.querySelector('#assessment .primary.route-link')?.getAttribute('href')),
     '学习情况未提供续练');
-  assert.equal(resumeHref, '#practice/length-ruler');
+  assert.equal(resumeHref, '#practice/ruler/rope-path');
   await click(browser, '#practice-link');
   await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('[href="#practice/minimum-needed"]'))), '专项菜单未返回');
-  await click(browser, '.practice-library [data-group="解决问题"] > summary');
-  await click(browser, '[data-practice-type="minimum-needed"] > summary');
+  await expandPracticeType(browser, '解决问题', 'minimum-needed');
   await click(browser, '[href="#practice/minimum-needed"]');
   await until(browser, state => state.original && state.id?.startsWith('minimum-needed:'), '应用题专项未出题');
   await click(browser, '#practice-link');
-  await waitFor(() => browser.evaluate(() => document.querySelectorAll('.practice-topics').length === 2), '未回到专项菜单');
+  await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '未回到专项菜单');
+}
+
+async function expandPracticeType(browser, section, type) {
+  for (const selector of [`.practice-library [data-group="${section}"]`, `[data-practice-type="${type}"]`]) {
+    const open = await browser.evaluate(selector => document.querySelector(selector).open, selector);
+    if (!open) await click(browser, `${selector} > summary`);
+  }
 }
 
 async function focusedSkills(browser) {
-  const links = await browser.evaluate(() => [...document.querySelectorAll('.practice-group:last-of-type a')].map(node => node.href));
-  assert.equal(links.length, 3);
-  const [compose, order, digits] = links;
-  await browser.open(compose);
+  const launch = async (section, type) => {
+    await expandPracticeType(browser, section, type);
+    const href = await browser.evaluate(type => {
+      const link = document.querySelector(`[data-practice-type="${type}"] .practice-type-actions a.secondary`);
+      return link?.getClientRects().length ? link.href : undefined;
+    }, type);
+    assert.ok(href, `题型 ${type} 没有可操作的专项入口`);
+    await browser.open(href);
+  };
+  assert.equal(await browser.evaluate(() => document.querySelectorAll('.practice-type-actions a.secondary').length), 3);
+  await launch('解决问题', 'equal-share');
   assert.equal(await browser.evaluate(() => document.querySelectorAll('#category-options details').length), 1);
   await click(browser, '[data-question-id="compose-example"]');
   await browser.evaluate(() => {
@@ -404,7 +417,7 @@ async function focusedSkills(browser) {
   assert.equal(await browser.evaluate(() => document.querySelector('#feedback [data-correct="false"]') === null && !document.getElementById('feedback').hidden), true);
   const back = await browser.evaluate(() => document.querySelector('nav a[href$="#practice"]').href);
   await browser.open(back);
-  await browser.open(order);
+  await launch('计算', 'order');
   assert.equal(await browser.evaluate(() => document.querySelectorAll('#category-options details').length), 5);
   await click(browser, '[data-question-id="mul-first-2"]');
   await click(browser, '.operator-row button:last-of-type');
@@ -426,7 +439,8 @@ async function focusedSkills(browser) {
   assert.equal(await browser.evaluate(() => !document.getElementById('intro').hidden), true);
   await click(browser, '#start');
   assert.match(await browser.evaluate(() => document.getElementById('mastered').textContent), /0 \/ 10/);
-  await browser.open(digits);
+  await browser.open(back);
+  await launch('搭配与观察', 'number-pattern');
   await click(browser, '.step-form [data-action="hint"]');
   assert.equal(await browser.evaluate(() => document.querySelector('.step-form [data-action="hint"]') === null), true);
   await browser.reload();

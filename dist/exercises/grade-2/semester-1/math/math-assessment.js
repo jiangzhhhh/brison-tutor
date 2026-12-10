@@ -32,6 +32,11 @@
   const practicePrefix = '#practice/';
   const practiceHash = topic => `${practicePrefix}${topic}`;
   const expandedPractice = new Set();
+  const practiceLessons = new Map([
+    ['equal-share', { title: '用除法编题', href: 'arithmetic.html?mode=classified&skill=compose' }],
+    ['order', { title: '分步练运算顺序', href: 'arithmetic.html?mode=classified&skill=order' }],
+    ['number-pattern', { title: '交换数位找规律', href: 'reversed-digits.html' }]
+  ]);
   const notice = document.getElementById('storage-error');
   const adaptiveErrorCodes = new Set(['authorization', 'balance', 'rate_limit', 'timeout', 'network', 'truncated', 'result', 'http']);
   const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
@@ -153,29 +158,26 @@
 
   function renderPracticeMenu() {
     view = 'practice';
-    const link = (title, href) => `<li><a class="secondary route-link" href="${href}">${pinyin(title)}</a></li>`;
-    const groupLinks = (title, links) => `<section class="practice-group"><h3 data-pinyin>${title}</h3>
-      <ul class="practice-topics">${links.join('')}</ul></section>`;
-    const typeRow = type => `<li>
-      <details data-practice-type="${type.id}"><summary data-pinyin>${escape(type.title)}</summary>
+    const link = (title, href) => `<a class="secondary route-link" href="${escape(href)}">${pinyin(title)}</a>`;
+    const typeRow = type => {
+      const lesson = practiceLessons.get(type.id);
+      return `<li><details data-practice-type="${type.id}"><summary data-pinyin>${escape(type.title)}</summary>
         <div class="practice-type-options">
-          <a class="primary route-link" href="${practiceHash(type.id)}" aria-label="练这一类：${escape(type.title)}">${pinyin('练这一类')}</a>
-          <ul class="practice-forms">${type.variants.map(variant => link(variant.title, practiceHash(variant.id))).join('')}</ul>
+          <div class="practice-type-actions">
+            <a class="primary route-link" href="${practiceHash(type.id)}" aria-label="练这一类：${escape(type.title)}">${pinyin('练这一类')}</a>
+            ${lesson ? link(lesson.title, lesson.href) : ''}
+          </div>
+          <ul class="practice-forms">${type.variants.map(variant => `<li>${link(variant.title, practiceHash(variant.id))}</li>`).join('')}</ul>
         </div>
       </details></li>`;
+    };
     const library = model.practiceSections.map(({ id, title, types }) => `<details data-group="${escape(title)}">
       <summary data-pinyin>${escape(title)}</summary>
       <div class="practice-section-action"><a class="primary route-link" href="${practiceHash(id)}"
         aria-label="练习${escape(title)}大类">${pinyin('练这一大类')}</a></div>
       <ul class="rows">${types.map(typeRow).join('')}</ul></details>`).join('');
     mount(card(`${heading('专项练习')}
-      <section class="practice-group practice-library"><h3 data-pinyin>按题型选练</h3>${library}</section>
-      ${groupLinks('长度与距离', model.lengthTopics.map(topic => link(topic.title, practiceHash(topic.id))))}
-      ${groupLinks('算式与数位', [
-        link('用除法编题', 'arithmetic.html?mode=classified&amp;skill=compose'),
-        link('分步练运算顺序', 'arithmetic.html?mode=classified&amp;skill=order'),
-        link('交换数位找规律', 'reversed-digits.html')
-      ])}
+      <section class="practice-library"><h3 data-pinyin>按题型选练</h3>${library}</section>
       <div class="actions"><a class="primary route-link" href="#">${pinyin('继续综合练习')}</a></div>`), true);
     for (const disclosure of app.querySelectorAll('.practice-library details')) {
       const id = disclosure.dataset.group ?? disclosure.dataset.practiceType;

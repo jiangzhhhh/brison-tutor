@@ -26,7 +26,7 @@
   const isStream = round => round?.blueprint === streamBlueprint;
   const pendingReview = round => [round?.adaptive?.seatReview, round?.adaptive?.questionReview].find(records => records?.current);
   const typesById = new Map(bank.streamTypes.map(type => [type.id, type]));
-  const lengthTopics = [
+  const legacyLengthTopics = [
     { id: 'length-overlap', title: '搭接与重叠', typeId: 'length-convert', forms: ['overlap-joined', 'overlap-at-many-joins', 'unequal-overlaps'] },
     { id: 'length-ruler', title: '刻度尺量绳子', typeId: 'ruler', forms: ['folded-rope-markings', 'rope-path'] },
     { id: 'length-sign', title: '读道路指示牌', typeId: 'length-convert', forms: ['road-sign', 'move-to-next-sign', 'sign-between-ends'] },
@@ -43,7 +43,7 @@
   const practiceTopics = new Map([
     ...practiceSections,
     ...practiceCatalog.flatMap(type => [type, ...type.variants]),
-    ...lengthTopics
+    ...legacyLengthTopics
   ].map(topic => [topic.id, topic]));
   const practiceTopic = id => practiceTopics.get(id);
   const topicFor = round => practiceTopic(round?.adaptive?.topic);
@@ -1154,7 +1154,7 @@
   return Object.freeze({ modes, labels, minimumMastery, adaptiveLimit, emptyState, emptyAnswers, grade, summarize,
     profile, plan, seatDiagnostic, startRound, promoteDraft, submit, validData, validTimestamp, validAnswer, recordActivity, recordProbe, probeStatus,
     adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, refillAdaptive, confirmAdaptive, finishAdaptive,
-    isStream, startStream, switchPractice, lengthTopics, practiceCatalog, practiceSections, practiceTopic, topicFor, archiveStream, practiceContext,
+    isStream, startStream, switchPractice, practiceCatalog, practiceSections, practiceTopic, topicFor, archiveStream, practiceContext,
     pendingReview, requestReview,
     previousPractice, isReviewRetest, scheduleReviewRetest });
 });
