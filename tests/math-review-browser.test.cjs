@@ -303,6 +303,7 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   }
   await t.test('320px 每桌 9 个座位', () => tables(browser, 320, 9));
   await t.test('数学书架和长度专项保留独立草稿、追问和换题复测', () => focusedLength(browser));
+  await t.test('窄屏可展开全部题型并从具体问法独立续答', () => focusedCatalog(browser));
   await t.test('专项菜单下能编除法题、分步做算式、继续数位练习', () => focusedSkills(browser));
 });
 
@@ -423,4 +424,46 @@ async function focusedSkills(browser) {
   assert.equal(await browser.evaluate(() => document.querySelector('.step-form [data-action="hint"]') === null), true);
   await browser.reload();
   assert.equal(await browser.evaluate(() => Boolean(document.querySelector('.step-form input')) && !document.querySelector('.step-form [data-action="hint"]')), true);
+}
+
+async function focusedCatalog(browser) {
+  const topic = '[data-practice-type="clock"]';
+  const summary = `${topic} > summary`;
+  const formLink = '[href="#practice/clock/minute-marks"]';
+  assert.deepEqual(await browser.evaluate(() => [
+    document.querySelectorAll('.practice-library [data-practice-type]').length,
+    document.querySelectorAll('.practice-library .practice-forms a').length
+  ]), [50, 218]);
+  await click(browser, '.practice-library [data-group="认识时间"] > summary');
+  await click(browser, summary);
+  assert.equal(await browser.evaluate(selector => {
+    const form = document.querySelector(selector);
+    return form.getClientRects().length === 1 && document.documentElement.scrollWidth <= innerWidth + 1;
+  }, formLink), true);
+  await click(browser, `${topic} [href="#practice/clock"]`);
+  const type = await until(browser, state => state.original && bank.getQuestion(state.id)?.typeId === 'clock', '读钟面题型未出题');
+  await click(browser, '#practice-link');
+  await waitFor(() => browser.evaluate(selector => document.querySelector(selector)?.open &&
+    document.querySelector(selector).closest('[data-group]').open, topic), '切回专项菜单后没有恢复展开状态');
+  await click(browser, formLink);
+  const selected = await until(browser, state => state.original && bank.getQuestion(state.id)?.form === 'minute-marks',
+    '没有进入非整五分的问法');
+  const question = bank.getQuestion(selected.id);
+  await submit(browser, [String(question.fields[0].expected), '0'], true);
+  const reviewing = await until(browser, state => state.review?.current, '具体问法错答后没有追问');
+  assert.equal(reviewing.review.questionId, question.id);
+  await browser.reload();
+  await until(browser, state => state.review?.current?.stepId === reviewing.review.current.stepId &&
+    state.review.questionId === question.id, '刷新后没有恢复具体问法的追问');
+  await click(browser, '#practice-link');
+  await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '专项菜单未返回');
+  await browser.evaluate(selector => {
+    const details = document.querySelector(selector);
+    details.closest('[data-group]').open = true;
+    details.open = true;
+  }, topic);
+  await click(browser, `${topic} [href="#practice/clock"]`);
+  await until(browser, state => state.original && state.id === type.id, '练这一类原来的题未恢复');
+  await click(browser, '#practice-link');
+  await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '专项菜单未返回');
 }

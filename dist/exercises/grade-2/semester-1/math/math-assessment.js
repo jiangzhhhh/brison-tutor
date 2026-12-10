@@ -29,8 +29,9 @@
   const app = document.getElementById('assessment');
   const statusLink = document.getElementById('learning-status-link');
   const practiceLink = document.getElementById('practice-link');
-  const practiceTopicIds = new Set(model.practiceGroups.flatMap(group => group.topics.map(topic => topic.id)));
-  const practiceHash = topic => `#practice/${topic}`;
+  const practicePrefix = '#practice/';
+  const practiceHash = topic => `${practicePrefix}${topic}`;
+  const expandedPractice = new Set();
   const notice = document.getElementById('storage-error');
   const adaptiveErrorCodes = new Set(['authorization', 'balance', 'rate_limit', 'timeout', 'network', 'truncated', 'result', 'http']);
   const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
@@ -155,7 +156,15 @@
     const link = (title, href) => `<li><a class="secondary route-link" href="${href}">${pinyin(title)}</a></li>`;
     const groupLinks = (title, links) => `<section class="practice-group"><h3 data-pinyin>${title}</h3>
       <ul class="practice-topics">${links.join('')}</ul></section>`;
+    const library = groupedRows(model.practiceCatalog, type => `<li>
+      <details data-practice-type="${type.id}"><summary data-pinyin>${escape(type.title)}</summary>
+        <div class="practice-type-options">
+          <a class="primary route-link" href="${practiceHash(type.id)}" aria-label="练这一类：${escape(type.title)}">${pinyin('练这一类')}</a>
+          <ul class="practice-forms">${type.variants.map(variant => link(variant.title, practiceHash(variant.id))).join('')}</ul>
+        </div>
+      </details></li>`);
     mount(card(`${heading('专项练习')}
+      <section class="practice-group practice-library"><h3 data-pinyin>按题型选练</h3>${library}</section>
       ${model.practiceGroups.map(({ title, topics }) => groupLinks(title, topics.map(topic => link(topic.title, practiceHash(topic.id))))).join('')}
       ${groupLinks('算式与数位', [
         link('用除法编题', 'arithmetic.html?mode=classified&amp;skill=compose'),
@@ -163,6 +172,14 @@
         link('交换数位找规律', 'reversed-digits.html')
       ])}
       <div class="actions"><a class="primary route-link" href="#">${pinyin('继续综合练习')}</a></div>`), true);
+    for (const disclosure of app.querySelectorAll('.practice-library details')) {
+      const id = disclosure.dataset.group ?? disclosure.dataset.practiceType;
+      disclosure.open = expandedPractice.has(id);
+      disclosure.addEventListener('toggle', () => {
+        if (disclosure.open) expandedPractice.add(id);
+        else expandedPractice.delete(id);
+      });
+    }
   }
 
   function resumePractice(topic) {
@@ -174,13 +191,13 @@
   }
 
   function renderRoute() {
-    const topic = location.hash.match(/^#practice\/([a-z-]+)$/)?.[1];
-    const practicing = location.hash === '#practice' || Boolean(topic);
+    const practicing = location.hash === '#practice' || location.hash.startsWith(practicePrefix);
     if (practicing) practiceLink.setAttribute('aria-current', 'page');
     else practiceLink.removeAttribute('aria-current');
     if (practicing) {
       statusLink.removeAttribute('aria-current');
-      if (practiceTopicIds.has(topic)) resumePractice(topic);
+      const topic = model.practiceTopic(location.hash.slice(practicePrefix.length));
+      if (topic) resumePractice(topic.id);
       else renderPracticeMenu();
       return;
     }

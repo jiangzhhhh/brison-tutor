@@ -39,8 +39,16 @@
       { id: 'length-race', title: '赛跑中的等距位置', typeId: 'length-convert', forms: ['middle-runner', 'runner-equal-gaps'] }
     ] }
   ];
-  const practiceTopics = new Map(practiceGroups.flatMap(group => group.topics.map(topic => [topic.id, topic])));
-  const topicFor = round => practiceTopics.get(round?.adaptive?.topic);
+  const practiceCatalog = bank.streamTypes.map(({ id, title, group }) => ({ id, typeId: id, title, group,
+    variants: bank.formsFor(id).map(({ form, label }) => ({ id: `${id}/${form}`, typeId: id, title: label, forms: [form] }))
+  }));
+  const practiceTopics = new Map([
+    ...practiceCatalog.flatMap(type => [type, ...type.variants]),
+    ...practiceGroups.flatMap(group => group.topics)
+  ].map(topic => [topic.id, topic]));
+  const practiceTopic = id => practiceTopics.get(id);
+  const topicFor = round => practiceTopic(round?.adaptive?.topic);
+  const allowedForm = (topic, form) => !topic?.forms || topic.forms.includes(form);
   const draftKey = round => topicFor(round)?.id ?? 'mixed';
   const fixedTypeIds = new Set(bank.types.map(type => type.id));
   const extraDirect = new Set(['borrow', 'comparison', 'equal-total', 'equal-share', 'equal-groups',
@@ -396,15 +404,18 @@
 
   function streamChoices(type, { counts, retests, seen, exclude, diagnostic, random, purposes, topic }) {
     const choices = [];
-    const forms = shuffle(bank.formsFor(type.id).filter(variant => !topic?.forms || topic.forms.includes(variant.form)), random);
+    const forms = shuffle(bank.formsFor(type.id).filter(variant => allowedForm(topic, variant.form)), random);
     const visits = variant => counts.get(`${type.id}:${variant.form}`)?.total ?? 0;
     const previousFor = variant => retests.get(`${type.id}:${variant.form}`)?.question;
     forms.sort((a, b) => Number(Boolean(previousFor(b))) - Number(Boolean(previousFor(a))) || visits(a) - visits(b));
     if (type.id === 'enough' && diagnostic.issue) {
       const issue = diagnostic.issue;
       const followups = adaptiveSeatingChoices(bank.getQuestion(issue.id), seen, exclude, random, issue.finding);
-      for (const { id, purpose } of followups) purposes.set(id, purpose);
-      choices.push(...followups.map(({ id }) => id));
+      for (const { id, purpose } of followups) {
+        if (!allowedForm(topic, bank.describeForm(bank.getQuestion(id))?.form)) continue;
+        purposes.set(id, purpose);
+        choices.push(id);
+      }
     }
     let generated = 0;
     for (const variant of forms) {
@@ -461,9 +472,10 @@
     const previous = bank.getQuestion(last);
     const choices = types.filter(type => eligible(type.id)).flatMap(type => {
       if (streaming) {
+        const excluded = topic && !shown.length && previous ? [previous] : shown;
         return streamChoices(type, { counts: forms, retests, topic,
           seen: [...byType[type.id].lastSeen.keys()].map(bank.getQuestion),
-          exclude: shown.filter(question => question.typeId === type.id), diagnostic, random, purposes });
+          exclude: excluded.filter(question => question.typeId === type.id), diagnostic, random, purposes });
       }
       if (protectedCoverage && type.id === 'enough') {
         const previous = bank.getQuestion(issue?.id) ?? recentSeat;
@@ -659,9 +671,14 @@
     return true;
   }
 
-  function archiveStream(state, now = new Date().toISOString()) {
+  function archiveStream(state, now = new Date().toISOString(), options) {
     const round = state.draft;
-    if (!isStream(round) || round.current < streamArchiveSize || pendingReview(round)) return false;
+    if (!isStream(round) || pendingReview(round)) return false;
+    if (round.current < streamArchiveSize) {
+      // 单个问法的变式用完后开启下一批，继续用原问法出题。
+      if (!topicFor(round) || !round.current || round.current !== round.questionIds.length ||
+          adaptiveRequest(round, state.history, { seatTrials: state.seatReview?.history, ...options }).candidates.length) return false;
+    }
     function segment(ids, start, finishedAt, current, adaptive) {
       const retain = entries => Object.fromEntries(ids.filter(id => Object.hasOwn(entries, id)).map(id => [id, entries[id]]));
       return { ...round, startedAt: start, finishedAt, current, questionIds: ids, answers: retain(round.answers),
@@ -1022,7 +1039,7 @@
       const topic = topicFor(round);
       if (!streaming || !topic || questionIds.some(id => {
         const question = bank.getQuestion(id);
-        return question.typeId !== topic.typeId || (topic.forms && !topic.forms.includes(bank.describeForm(question)?.form));
+        return question.typeId !== topic.typeId || !allowedForm(topic, bank.describeForm(question)?.form);
       })) return false;
     }
     const resumed = round.blueprint === resumedAdaptiveBlueprint;
@@ -1130,6 +1147,7 @@
   return Object.freeze({ modes, labels, minimumMastery, adaptiveLimit, emptyState, emptyAnswers, grade, summarize,
     profile, plan, seatDiagnostic, startRound, promoteDraft, submit, validData, validTimestamp, validAnswer, recordActivity, recordProbe, probeStatus,
     adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, refillAdaptive, confirmAdaptive, finishAdaptive,
-    isStream, startStream, switchPractice, practiceGroups, topicFor, archiveStream, practiceContext, pendingReview, requestReview,
+    isStream, startStream, switchPractice, practiceGroups, practiceCatalog, practiceTopic, topicFor, archiveStream, practiceContext,
+    pendingReview, requestReview,
     previousPractice, isReviewRetest, scheduleReviewRetest });
 });

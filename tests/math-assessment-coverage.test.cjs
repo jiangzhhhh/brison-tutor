@@ -121,6 +121,96 @@ test('专项限制题型和问法，跨专项累计作答并保留每个草稿',
   assert.ok(model.validData(state));
 });
 
+test('50 类和 218 种问法都可定向续练，小题池也能进入下一批', () => {
+  let seed = 721;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const options = { random, now };
+  const catalog = model.practiceCatalog;
+  assert.deepEqual(catalog.map(type => type.id), bank.streamTypes.map(type => type.id));
+  assert.equal(catalog.length, 50);
+  assert.equal(catalog.flatMap(type => type.variants).length, 218);
+  for (const type of catalog) {
+    assert.deepEqual(type.variants.flatMap(variant => variant.forms), bank.formsFor(type.id).map(variant => variant.form));
+    for (const selection of [type, ...type.variants]) {
+      const state = model.emptyState();
+      assert.ok(model.switchPractice(state, selection.id, options), selection.id);
+      let previous;
+      for (let index = 0; index < 26; index++) {
+        const { draft } = state;
+        const id = draft.questionIds[draft.current];
+        const question = bank.getQuestion(id);
+        assert.equal(question?.typeId, selection.typeId, `${selection.id} 第 ${index + 1} 题`);
+        assert.notEqual(id, previous, selection.id);
+        if (selection.forms) assert.ok(selection.forms.includes(bank.describeForm(question).form), id);
+        previous = id;
+        draft.answers[id] = correct(question);
+        assert.ok(model.confirmAdaptive(draft), id);
+        model.archiveStream(state, now, options);
+        model.refillAdaptive(state.draft, state.history, options);
+        assert.ok(model.applyAdaptivePlan(state.draft, model.adaptiveRequest(state.draft, state.history, options)), id);
+      }
+      assert.equal(model.topicFor(state.draft)?.id, selection.id);
+      assert.equal(model.practiceContext(state).total.correct, 26);
+      assert.ok(model.validData(JSON.parse(JSON.stringify(state))), selection.id);
+    }
+  }
+});
+
+test('指定座位问法时不插入由旧错题推荐的其他座位问法', () => {
+  const wrong = bank.seating.generate('compare', { relation: '＜', random: () => .3 });
+  const state = model.emptyState();
+  const round = model.startStream(null, [], { now, random: () => .3 });
+  round.questionIds = [wrong.id];
+  round.answers[wrong.id] = [wrong.fields[0].options.find(option => option !== wrong.fields[0].expected)];
+  round.current = 1;
+  state.history.push({ ...round, finishedAt: now });
+  assert.equal(model.seatDiagnostic(state.history).issue?.id, wrong.id);
+  assert.ok(model.switchPractice(state, 'enough/seating-exact', { now, random: () => .6 }));
+  const { candidates } = model.adaptiveRequest(state.draft, state.history);
+  assert.ok(candidates.length);
+  for (const id of [...state.draft.questionIds, ...candidates.map(candidate => candidate.id)]) {
+    assert.equal(bank.describeForm(bank.getQuestion(id)).form, 'seating-exact', id);
+  }
+  assert.ok(model.validData(state));
+});
+
+test('用完最后一道变式时保留追问并在下一批同问法复测', () => {
+  const options = { random: () => .5, now };
+  const state = model.emptyState();
+  assert.ok(model.switchPractice(state, 'optimization/cake-cuts', options));
+  const round = state.draft;
+  for (let index = 0; index < 4; index++) {
+    const id = round.questionIds[round.current];
+    round.answers[id] = correct(bank.getQuestion(id));
+    assert.ok(model.confirmAdaptive(round));
+    model.refillAdaptive(round, state.history, options);
+    assert.ok(model.applyAdaptivePlan(round, model.adaptiveRequest(round, state.history, options)));
+  }
+  assert.equal(round.questionIds.length, 5);
+  const id = round.questionIds[round.current];
+  round.answers[id] = ['0'];
+  assert.ok(model.confirmAdaptive(round));
+  assert.equal(model.archiveStream(state, now, options), false);
+  const records = model.pendingReview(round);
+  const step = review.available(records.current)[0];
+  assert.ok(review.select(records.current, step.id, 'local'));
+  for (const [index, field] of step.fields.entries()) {
+    const wrong = field.options?.find(option => option !== field.expected) ?? (field.expected === 0 ? '1' : '0');
+    assert.ok(review.update(records.current, index, wrong));
+  }
+  assert.ok(review.complete(records.current));
+  assert.ok(finishAfterGuidance(review, records, now));
+  assert.equal(model.scheduleReviewRetest(state, records.history[0], options), false);
+  assert.ok(model.archiveStream(state, now, options));
+  assert.ok(model.refillAdaptive(state.draft, state.history, options));
+  const next = bank.getQuestion(state.draft.questionIds[state.draft.current]);
+  assert.equal(bank.describeForm(next).form, 'cake-cuts');
+  assert.notEqual(next.id, id);
+  assert.ok(model.isReviewRetest(state, next));
+  assert.deepEqual(model.practiceContext(state).total, { total: 5, correct: 4, wrong: 1, blank: 0 });
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+});
+
 test('长度专项补齐原题库中的关键结构', () => {
   assert.deepEqual(correct(lookup('length-convert', 'unequal-overlaps', [8, 8, 7, 1, 3])), ['19']);
   const rope = lookup('ruler', 'rope-path', [3, 5, 2, 3, 1, 1]);
