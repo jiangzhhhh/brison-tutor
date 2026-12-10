@@ -297,18 +297,28 @@
       scenario: question.scenario, prompt: question.prompt };
   }
 
-  const questionReviews = round => new Map(round.adaptive?.questionReview?.history.map(trial => [trial.questionId, {
-    review: trial.finding, assisted: trial.coaching?.done ? { correct: trial.coaching.result.correct } : undefined
-  }]));
+  function questionReviews(round) {
+    const details = (trial, review) => ({ trigger: trial.trigger, review,
+      assisted: trial.coaching?.done ? { correct: trial.coaching.result.correct } : undefined });
+    const reviews = new Map(round.adaptive?.questionReview?.history.map(trial => [trial.questionId, details(trial, trial.finding)]));
+    for (const trial of round.adaptive?.seatReview?.history ?? []) {
+      if (trial.trigger !== 'help') continue;
+      const step = seatReview.stepsFor(trial).find(item => item.id === trial.finding.stepId);
+      reviews.set(trial.questionId, details(trial, { ...trial.finding, label: step?.title ?? '需要换数字复测',
+        status: step ? 'observed' : 'unresolved' }));
+    }
+    return reviews;
+  }
 
   function adaptiveEvidence(round) {
     const reviews = questionReviews(round);
     return round.questionIds.slice(0, round.current).map(id => {
       const question = bank.getQuestion(id);
       const answer = round.answers[id];
+      const review = reviews.get(id);
       return { ...describeQuestion(id),
         fields: question.fields.map(({ label, expected }, index) => ({ label, expected, answer: answer[index] })),
-        status: grade(question, answer), ...reviews.get(id) };
+        status: review?.trigger === 'help' ? 'help' : grade(question, answer), ...review };
     });
   }
 
@@ -349,7 +359,7 @@
   function confirmedForms(history, evidence) {
     const counts = new Map();
     const record = (id, status) => {
-      if (status === 'blank') return;
+      if (status === 'blank' || status === 'help') return;
       const question = bank.getQuestion(id);
       const variant = bank.describeForm(question);
       if (!variant) return;
@@ -414,6 +424,7 @@
     const lastEvidence = evidence.at(-1) ?? recentAnswers?.at(-1);
     const last = lastEvidence?.id;
     const lastType = last ? bank.getQuestion(last).typeId : null;
+    const lastNeedsPractice = lastEvidence?.status === 'wrong' || lastEvidence?.status === 'help';
     const availableTypes = streaming ? bank.streamTypes : bank.types;
     const byType = profile(history, seatTrials, availableTypes);
     const groups = new Set(evidence.map(item => item.group));
@@ -425,13 +436,13 @@
     const purposes = new Map();
     const covered = typeId => Boolean(byType[typeId].correct || byType[typeId].wrong || latestInStream?.has(typeId));
     const missingForm = typeId => bank.formsFor(typeId).some(variant => !forms.has(`${typeId}:${variant.form}`));
-    const rank = type => streaming && !covered(type.id) ? -3 : type.id === lastType && lastEvidence?.status === 'wrong' ? -2 :
+    const rank = type => streaming && !covered(type.id) ? -3 : type.id === lastType && lastNeedsPractice ? -2 :
       streaming && missingForm(type.id) ? -1.5 : groups.has(type.group) ? Number(byType[type.id].status === 'mastered') : -1;
     const types = shuffle(availableTypes, random).sort((a, b) => rank(a) - rank(b));
     const previous = bank.getQuestion(last);
     const choices = types.filter(type => eligible(type.id)).flatMap(type => {
       if (streaming) {
-        return streamChoices(type, { counts: forms, previous, retest: lastType === type.id && lastEvidence?.status === 'wrong',
+        return streamChoices(type, { counts: forms, previous, retest: lastType === type.id && lastNeedsPractice,
           seen: [...byType[type.id].lastSeen.keys()].map(bank.getQuestion),
           exclude: shown.filter(question => question.typeId === type.id), diagnostic, random, purposes });
       }
@@ -477,6 +488,13 @@
         }
         if (retest?.review && retest.type === candidate.type && retest.form === candidate.form) {
           candidate.retestFinding = retest.review.label;
+          candidate.reviewUse = 'same-form';
+        } else if (retest?.review?.status === 'observed' && retest.type === candidate.type && !question.scenario) {
+          const step = questionReview.diagnosticStep(question, retest.review.stepId);
+          if (step?.title === retest.review.label) {
+            candidate.retestFinding = retest.review.label;
+            candidate.reviewUse = 'changed-form';
+          }
         }
       }
     }
@@ -545,7 +563,7 @@
     const ids = [...request.buffer];
     const queue = request.candidates.filter(item => !ids.includes(item.id));
     const groups = new Set(request.candidates.filter(item => ids.includes(item.id)).map(item => item.group));
-    let retestScheduled = request.candidates.some(item => item.retestFinding && ids.includes(item.id));
+    let retestScheduled = request.candidates.some(item => item.reviewUse === 'same-form' && ids.includes(item.id));
     const shown = bank.getQuestion(request.current);
     const latest = request.answers.at(-1) ?? request.recentAnswers?.at(-1);
     if (shown && latest?.review && typesById.get(shown.typeId).title === latest.type && bank.describeForm(shown)?.form === latest.form) {
@@ -553,13 +571,13 @@
     }
     while (ids.length < request.slots && queue.length) {
       const rank = item => Number(!groups.has(item.group)) + (request.streaming ?
-        4 * Number(item.coverage) + 2 * Number(item.formCoverage) + 7 * Number(!retestScheduled && Boolean(item.retestFinding)) : 0);
+        4 * Number(item.coverage) + 2 * Number(item.formCoverage) + 7 * Number(!retestScheduled && item.reviewUse === 'same-form') : 0);
       let index = 0;
       for (let i = 1; i < queue.length; i++) if (rank(queue[i]) > rank(queue[index])) index = i;
       const [item] = queue.splice(index, 1);
       ids.push(item.id);
       groups.add(item.group);
-      retestScheduled ||= Boolean(item.retestFinding);
+      retestScheduled ||= item.reviewUse === 'same-form';
     }
     return request.streaming ? spaceStreamQuestions(request, ids) : ids;
   }
@@ -634,8 +652,9 @@
         const id = ids[pos];
         const question = bank.getQuestion(id);
         const answer = round.answers[id];
-        const status = grade(question, answer);
-        if (status !== 'blank') recent.push({ ...describeQuestion(id), status, ...reviews.get(id),
+        const review = reviews.get(id);
+        const status = review?.trigger === 'help' ? 'help' : grade(question, answer);
+        if (status !== 'blank') recent.push({ ...describeQuestion(id), status, ...review,
           fields: question.fields.map(({ label, expected }, fieldIndex) => ({ label, expected, answer: answer[fieldIndex] })) });
       }
     }
@@ -768,6 +787,25 @@
     return true;
   }
 
+  function requestReview(round) {
+    if (!isStream(round) || pendingReview(round)) return false;
+    const id = round.questionIds[round.current];
+    if (!id) return false;
+    const question = bank.getQuestion(id);
+    const blank = emptyAnswers(question);
+    const draft = round.answers[id] ?? blank;
+    if (question.scenario) {
+      const records = round.adaptive.seatReview ??= seatReview.empty();
+      records.current = seatReview.startForQuestion(id, draft[0], undefined, 'help');
+    } else {
+      const records = round.adaptive.questionReview ??= questionReview.empty();
+      records.current = questionReview.startForQuestion(id, draft, undefined, 'help');
+    }
+    round.answers[id] = blank;
+    round.current++;
+    return true;
+  }
+
   function validAdaptiveSummary(summary, ids) {
     const text = (value, limit) => typeof value === 'string' && value.trim().length > 0 && value.length <= limit;
     return text(summary?.overview, 500) && Array.isArray(summary.findings) && summary.findings.length <= 4 &&
@@ -881,16 +919,23 @@
     const carriedByType = carriedCounts(round);
     if (protectedCoverage && ([...adaptiveTypeCounts(questionIds)].some(([type, count]) => count > Math.max(2, carriedByType.get(type) ?? 0)) ||
         (adaptive.stop && adaptiveTypeCounts(questionIds.slice(0, current)).size !== bank.types.length))) return false;
-    if (questionIds.slice(0, current).some(id => grade(bank.getQuestion(id), answers[id]) === 'blank') ||
-        questionIds.slice(adaptiveFixedLength(round)).some(id => Object.hasOwn(answers, id))) return false;
+    if (questionIds.slice(adaptiveFixedLength(round)).some(id => Object.hasOwn(answers, id))) return false;
+    const helpIds = new Set();
+    const answeredIds = new Set(questionIds.slice(0, current));
+    const validHelp = id => {
+      if (!streaming || !answers[id]?.every(value => value === '')) return false;
+      helpIds.add(id);
+      return true;
+    };
     const review = adaptive.seatReview;
     if (review !== undefined) {
       if (!seatReview.validData(review) || (review.current && (completed || review.current.questionId !== questionIds[current - 1]))) return false;
       const trials = review.current ? [...review.history, review.current] : review.history;
       if (new Set(trials.map(trial => trial.questionId)).size !== trials.length || trials.some(trial => {
         const id = trial.questionId;
-        return !bank.getQuestion(id)?.scenario || !questionIds.slice(0, current).includes(id) ||
-          trial.original !== answers[id]?.[0] || grade(bank.getQuestion(id), answers[id]) !== 'wrong';
+        if (!bank.getQuestion(id)?.scenario || !answeredIds.has(id)) return true;
+        if (trial.trigger === 'help') return !validHelp(id);
+        return trial.original !== answers[id]?.[0] || grade(bank.getQuestion(id), answers[id]) !== 'wrong';
       })) return false;
     }
     const general = adaptive.questionReview;
@@ -898,12 +943,14 @@
       if (!streaming || !questionReview.validData(general) ||
           (general.current && (completed || review?.current || general.current.questionId !== questionIds[current - 1]))) return false;
       const trials = general.current ? [...general.history, general.current] : general.history;
-      const answeredIds = new Set(questionIds.slice(0, current));
       if (new Set(trials.map(trial => trial.questionId)).size !== trials.length || trials.some(trial => {
         const id = trial.questionId;
-        return !answeredIds.has(id) || !Array.isArray(answers[id]) || trial.original.some((value, index) => value !== answers[id][index]);
+        if (!answeredIds.has(id) || !Array.isArray(answers[id])) return true;
+        if (trial.trigger === 'help') return !validHelp(id);
+        return trial.original.some((value, index) => value !== answers[id][index]);
       })) return false;
     }
+    if ([...answeredIds].some(id => !helpIds.has(id) && grade(bank.getQuestion(id), answers[id]) === 'blank')) return false;
     if (streaming) return adaptive.stop === null && adaptive.summary === null && (!completed || current === questionIds.length);
     if (!completed) return adaptive.summary === null;
     return current === questionIds.length && Boolean(adaptive.stop) && ['agent', 'local'].includes(adaptive.summary?.source) &&
@@ -935,7 +982,7 @@
           return round.questionIds.includes(id) && question?.probe && isRecord(attempt) && validTimestamp(attempt.submittedAt) &&
             grade(question, round.answers[id]) === 'wrong' && validProbeAnswer(question.probe, attempt.answer);
         }))) return false;
-    return !completed || summarize(round).total.blank < round.questionIds.length;
+    return !completed || isStream(round) || summarize(round).total.blank < round.questionIds.length;
   }
 
   function validAnswer(field, value) {
@@ -959,5 +1006,5 @@
   return Object.freeze({ modes, labels, minimumMastery, adaptiveLimit, emptyState, emptyAnswers, grade, summarize,
     profile, plan, seatDiagnostic, startRound, promoteDraft, submit, validData, validTimestamp, validAnswer, recordActivity, recordProbe, probeStatus,
     adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, refillAdaptive, confirmAdaptive, finishAdaptive,
-    isStream, startStream, archiveStream, practiceContext, pendingReview });
+    isStream, startStream, archiveStream, practiceContext, pendingReview, requestReview });
 });

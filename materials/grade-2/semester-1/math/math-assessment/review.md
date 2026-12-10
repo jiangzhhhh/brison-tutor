@@ -1,6 +1,6 @@
 # 数学错题追问与归因
 
-确认答错后保留原题和图表，在同一个位置逐问点选或填数字。已有依赖顺序的追问直接按顺序给出。尺子两端、钟面的时针分针、算式左右两侧、点阵行数与列数可以单独判断，有 Agent 时允许从这类候选里挑先问哪一条。每步提交后保存，刷新后可续答。
+确认答错后保留原题和图表，在同一个位置逐问点选或填数字。每个题型的子题从原题实例生成。系统先根据错格及典型作答选择值得核对的节点，再从前置步骤已经答过的节点中出题。有 Agent 时，可以在同等优先的可用分支中选问。每步提交后保存，刷新后可续答。
 
 | 题型 | 追问所在的步骤 |
 | --- | --- |
@@ -21,4 +21,6 @@
 
 原答和无提示追问分别保留。追问答错时，先记录可观察到的失误，再提示一个可执行的办法，只重试这一步或其中填错的格子，提交后查看做法。专项追问和原题再答都通过时，记录为待换数字验证。提示后的结果另存，归因与独立复测的需要供出题和「学习情况」使用。
 
-追问由原题的参数、图表和已知字段生成。[全部题型的追问与提示](../../review-audit.md) · [追问题库](../../../../../dist/exercises/grade-2/semester-1/math/math-question-review-probes.js) · [追问状态和存储校验](../../../../../dist/exercises/grade-2/semester-1/math/math-question-review.js) · [覆盖回归](../../../../../tests/math-question-review.test.cjs)
+年龄倍数题在独立追问结束后提供五步线段图。先画两人现在的年龄，再比较同时长一岁后的年龄差。把到那一年时较小的年龄看成一份，用差值和多出的份数求一份是多少岁，再减去现在的年龄。可以前后翻看，刷新后续看原来的步骤。图解后的重答按提示后作答记录。
+
+新追问由[算术与基础应用](../../../../../dist/exercises/grade-2/semester-1/math/math-review-arithmetic-tree.js)、[测量与图形](../../../../../dist/exercises/grade-2/semester-1/math/math-review-geometry-tree.js)和[应用与推理](../../../../../dist/exercises/grade-2/semester-1/math/math-review-application-tree.js)提供节点。[优化 Prompt](review-optimization-prompt.md) · [覆盖回归](../../../../../tests/math-question-review.test.cjs)

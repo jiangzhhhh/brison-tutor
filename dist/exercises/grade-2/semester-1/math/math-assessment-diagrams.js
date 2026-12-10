@@ -154,7 +154,7 @@
     },
     clock: {
       label: '带时针和分针的钟面', size: [230, 230],
-      paint(ctx, { hour, minute }) {
+      paint(ctx, { hour, minute, hide }) {
         const centre = [115, 115];
         circle(ctx, centre, 106);
         ctx.textAlign = 'center';
@@ -164,8 +164,8 @@
           line(ctx, polar(centre, mark * 6, 101), polar(centre, mark * 6, major ? 93 : 97), major ? 2 : 1);
           if (major) ctx.fillText(String(mark / 5 || 12), ...polar(centre, mark * 6, 81));
         }
-        line(ctx, centre, polar(centre, hour * 30 + minute * .5, 51), 6);
-        line(ctx, centre, polar(centre, minute * 6, 73), 3);
+        if (hide !== 'hour') line(ctx, centre, polar(centre, hour * 30 + minute * .5, 51), 6);
+        if (hide !== 'minute') line(ctx, centre, polar(centre, minute * 6, 73), 3);
         circle(ctx, centre, 4, true);
       }
     },
@@ -176,11 +176,232 @@
         ctx.translate(250, 0);
         figures.clock.paint(ctx, end);
       }
+    },
+    'review-ruler': {
+      label: ({ known, fromRight }) => `厘米尺，标记${fromRight ? '右' : '左'}端刻度 ${known}`,
+      size: [350, 76],
+      paint(ctx, { known }) {
+        const x = value => 20 + value * 25;
+        ctx.strokeRect(10, 31, 320, 36);
+        ctx.textAlign = 'center';
+        for (let value = 0; value <= 12; value++) {
+          line(ctx, [x(value), 31], [x(value), 45]);
+          ctx.fillText(String(value), x(value), 61);
+        }
+        circle(ctx, [x(known), 17], 5, true);
+        line(ctx, [x(known), 20], [x(known), 30]);
+      }
+    },
+    'review-grid': {
+      label: ({ rows, columns }) => `${rows} 行 ${columns} 列的方格`, size: [280, 145],
+      paint(ctx, { rows, columns }) {
+        const cell = Math.min(220 / columns, 104 / rows, 43);
+        const left = (280 - cell * columns) / 2;
+        const top = (145 - cell * rows) / 2;
+        for (let row = 0; row <= rows; row++) line(ctx, [left, top + row * cell], [left + cell * columns, top + row * cell]);
+        for (let col = 0; col <= columns; col++) line(ctx, [left + col * cell, top], [left + col * cell, top + cell * rows]);
+      }
+    },
+    'review-ring': {
+      label: ({ gap }) => `首尾相接的一圈，相邻位置间隔 ${gap}`, size: [255, 160],
+      paint(ctx, { gap }) {
+        circle(ctx, [125, 80], 57);
+        circle(ctx, [125, 23], 5, true);
+        circle(ctx, [174, 51], 5, true);
+        ctx.textAlign = 'center';
+        ctx.fillText('起点', 125, 17);
+        ctx.fillText(gap, 181, 30);
+      }
+    },
+    'review-cake': {
+      label: ({ cuts }) => `圆形蛋糕，用直线切 ${cuts} 刀的示意`, size: [226, 137],
+      paint(ctx, { cuts }) {
+        circle(ctx, [112, 64], 51);
+        ctx.setLineDash([5, 4]);
+        line(ctx, [62, 72], [162, 56]);
+        ctx.setLineDash([]);
+        ctx.textAlign = 'center';
+        ctx.fillText(`共切 ${cuts} 刀`, 112, 131);
+      }
+    },
+    'review-solid': {
+      label: ({ type, side }) => `${['圆柱', '圆锥', '长方体'][type]}，从${side ? '侧面' : '上方'}观察`, size: [245, 160],
+      paint(ctx, { type, side }) {
+        const oval = y => {
+          ctx.beginPath();
+          ctx.ellipse(120, y, 35, 10, 0, 0, 2 * Math.PI);
+          ctx.stroke();
+        };
+        if (type === 2) {
+          ctx.strokeRect(81, 73, 64, 51);
+          line(ctx, [81, 73], [99, 57]);
+          line(ctx, [99, 57], [163, 57]);
+          line(ctx, [163, 57], [145, 73]);
+          line(ctx, [163, 57], [163, 108]);
+          line(ctx, [163, 108], [145, 124]);
+        } else {
+          oval(113);
+          if (type === 0) oval(64);
+          line(ctx, [85, 113], type === 0 ? [85, 64] : [120, 53]);
+          line(ctx, [155, 113], type === 0 ? [155, 64] : [120, 53]);
+        }
+        ctx.textAlign = 'center';
+        ctx.fillText(side ? '从侧面看' : '从正上方看', side ? 45 : 120, side ? 75 : 19);
+        if (side) {
+          line(ctx, [28, 88], [70, 88]);
+          line(ctx, [65, 83], [70, 88]);
+          line(ctx, [65, 93], [70, 88]);
+        } else {
+          line(ctx, [120, 26], [120, 47]);
+          line(ctx, [115, 42], [120, 47]);
+          line(ctx, [125, 42], [120, 47]);
+        }
+      }
+    },
+    'review-climb': {
+      label: ({ up, down }) => `白天向上 ${up} 米，没到顶时夜里向下 ${down} 米`, size: [260, 118],
+      paint(ctx, { up, down }) {
+        line(ctx, [130, 14], [130, 104], 5);
+        line(ctx, [112, 104], [148, 104]);
+        line(ctx, [110, 88], [110, 38]);
+        line(ctx, [105, 43], [110, 38]);
+        line(ctx, [115, 43], [110, 38]);
+        line(ctx, [150, 37], [150, 65]);
+        line(ctx, [145, 60], [150, 65]);
+        line(ctx, [155, 60], [150, 65]);
+        ctx.fillText(`白天 ${up} 米`, 24, 62);
+        ctx.fillText(`夜里 ${down} 米`, 169, 58);
+      }
+    },
+    'review-balance': {
+      label: ({ count, situation }) => `左右盘各 ${count} 个球，${['两边平衡', '左盘较轻', '右盘较轻'][situation]}，另有一组没称`,
+      size: [300, 154],
+      paint(ctx, { count, situation }) {
+        const incline = [0, 12, -12][situation];
+        line(ctx, [150, 42], [150, 110], 4);
+        line(ctx, [130, 110], [170, 110], 4);
+        line(ctx, [64, 42 - incline], [236, 42 + incline]);
+        ctx.textAlign = 'center';
+        for (const [x, y] of [[64, 42 - incline], [236, 42 + incline]]) {
+          line(ctx, [x, y], [x - 21, y + 23]);
+          line(ctx, [x, y], [x + 21, y + 23]);
+          line(ctx, [x - 30, y + 26], [x + 30, y + 26]);
+          ctx.fillText(`${count} 个球`, x, y + 44);
+        }
+        ctx.fillText(`${['两边平衡', '左轻', '右轻'][situation]} · 另有一组没称`, 150, 143);
+      }
+    },
+    'review-route': {
+      label: ({ directions, distances, names }) => [names?.[0] ?? '起点', ...directions.map((value, index) =>
+        `向${['北', '东', '南', '西'][value]}${distances ? ` ${distances[index]} 米` : ''}`), names?.[1] ?? '终点'].join('，'),
+      size: [320, 190],
+      paint(ctx, { directions, distances, names }) {
+        const points = [[151, 101]];
+        directions.forEach((value, index) => points.push(polar(points[index], value * 90, distances ? 56 + 2 * distances[index] : 61)));
+        ctx.textAlign = 'center';
+        ctx.fillText('北 ↑', 283, 27);
+        directions.forEach((value, index) => {
+          const start = points[index];
+          const end = points[index + 1];
+          line(ctx, start, end, 2.5);
+          for (const turn of [-30, 30]) line(ctx, end, polar(end, value * 90 + 180 + turn, 9));
+          if (distances) ctx.fillText(`${distances[index]} 米`, (start[0] + end[0]) / 2 + (value % 2 ? 0 : -20),
+            (start[1] + end[1]) / 2 - (value % 2 ? 8 : 0));
+        });
+        points.forEach((point, index) => {
+          circle(ctx, point, 3.5, true);
+          if (index === 0 || index === points.length - 1) ctx.fillText(names?.[Number(index !== 0)] ??
+            (index ? '到达' : '出发'), point[0], point[1] + (point[1] > 158 ? -11 : 19));
+        });
+      }
     }
   };
 
+  function node(tag, className = '', label) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (label !== undefined) {
+      element.textContent = label;
+      element.dataset.pinyin = '';
+    }
+    return element;
+  }
+
+  const reviewFigures = {
+    'review-flow': () => node('ol', 'review-flow'),
+    'review-track': () => node('ol', 'review-track'),
+    'review-groups': () => node('figure', 'review-groups'),
+    'review-bars': () => node('figure', 'review-bars'),
+    animals: () => node('ul', 'review-animals')
+  };
+
+  function renderReviewFigure(diagram) {
+    const root = reviewFigures[diagram.kind]();
+    if (diagram.kind === 'review-flow' || diagram.kind === 'review-track') {
+      for (const text of diagram.cells ?? diagram.points) root.append(node('li', '', text));
+    } else if (diagram.kind === 'review-groups') {
+      for (const { count, each, name } of diagram.sets) {
+        const section = node('div', 'review-group-set');
+        if (name) section.append(node('p', '', name));
+        const groups = node('ul', 'review-dot-sets');
+        for (let group = 0; group < count; group++) {
+          const item = node('li', 'review-dot-set');
+          for (let index = 0; index < each; index++) item.append(node('i'));
+          item.setAttribute('aria-label', each ? `${each} 个点` : '一个空格');
+          groups.append(item);
+        }
+        section.append(groups);
+        root.append(section);
+      }
+    } else if (diagram.kind === 'review-bars') {
+      const max = Math.max(...diagram.rows.map(row => row.parts.reduce((sum, part) => sum + part.size, row.offset ?? 0)));
+      for (const { name, parts, offset } of diagram.rows) {
+        const row = node('div', 'review-bar-row');
+        const label = [name, ...parts.map(part => part.text)].filter(Boolean).join(' · ');
+        if (label) row.append(node('p', '', label));
+        const track = node('div', 'review-bar-track');
+        track.setAttribute('aria-hidden', 'true');
+        if (offset) track.style.paddingInlineStart = `${100 * offset / max}%`;
+        for (const part of parts) {
+          const segment = node('span', 'review-bar-segment');
+          if (part.tone) segment.dataset.tone = part.tone;
+          segment.style.inlineSize = `${100 * part.size / (max - (offset ?? 0))}%`;
+          track.append(segment);
+        }
+        row.append(track);
+        root.append(row);
+      }
+    } else {
+      const { names, icons, total, replaced, highlight = true, pair } = diagram;
+      root.setAttribute('aria-label', pair ? '一只鸡和一只兔' : `${total - replaced} 只${names[0]}，${replaced} 只${names[1]}`);
+      for (let index = 0; index < total; index++) {
+        const type = Number(index < replaced);
+        const card = node('li', 'review-animal');
+        const changed = highlight && replaced > 0 && index === replaced - 1;
+        if (changed) card.dataset.replaced = '';
+        const icon = node('span', 'review-animal-icon', icons[type]);
+        icon.setAttribute('aria-hidden', 'true');
+        const feet = node('div', 'review-animal-legs');
+        feet.setAttribute('aria-hidden', 'true');
+        for (let leg = 0; leg < (type ? 4 : 2); leg++) {
+          const marker = node('i');
+          if (changed && leg >= 2) marker.dataset.added = '';
+          feet.append(marker);
+        }
+        card.append(icon, feet, node('span', 'review-animal-name', names[type]));
+        root.append(card);
+      }
+    }
+    return root;
+  }
+
   function render(placeholder, diagram) {
     if (!diagram) return;
+    if (Object.hasOwn(reviewFigures, diagram.kind)) {
+      placeholder.replaceChildren(renderReviewFigure(diagram));
+      window.PinyinAid.annotate(placeholder);
+      return;
+    }
     if (diagram.kind === 'table') {
       const table = document.createElement('table');
       table.className = 'assessment-table';
@@ -210,7 +431,9 @@
       placeholder.textContent = diagram.objects.join(' ');
       return;
     }
-    const { label, size, paint } = figures[diagram.kind];
+    const figure = figures[diagram.kind];
+    const { size, paint } = figure;
+    const label = typeof figure.label === 'function' ? figure.label(diagram) : figure.label;
     const canvas = document.createElement('canvas');
     canvas.className = diagram.kind === 'clock' ? 'diagram face' : 'diagram';
     canvas.setAttribute('role', 'img');

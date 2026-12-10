@@ -108,8 +108,10 @@ test('Agent 可切换到新问法，已显示题和各问法作答证据各自�
   round.answers[problem.id] = ['7'];
   assert.ok(model.confirmAdaptive(round));
   const records = model.pendingReview(round);
-  assert.ok(review.select(records.current, 'full-groups', 'local'));
-  assert.ok(review.update(records.current, 0, '12'));
+  assert.ok(review.select(records.current, 'round-up', 'local'));
+  const check = review.stepsFor(records.current).find(step => step.id === 'round-up');
+  const { options: choices, expected } = check.fields[0];
+  assert.ok(review.update(records.current, 0, choices.find(value => value !== expected)));
   assert.ok(review.complete(records.current));
   assert.ok(review.finish(records, now));
 
@@ -120,8 +122,9 @@ test('Agent 可切换到新问法，已显示题和各问法作答证据各自�
   assert.equal(unseen.coverage, false);
   assert.equal(seen.formLatest, 'wrong');
   assert.equal(seen.formWrong, 1);
-  assert.equal(request.answers[0].review.code, 'full-groups');
-  assert.equal(seen.retestFinding, '用乘法求已装的量');
+  assert.equal(request.answers[0].review.code, 'round-up');
+  assert.equal(seen.retestFinding, check.title);
+  assert.equal(seen.reviewUse, 'same-form');
   const otherIds = request.candidates.filter(candidate => candidate.type !== unseen.type).slice(0, request.slots - 1).map(candidate => candidate.id);
   assert.ok(model.applyAdaptivePlan(round, request, { action: 'continue', ids: [unseen.id, ...otherIds] }));
   assert.equal(round.adaptive.source, 'agent');

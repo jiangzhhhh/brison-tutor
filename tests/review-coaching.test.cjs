@@ -91,7 +91,7 @@ test('32 类语文题型与全部参数组合，失误后可提交提示练习�
   }
 });
 
-test('彩旗题只引导填错的格子，提示后结果不冲销原错也不成为新正确', () => {
+test('旧版彩旗题只引导填错的格子，提示后结果与独立作答分开', () => {
   const id = 'cycle-position:param-v1:count-through-position:5-3-0';
   const state = model.emptyState();
   state.draft = model.startStream(null, [], { now, random: () => .5 });
@@ -100,6 +100,7 @@ test('彩旗题只引导填错的格子，提示后结果不冲销原错也不�
   round.answers = { [id]: ['10'] };
   assert.ok(model.confirmAdaptive(round));
   const records = model.pendingReview(round);
+  records.current.version = 3;
   const trial = records.current;
   mathStep(review, trial, () => ['5', '2']);
   const plan = review.coachingFor(trial);

@@ -5,7 +5,7 @@
 })(globalThis, (bank, guidance, coaching) => {
   'use strict';
 
-  const version = 1;
+  const version = 2;
   const questionFor = trial => bank.getQuestion(trial.questionId);
   const empty = () => ({ current: null, history: [] });
   const filled = value => typeof value === 'string' && value.trim() !== '';
@@ -26,10 +26,10 @@
     return startForQuestion(question.id, null, now);
   }
 
-  function startForQuestion(questionId, original, now = new Date().toISOString()) {
+  function startForQuestion(questionId, original, now = new Date().toISOString(), trigger) {
     return {
       version, questionId, startedAt: now, finishedAt: null, draft: original ?? '', original,
-      current: null, attempts: [], finding: null
+      current: null, attempts: [], finding: null, ...(trigger === 'help' ? { trigger } : {})
     };
   }
 
@@ -60,7 +60,30 @@
       { id: 'shortage', title: '求缺少的座位数', prompt: `有 ${free} 个空座，又来了 ${arriving} 人。还有几人没座位？`,
         fields: [{ label: '没座位的人数', expected: shortage }] });
     }
-    return steps;
+    if (trial.version === 1) return steps;
+
+    const [table, combined, firstAfterCapacity, last] = steps;
+    const list = [];
+    if (trial.trigger !== 'help' && form === 'compare' && sign === '＝' && trial.original === '不够') {
+      list.push({ id: 'exact-capacity', title: '判断恰好坐满', code: 'comparison',
+        prompt: '假如座位数和人数一样多，每人坐一个，座位够吗？',
+        fields: [{ label: '座位够吗', options: ['够', '不够'], expected: '够' }],
+        hint: '想象每个人都能和一个座位对上。看看还有没有一个人站着。' });
+    }
+    if (trial.trigger !== 'help' && form === 'shortage' && fieldCorrect({ expected: free }, trial.original)) {
+      list.push({ id: 'shortage-target', title: '分清空座和没有座位的人', code: 'shortage',
+        prompt: '按原题最后一句，应该数哪个量？',
+        fields: [{ label: '要数谁', options: ['没有坐下的人', '还空着的座位'], expected: '没有坐下的人' }],
+        hint: '让新来的人先坐满空位，再看还有谁站着。' });
+    }
+    list.push({ ...table, code: 'table-count', requires: list.map(step => step.id) },
+      { id: 'seat-expression', title: '选择座位数的算式', code: 'expression', requires: ['tables'],
+        prompt: `有 ${usableTables} 张可用桌子，每张能坐 ${seats} 人。选求可用座位的算式。`, fields: [combined.fields[0]] },
+      { id: 'seat-capacity', title: '计算可用座位数', code: 'calculation', requires: ['seat-expression'],
+        prompt: `算一算 ${expression}，一共能坐几人？`, fields: [combined.fields[1]] },
+      { ...firstAfterCapacity, code: firstAfterCapacity.id, requires: ['seat-capacity'] });
+    if (last) list.push({ ...last, code: last.id, requires: [firstAfterCapacity.id] });
+    return list;
   }
 
   function fieldValid(field, value) {
@@ -82,9 +105,14 @@
   function evaluate(trial) {
     const question = questionFor(trial);
     if (trial.original === null) return null;
-    if (fieldCorrect(question.fields[0], trial.original)) return { code: 'original-correct' };
+    if (trial.trigger !== 'help' && fieldCorrect(question.fields[0], trial.original)) return { code: 'original-correct' };
     const attempts = new Map(trial.attempts.map(attempt => [attempt.stepId, attempt]));
     const steps = stepsFor(trial);
+    if (trial.version === version) {
+      const failed = steps.find(step => attempts.has(step.id) && !mark(step, attempts.get(step.id).answers).every(Boolean));
+      if (failed) return { code: failed.code, stepId: failed.id };
+      return attempts.size === steps.length ? { code: 'needs-retest' } : null;
+    }
     const [tables, capacity, ...later] = steps;
     const tableAttempt = attempts.get(tables.id);
     const capacityAttempt = attempts.get(capacity.id);
@@ -104,6 +132,8 @@
     if (trial.original === null || trial.current || evaluate(trial)) return [];
     const steps = stepsFor(trial);
     const asked = new Set(trial.attempts.map(attempt => attempt.stepId));
+    if (trial.version === version) return steps.filter(step => !asked.has(step.id) &&
+      (step.requires ?? []).every(id => asked.has(id)));
     const capacity = trial.attempts.find(attempt => attempt.stepId === 'capacity');
     // 算式选错时先核对可用桌数，再判断卡的是读图还是列式。
     if (!asked.has('tables') && capacity && !mark(steps[1], capacity.answers)[0]) return [steps[0]];
@@ -156,7 +186,8 @@
       question: question.prompt,
       diagram: question.diagram,
       scenario: bank.seating.scenarioFor(question),
-      answer: trial.original,
+      trigger: trial.trigger,
+      answer: trial.trigger === 'help' ? '' : trial.original,
       expected: question.fields[0].expected,
       observations: trial.attempts.map(({ stepId, answers, correct }) => ({ stepId, answers, correct })),
       candidates: choices.map(({ id, title }) => ({ id, focus: title }))
@@ -164,13 +195,15 @@
   }
 
   function validTrial(trial, finished) {
-    if (!isRecord(trial) || trial.version !== version || !bank.seating.scenarioFor(questionFor(trial)) ||
+    if (!isRecord(trial) || ![1, version].includes(trial.version) || !bank.seating.scenarioFor(questionFor(trial)) ||
         !timestamp(trial.startedAt) || (finished ? !timestamp(trial.finishedAt) : trial.finishedAt !== null) ||
         !Array.isArray(trial.attempts) || trial.attempts.length > stepsFor(trial).length) return false;
     const field = questionFor(trial).fields[0];
     const validDraft = field.options ? fieldValid(field, trial.draft) : typeof trial.draft === 'string' && trial.draft.length <= 3;
-    if (!validDraft ||
-        (trial.original !== null && (!filled(trial.original) || trial.original !== trial.draft))) return false;
+    const help = trial.trigger === 'help';
+    if (!validDraft || (trial.trigger !== undefined && (!help || trial.version !== version)) ||
+        (help ? trial.original !== trial.draft : trial.original !== null &&
+          (!filled(trial.original) || trial.original !== trial.draft))) return false;
     const replay = { ...trial, current: null, attempts: [], finding: null };
     const checkStep = (attempt, completeStep) => {
       if (!isRecord(attempt) || !Array.isArray(attempt.answers)) return false;

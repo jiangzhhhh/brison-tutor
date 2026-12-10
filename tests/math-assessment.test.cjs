@@ -21,6 +21,16 @@ function submitSeatStep(trial, id, values) {
   assert.ok(seat.complete(trial));
 }
 
+function reachSeatStep(trial, id) {
+  let choices = seat.available(trial);
+  while (choices.length && !choices.some(step => step.id === id)) {
+    const step = choices[0];
+    submitSeatStep(trial, step.id, step.fields.map(field => String(field.expected)));
+    choices = seat.available(trial);
+  }
+  assert.ok(choices.some(step => step.id === id), id);
+}
+
 test('连续练习越过旧题数上限，暂停建议也保留后续题目', () => {
   const state = model.emptyState();
   state.draft = model.startStream(null, [], options);
@@ -51,6 +61,61 @@ test('连续练习越过旧题数上限，暂停建议也保留后续题目', ()
   assert.equal(report.total.correct, 80);
   assert.equal(report.recent.length, 16);
   assert.ok(state.draft.questionIds[state.draft.current]);
+});
+
+test('点我不会保留未提交草稿，从头追问并单独记录复测证据', () => {
+  const id = 'sum-and-difference:param-v1:age-difference:8-4-4';
+  const state = model.emptyState();
+  const round = state.draft = model.startStream(null, [], options);
+  round.questionIds[0] = id;
+  round.answers[id] = ['12'];
+  assert.ok(model.requestReview(round));
+  assert.equal(model.requestReview(round), false);
+  const records = model.pendingReview(round);
+  const trial = records.current;
+  assert.deepEqual(trial.original, ['12']);
+  assert.deepEqual(round.answers[id], ['']);
+  const choices = current => review.available(current).map(step => step.id);
+  assert.deepEqual(choices(trial), choices(review.startForQuestion(id, [''], start, 'help')));
+  assert.notDeepEqual(choices(trial), choices(review.startForQuestion(id, ['12'], start)));
+  const step = review.available(trial)[0];
+  assert.equal(review.requestContext(trial, [step]).original[0].answer, '');
+  assert.ok(review.select(trial, step.id, 'local'));
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+
+  step.fields.forEach((field, index) => {
+    const wrong = field.options?.find(option => option !== field.expected) ?? String(field.expected + 1);
+    assert.ok(review.update(trial, index, wrong));
+  });
+  assert.ok(review.complete(trial));
+  while (review.walkthroughFrame(trial)) assert.ok(review.moveWalkthrough(trial, 1));
+  assert.ok(review.finish(records, end));
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+  const context = model.practiceContext(state);
+  assert.deepEqual(context.total, { correct: 0, wrong: 0, blank: 0, total: 0 });
+  assert.equal(context.recent.at(-1).status, 'help');
+  assert.equal(context.recent.at(-1).review.stepId, step.id);
+  const request = model.adaptiveRequest(round, [], options);
+  assert.equal(request.answers.at(-1).status, 'help');
+  assert.ok(request.candidates.some(item => item.reviewUse === 'same-form'));
+});
+
+test('座位题可以在未填写时求助，刷新后保留可用桌数追问', () => {
+  const state = model.emptyState();
+  const round = state.draft = model.startStream(null, [], options);
+  const question = bank.seating.generate('compare', { relation: '＝', random: options.random });
+  round.questionIds[0] = question.id;
+  assert.ok(model.requestReview(round));
+  const trial = model.pendingReview(round).current;
+  assert.equal(trial.original, '');
+  assert.equal(seat.available(trial)[0].id, 'tables');
+  assert.ok(seat.select(trial, 'tables', 'local'));
+  assert.ok(seat.update(trial, 0, '1'));
+  const restored = JSON.parse(JSON.stringify(state));
+  assert.ok(model.validData(restored));
+  assert.equal(model.pendingReview(restored.draft).current.current.answers[0], '1');
+  restored.draft.adaptive.seatReview.current.trigger = undefined;
+  assert.equal(model.validData(restored), false);
 });
 
 test('错题允许立即复测一次，Agent 重复选同类时保留合规题并穿插其他题型', () => {
@@ -230,6 +295,7 @@ function finishSeatDiagnosticRound(step, answer) {
     adaptive: { reviewed: -1, stop: null, source: null, summary: null }
   };
   assert.ok(model.confirmAdaptive(round));
+  reachSeatStep(round.adaptive.seatReview.current, step);
   submitSeatStep(round.adaptive.seatReview.current, step, [answer]);
   assert.equal(seat.finish(round.adaptive.seatReview, end), 0);
   assert.ok(model.applyAdaptivePlan(round, model.adaptiveRequest(round, [], options), { action: 'stop', ids: [] }));
@@ -377,6 +443,7 @@ test('即使 Agent 每次优先追测错题，所有题型都保留基础出题�
     assert.ok(model.confirmAdaptive(round));
     const review = round.adaptive.seatReview;
     if (review?.current) {
+      reachSeatStep(review.current, 'tables');
       submitSeatStep(review.current, 'tables', [String(question.scenario.tables)]);
       assert.notEqual(seat.finish(review, end), null);
     }
@@ -669,12 +736,13 @@ test('座位试做的原答和归因保留，完整摸底使用独立进度', ()
   const trial = state.seatReview.current = seat.start([], options);
   const question = seat.questionFor(trial);
   trial.original = trial.draft = question.fields[0].options.find(value => value !== question.fields[0].expected);
+  reachSeatStep(trial, 'tables');
   assert.ok(seat.select(trial, 'tables', 'agent'));
   assert.ok(seat.update(trial, 0, String(question.diagram.tables)));
   assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
   assert.ok(seat.complete(trial));
   assert.equal(seat.finish(state.seatReview, end), 0);
-  assert.deepEqual(trial.attempts[0].correct, [false]);
+  assert.deepEqual(trial.attempts.at(-1).correct, [false]);
   assert.equal(trial.finding.code, 'table-count');
   assert.deepEqual(trial.finding, { code: 'table-count', stepId: 'tables' });
   assert.equal(trial.original, trial.draft);
@@ -683,7 +751,7 @@ test('座位试做的原答和归因保留，完整摸底使用独立进度', ()
   assert.ok(model.validData(state));
   trial.finding.evidence = '旧版保存的错因说明';
   assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
-  trial.attempts[0].correct[0] = true;
+  trial.attempts.at(-1).correct[0] = true;
   assert.equal(model.validData(state), false);
 });
 
@@ -697,6 +765,7 @@ test('重点复测使用座位题归因加出一道变式，换题独立答对�
   const trial = state.seatReview.current = seat.start([], { ...options, now: end });
   const question = seat.questionFor(trial);
   trial.original = trial.draft = question.fields[0].options.find(value => value !== question.fields[0].expected);
+  reachSeatStep(trial, 'tables');
   assert.ok(seat.select(trial, 'tables', 'local'));
   assert.ok(seat.update(trial, 0, String(question.diagram.tables)));
   assert.ok(seat.complete(trial));
@@ -732,9 +801,10 @@ test('重点复测使用座位题归因加出一道变式，换题独立答对�
   assert.equal(model.profile(state.history, seatTrials).enough.seatRetest, null);
 });
 
-test('选错算式先回查读图，分步都答对时保留待复测证据', () => {
+test('旧版座位题选错算式后仍可回查读图，分步答对时保留待复测证据', () => {
   const makeWrongTrial = () => {
     const trial = seat.start([], options);
+    trial.version = 1;
     const field = seat.questionFor(trial).fields[0];
     trial.original = trial.draft = field.options.find(value => value !== field.expected);
     return trial;
@@ -768,8 +838,8 @@ test('座位场景原题与 Review 共用数量关系，支持恰好坐满、换
   const records = seat.empty();
   const trial = records.current = seat.startForQuestion(compare.id, '不够', start);
   const steps = seat.stepsFor(trial);
-  assert.deepEqual(steps.map(step => step.fields.at(-1).expected), [5, 20, '＝']);
-  submitSeatStep(trial, 'comparison', ['＜']);
+  assert.deepEqual(steps.map(step => step.fields.at(-1).expected), ['够', 5, '5 × 4', 20, '＝']);
+  submitSeatStep(trial, 'exact-capacity', ['不够']);
   assert.equal(seat.finish(records, end), 0);
   const same = records.current = seat.start(records.history, options);
   const retest = seat.questionFor(same);
@@ -788,6 +858,7 @@ test('座位场景原题与 Review 共用数量关系，支持恰好坐满、换
   assert.equal(seat.stepsFor(migration).find(step => step.id === 'free').fields[0].expected, solved.free);
   assert.ok(seat.updateOriginal(migration, String(solved.shortage + 1)));
   migration.original = migration.draft;
+  reachSeatStep(migration, 'free');
   submitSeatStep(migration, 'free', [String(solved.free)]);
   assert.ok(seat.select(migration, 'shortage', 'agent'));
   assert.ok(seat.update(migration, 0, String(solved.shortage)));
@@ -797,6 +868,7 @@ test('座位场景原题与 Review 共用数量关系，支持恰好坐满、换
 test('旧座位图的历史追问仍可按原题和原答案恢复', () => {
   const legacy = bank.getQuestion('enough:transfer-table-out-of-use-6-4-short');
   const trial = seat.startForQuestion(legacy.id, '够', start);
+  trial.version = 1;
   assert.equal(seat.stepsFor(trial).find(step => step.id === 'comparison').fields[0].expected, '＜');
   submitSeatStep(trial, 'comparison', ['＞']);
   const record = { current: trial, history: [] };
@@ -826,7 +898,7 @@ test('智能测验可抽到实时生成的座位题，追问后为 Agent 提供�
   assert.equal(records.current.questionId, boundary.id);
   assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
   assert.equal(model.confirmAdaptive(round), false);
-  submitSeatStep(records.current, 'comparison', ['＞']);
+  submitSeatStep(records.current, 'exact-capacity', ['不够']);
   assert.equal(seat.finish(records, end), 0);
   const request = model.adaptiveRequest(round, [], options);
   assert.deepEqual(request.seatRetest, { id: boundary.id, finding: 'comparison' });

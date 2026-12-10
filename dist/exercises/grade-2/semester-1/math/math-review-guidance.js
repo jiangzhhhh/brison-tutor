@@ -1,8 +1,9 @@
 ((root, factory) => {
-  const guidance = factory();
+  const guidance = factory(typeof module === 'object' && module.exports ?
+    require('./math-animal-replacement.js') : root.MathAnimalReplacement);
   if (typeof module === 'object' && module.exports) module.exports = guidance;
   else root.MathReviewGuidance = guidance;
-})(globalThis, () => {
+})(globalThis, animalReplacement => {
   'use strict';
 
   const byType = {
@@ -93,7 +94,7 @@
       value === '' || field.options.includes(value) : value.length <= 3);
     const mark = (field, value) => field.options ? field.expected === value :
       /^\d+$/u.test(value.normalize('NFKC').trim()) && Number(value.normalize('NFKC').trim()) === field.expected;
-    const hint = byStep[finding.code] ?? byStep[finding.stepId] ?? byType[question.typeId];
+    const hint = practice.hint ?? byStep[finding.code] ?? byStep[finding.stepId] ?? byType[question.typeId];
     const prompt = fields.length < practice.fields.length ? `这次只填「${fields.map(field => field.label).join('、')}」。` :
       practice.id === 'retry' ? '按这个方法，再算一次。' : practice.prompt;
     return {
@@ -107,5 +108,90 @@
     };
   }
 
-  return Object.freeze({ plan, hints: byType });
+  function ageWalkthrough(question) {
+    if (question?.form !== 'age-difference' || !question.parameters) return [];
+    const [child, ratio, years] = question.parameters;
+    const futureChild = child + years;
+    const futureAdult = futureChild * ratio;
+    const adult = futureAdult - years;
+    const gap = adult - child;
+    const extraParts = ratio - 1;
+    const segment = (size, kind = 'same', text = '') => ({ size, kind, text });
+    const row = (label, value, segments) => ({ label, value, segments });
+    const nowRows = [
+      row('小雨', `${child} 岁`, [segment(child)]),
+      row('姑姑', `${adult} 岁`, [segment(child), segment(gap, 'difference')])
+    ];
+    const laterRows = [
+      row('小雨', `${child} ＋ 1 ＝ ${child + 1} 岁`, [segment(1, 'added'), segment(child)]),
+      row('姑姑', `${adult} ＋ 1 ＝ ${adult + 1} 岁`, [segment(1, 'added'), segment(child), segment(gap, 'difference')])
+    ];
+    const partRows = showValue => {
+      const label = showValue ? `${futureChild} 岁` : '1 份';
+      return [
+        row('小雨', '', [segment(1, 'same', label)]),
+        row('姑姑', '', [segment(1, 'same', label), ...Array.from({ length: extraParts }, () => segment(1, 'difference', label))])
+      ];
+    };
+    return [
+      {
+        title: '先看今年差几岁',
+        why: '两条线从同一点开始。和小雨一样长的那一段对齐，姑姑剩下的那一段就是年龄差。',
+        equation: `${adult} − ${child} ＝ ${gap}（岁）`,
+        rows: nowRows, scale: adult + 1, bracket: { from: child, size: gap, label: `差 ${gap} 岁` }
+      },
+      {
+        title: '过一年，年龄差还是这么多',
+        why: '两个人各长 1 岁，线段左边各添同样长的一小段。右边多出来的那一段长度不变。再过几年也是这样。',
+        equation: `${adult + 1} − ${child + 1} ＝ ${gap}（岁）`,
+        rows: laterRows, scale: adult + 1, bracket: { from: child + 1, size: gap, label: `还是差 ${gap} 岁` }
+      },
+      {
+        title: `${ratio} 倍时，姑姑多几份？`,
+        why: `小雨是 1 份，姑姑是 ${ratio} 份。去掉一样长的第 1 份，姑姑多出的 ${extraParts} 份就是 ${gap} 岁。`,
+        equation: `${ratio} − 1 ＝ ${extraParts}（份）`,
+        rows: partRows(false), scale: ratio, bracket: { from: 1, size: extraParts, label: `${extraParts} 份共 ${gap} 岁` }
+      },
+      {
+        title: '算一份是多少岁',
+        why: `把多出来的 ${gap} 岁分到 ${extraParts} 个同样长的格子里。一个格子就是小雨到那一年的年龄。`,
+        equation: `${gap} ÷ ${extraParts} ＝ ${futureChild}（岁）`,
+        rows: partRows(true), scale: ratio, bracket: { from: 1, size: extraParts, label: `合计 ${gap} 岁` }
+      },
+      {
+        title: '从现在到那一年，还要几年？',
+        why: `小雨现在 ${child} 岁，到那一年 ${futureChild} 岁。线段上多出来的这一段，就是要等的年数。`,
+        equation: `${futureChild} − ${child} ＝ ${years}（年）`,
+        check: `再验算一遍。${years} 年后，姑姑 ${adult} ＋ ${years} ＝ ${futureAdult} 岁。\n${futureAdult} ÷ ${futureChild} ＝ ${ratio}，正好是 ${ratio} 倍。`,
+        rows: [
+          row('今年', `${child} 岁`, [segment(child)]),
+          row('到那年', `${futureChild} 岁`, [segment(child), segment(years, 'added', `${years} 年`)])
+        ],
+        scale: futureChild
+      }
+    ];
+  }
+
+  function animalWalkthrough(question) {
+    const [hens, rabbits] = question.parameters;
+    const total = hens + rabbits;
+    const target = 2 * hens + 4 * rabbits;
+    const { base, extra, needed, states } = animalReplacement.build(total, target);
+    return [
+      { title: '先假设全是鸡', diagram: states[0], equation: `${total} × 2 ＝ ${base}（条腿）`,
+        why: `${total} 个位置先各放一只鸡。题里有 ${target} 条腿，还差 ${extra} 条。` },
+      ...states.slice(1).map(state => ({
+        title: `把第 ${state.replaced} 只鸡换成兔`, diagram: state,
+        equation: `${state.legs - 2} ＋ 2 ＝ ${state.legs}（条腿）`,
+        why: `换走一只两条腿的鸡，放进一只四条腿的兔。只数还是 ${total} 只。${state.legs < target ?
+          `离 ${target} 条腿还差 ${target - state.legs} 条。` : `正好是题目给的 ${target} 条腿。`}`
+      })),
+      { title: '数一数鸡和兔各有几只', diagram: { ...states.at(-1), highlight: false },
+        equation: `${extra} ÷ 2 ＝ ${needed}（只兔），${total} − ${needed} ＝ ${hens}（只鸡）`,
+        why: '每次换一只会多两条腿，所以用多出的腿数除以 2 就能一次算出要换几只。',
+        check: `${hens} ＋ ${needed} ＝ ${total}（只），${hens} × 2 ＋ ${needed} × 4 ＝ ${target}（条腿）。` }
+    ];
+  }
+
+  return Object.freeze({ plan, ageWalkthrough, animalWalkthrough, hints: byType });
 });

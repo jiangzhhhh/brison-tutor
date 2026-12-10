@@ -1,6 +1,9 @@
 (() => {
   'use strict';
 
+  const animalReplacement = typeof module === 'object' && module.exports ?
+    require('./math-animal-replacement.js') : window.MathAnimalReplacement;
+
   const number = (id, label, value, min, max) => ({ id, label, value, min, max });
   const select = (id, label, value, options) => ({ id, label, value, options });
   const frame = (title, detail, visual = null, action = '') => ({ title, detail, visual, action });
@@ -479,17 +482,14 @@
   }
 
   function animals({ total, feet, species }) {
-    const [two, four] = [['鸡', '兔'], ['鸭', '狗'], ['鸡', '羊']][species];
-    const icons = [['🐔', '🐇'], ['🦆', '🐕'], ['🐔', '🐐']][species];
-    const extra = feet - total * 2;
-    if (extra < 0 || extra > total * 2 || extra % 2 !== 0) return '腿数需要是偶数，并且在每只 2 条到每只 4 条之间。';
-    const show = replaced => ({ kind: 'animals', names: [two, four], icons, total, replaced });
-    const steps = [frame(`先假设全是${two}`, `${total}×2＝${total * 2} 条腿，题目一共有 ${feet} 条腿。`, show(0))];
-    for (let n = 1; n <= extra / 2; n++) {
-      const legs = total * 2 + 2 * n;
-      steps.push(frame(`把第 ${n} 只${two}换成${four}`, `${legs - 2}＋2＝${legs} 条腿`, show(n)));
-    }
-    return [...steps, frame('腿数刚好符合题目', `${two}有 ${total - extra / 2} 只，${four}有 ${extra / 2} 只。`, show(extra / 2))];
+    const replacement = animalReplacement.build(total, feet, species);
+    if (!replacement) return '腿数需要是偶数，并且在每只 2 条到每只 4 条之间。';
+    const { base, needed, states } = replacement;
+    const [two, four] = states[0].names;
+    const steps = states.map((state, n) => n === 0 ?
+      frame(`先假设全是${two}`, `${total}×2＝${base} 条腿，题目一共有 ${feet} 条腿。`, state) :
+      frame(`把第 ${n} 只${two}换成${four}`, `${state.legs - 2}＋2＝${state.legs} 条腿`, state));
+    return [...steps, frame('腿数刚好符合题目', `${two}有 ${total - needed} 只，${four}有 ${needed} 只。`, states.at(-1))];
   }
 
   function age({ older, younger, ratio }) {
