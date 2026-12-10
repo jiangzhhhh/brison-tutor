@@ -199,6 +199,10 @@
   font-size: 14px;
   font-weight: 650;
 }
+.assessment .age-practice-diagram .age-bracket { border: 0; color: var(--project-primary); }
+.assessment .age-practice-diagram figcaption { color: var(--project-muted); }
+.assessment .age-brace { display: block; inline-size: 100%; block-size: 12px; }
+.assessment .age-practice-diagram .age-segment { min-block-size: 16px; }
 .assessment .age-why, .assessment .age-check { margin-block: 8px; line-height: 1.65; }
 .assessment .age-check { white-space: pre-line; }
 .assessment .age-equation { margin-block: 8px 0; font-size: 20px; font-weight: 700; color: var(--project-primary); }

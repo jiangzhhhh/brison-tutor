@@ -14,8 +14,11 @@
   const guidedVersion = 7;
   const rectangleVersion = 8;
   const allocationVersion = 9;
+  const ageVersion = 10;
   const isAnimalQuestion = question => question?.form === 'two-and-four-legs';
   const isRectangleQuestion = question => question?.form === 'rectangles-on-grid';
+  const isAgeQuestion = question => question?.form === 'age-difference' && question.parameters?.length === 3;
+  const isAgeTrial = trial => trial.version === ageVersion;
   const isDifferenceTrial = trial => trial.version === difference.version;
   const isGuidedTrial = trial => [guidedVersion, rectangleVersion, allocationVersion].includes(trial.version);
   const isTreeTrial = trial => trial.version === version || trial.version === animalVersion || isGuidedTrial(trial);
@@ -38,7 +41,7 @@
 
   function startForQuestion(questionId, original, now = new Date().toISOString(), trigger) {
     const question = bank.getQuestion(questionId);
-    const reviewVersion = difference.supports(question) ? difference.version : isAnimalQuestion(question) ? animalVersion :
+    const reviewVersion = isAgeQuestion(question) ? ageVersion : difference.supports(question) ? difference.version : isAnimalQuestion(question) ? animalVersion :
       isRectangleQuestion(question) ? rectangleVersion : guidance.allocationFor(question) ? allocationVersion : guidedVersion;
     return { version: reviewVersion, questionId, original: [...original],
       startedAt: now, finishedAt: null, current: null, attempts: [], finding: null,
@@ -47,6 +50,7 @@
 
   function stepsFor(trial) {
     const question = questionFor(trial);
+    if (isAgeTrial(trial)) return guidance.agePractice(question).steps;
     const offset = [...question.id].reduce((sum, char) => sum + char.charCodeAt(0), 0);
     const legacy = isDifferenceTrial(trial) ? [] : probes.steps(question, Math.min(trial.version, 3));
     const steps = isDifferenceTrial(trial) ? difference.steps(question) :
@@ -68,6 +72,13 @@
     }
     const steps = stepsFor(trial);
     if (isDifferenceTrial(trial)) return difference.finding(trial, steps);
+    if (isAgeTrial(trial)) {
+      if (!trial.attempts.some(attempt => attempt.stepId === 'retry' && attempt.correct.every(Boolean))) return null;
+      const failed = trial.attempts.find(attempt => attempt.correct.includes(false));
+      const step = steps.find(item => item.id === failed?.stepId);
+      return step ? { code: step.id, label: step.title, status: 'observed', stepId: step.id, corrected: true } :
+        { code: 'needs-retest', label: '需要换数字复测', status: 'unresolved', stepId: 'retry', corrected: true };
+    }
     for (const attempt of trial.attempts) {
       const step = steps.find(step => step.id === attempt.stepId);
       const corrected = attempt.correct.every(Boolean);
@@ -83,6 +94,10 @@
   function available(trial) {
     if (trial.current || evaluate(trial)) return [];
     const steps = stepsFor(trial);
+    if (isAgeTrial(trial)) {
+      const passed = new Set(trial.attempts.filter(attempt => attempt.correct.every(Boolean)).map(attempt => attempt.stepId));
+      return steps.filter(step => !passed.has(step.id)).slice(0, 1);
+    }
     if (isDifferenceTrial(trial)) {
       const id = difference.next(questionFor(trial), trial, fieldCorrect);
       return steps.filter(step => step.id === id);
@@ -100,7 +115,7 @@
 
   function select(trial, stepId, source) {
     const step = available(trial).find(item => item.id === stepId);
-    if (!step || !usableSource(source)) return false;
+    if (!step || !usableSource(source) || (isAgeTrial(trial) && source !== 'local')) return false;
     trial.current = { stepId, source, answers: step.fields.map(() => '') };
     return true;
   }
@@ -140,10 +155,11 @@
     const help = trial.trigger === 'help';
     if (!question || ![1, 3, version, guidedVersion, ...(question.flagGroups ? [2] : []),
       ...(isRectangleQuestion(question) ? [rectangleVersion] : []),
+      ...(isAgeQuestion(question) ? [ageVersion] : []),
       ...(guidance.allocationFor(question) ? [allocationVersion] : []),
       ...(isAnimalQuestion(question) ? [animalVersion] : []), ...(difference.supports(question) ? [difference.version] : [])]
       .includes(trial.version) || question.scenario ||
-        (trial.trigger !== undefined && (!help || (!isTreeTrial(trial) && !isDifferenceTrial(trial)))) ||
+        (trial.trigger !== undefined && (!help || (!isTreeTrial(trial) && !isDifferenceTrial(trial) && !isAgeTrial(trial)))) ||
         !Array.isArray(trial.original) || trial.original.length !== question.fields.length ||
         !trial.original.every((answer, index) => validValue(question.fields[index], answer) && (help || filled(answer))) ||
         (!help && question.fields.every((field, index) => fieldCorrect(field, trial.original[index])))) return false;
@@ -178,6 +194,7 @@
   const validData = data => exists(data) && Array.isArray(data.history) && data.history.every(trial => validTrial(trial, true)) &&
     (data.current === null || validTrial(data.current, false));
   function coachingFor(trial) {
+    if (isAgeTrial(trial)) return null;
     const question = questionFor(trial);
     const finding = evaluate(trial);
     const steps = stepsFor(trial);
@@ -188,9 +205,16 @@
     }
     return guidance.plan(question, steps, finding, trial.attempts);
   }
-  const diagnosticStep = (question, id) => (difference.supports(question) ? difference.steps(question).find(step => step.id === id) : undefined) ??
-    tree.build(question, probes.steps(question, 3), isAnimalQuestion(question)).find(step => step.id === id);
+  function diagnosticStep(question, id) {
+    if (isAgeQuestion(question)) {
+      const step = guidance.agePractice(question).steps.find(step => step.id === id);
+      if (step) return step;
+    }
+    return (difference.supports(question) ? difference.steps(question).find(step => step.id === id) : undefined) ??
+      tree.build(question, probes.steps(question, 3), isAnimalQuestion(question)).find(step => step.id === id);
+  }
   function walkthroughFor(trial, question) {
+    if (isAgeTrial(trial)) return [];
     if (isDifferenceTrial(trial)) return difference.walkthrough(question, trial, fieldCorrect);
     if (trial.version === animalVersion) return guidance.animalWalkthrough(question);
     if (trial.version === rectangleVersion) return guidance.rectangleWalkthrough(question);
@@ -234,5 +258,5 @@
   }
 
   return Object.freeze({ empty, questionFor, startForQuestion, stepsFor, evaluate, available, select, update, complete, finish,
-    requestContext, validData, coachingFor, diagnosticStep, walkthroughFrame, moveWalkthrough, registeredTypes: tree.registeredTypes });
+    requestContext, validData, coachingFor, diagnosticStep, walkthroughFrame, moveWalkthrough, isAgeTrial, registeredTypes: tree.registeredTypes });
 });

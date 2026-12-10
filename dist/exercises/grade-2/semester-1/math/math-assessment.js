@@ -401,12 +401,12 @@
     void assessAdaptive();
   }
 
-  function mountReview(question, protocol = seatReview) {
-    const scene = { ...question, diagram: reviewVisuals.overview(question) };
+  function mountReview(question, protocol = seatReview, ageDiagram) {
+    const scene = { ...question, diagram: ageDiagram ? undefined : reviewVisuals.overview(question) };
     mount(card(`${practiceHeading(protocol === seatReview ? '座位够不够' : '再想一步')}
       <form id="seat-trial-form">
         <div class="seat-layout">
-          <div class="seat-scene">${questionText(scene)}</div>
+          <div class="seat-scene">${questionText(scene)}${ageDiagram ? ageDiagramFigure(ageDiagram, true) : ''}</div>
           <div class="seat-slider" id="seat-slider"></div>
         </div>
         <div class="seat-footer">
@@ -457,7 +457,7 @@
     window.PinyinAid.annotate(status);
   }
 
-  function showWalkthrough(frame, trial, protocol) {
+  function ageDiagramFigure(frame, guided = false) {
     const length = size => `${100 * size / frame.scale}%`;
     const rows = frame.rows?.map(row => `<div class="age-row">
       <div class="age-row-label"><span data-pinyin>${escape(row.label)}</span>${row.value ? pinyin(row.value) : ''}</div>
@@ -465,10 +465,18 @@
         `<span class="age-segment age-${segment.kind}" style="--length:${length(segment.size)}" data-pinyin>${escape(segment.text)}</span>`).join('')}</div>
     </div>`).join('');
     const bracket = frame.bracket;
+    const brace = guided ? `<svg class="age-brace" viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M1 1 Q1 6 8 6 H42 Q50 6 50 11 Q50 6 58 6 H92 Q99 6 99 1" vector-effect="non-scaling-stroke" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    </svg>` : '';
+    return `<figure class="age-diagram${guided ? ' age-practice-diagram' : ''}"${frame.description ? ` aria-label="${escape(frame.description)}"` : ''}>
+      ${frame.caption ? `<figcaption data-pinyin>${escape(frame.caption)}</figcaption>` : ''}
+      ${rows}${bracket ? `<div class="age-bracket" style="--start:${length(bracket.from)};--length:${length(bracket.size)}">
+        ${brace}<span data-pinyin>${escape(bracket.label)}</span></div>` : ''}</figure>`;
+  }
+
+  function showWalkthrough(frame, trial, protocol) {
     showSeatSlide(frame.title, `
-      ${frame.diagram ? '<div data-diagram></div>' : rows ? `<figure class="age-diagram">${rows}${bracket ?
-        `<div class="age-bracket" style="--start:${length(bracket.from)};--length:${length(bracket.size)}">
-        <span data-pinyin>${escape(bracket.label)}</span></div>` : ''}</figure>` : ''}
+      ${frame.diagram ? '<div data-diagram></div>' : frame.rows ? ageDiagramFigure(frame) : ''}
       ${frame.equation ? `<p class="age-equation" data-pinyin>${escape(frame.equation)}</p>` : ''}
       <p class="age-why" data-pinyin>${escape(frame.why)}</p>
       ${frame.check ? `<p class="age-check" data-pinyin>${escape(frame.check)}</p>` : ''}`, frame.diagram);
@@ -490,7 +498,8 @@
     visibleReview = { records, protocol };
     view = 'seat-trial';
     const question = protocol.questionFor(trial);
-    if (entering) mountReview(question, protocol);
+    const age = protocol === questionReview && questionReview.isAgeTrial(trial) ? window.MathReviewGuidance.agePractice(question) : null;
+    if (entering) mountReview(question, protocol, age?.diagram);
     const frame = protocol.walkthroughFrame?.(trial);
     app.querySelector('#walkthrough-back').hidden = !frame || frame.index === 0;
 
@@ -523,8 +532,19 @@
       const active = protocol.stepsFor(trial).find(item => item.id === trial.current.stepId);
       const step = { ...active, diagram: reviewVisuals.forStep(question, active) };
       const title = `第 ${trial.attempts.length + 1} 问`;
-      showSeatSlide(protocol === seatReview ? `${title} · ${step.title}` : title,
-        `${questionText(step)}${answerFields(step, trial.current.answers, `seat-${step.id}`)}`, step.diagram);
+      if (age && step.id !== 'age-bar-gap') {
+        const label = app.querySelector('.age-practice-diagram .age-bracket span');
+        if (!label.hasAttribute('data-age-confirmed')) {
+          label.setAttribute('data-age-confirmed', '');
+          label.textContent = `相差 ${age.gap} 岁`;
+          window.PinyinAid.annotate(label.parentElement);
+        }
+      }
+      const attempts = age ? trial.attempts.filter(attempt => attempt.stepId === step.id).length : 0;
+      const hint = attempts ? `<p class="review-guidance" role="status" data-pinyin>${escape(step.hint)}
+        ${escape(`${step.expression} ＝ ${attempts > 1 ? step.fields[0].expected : '□'}`)}</p>` : '';
+      showSeatSlide(age ? step.title : protocol === seatReview ? `${title} · ${step.title}` : title,
+        `${questionText(step)}${hint}${answerFields(step, trial.current.answers, `seat-${step.id}`)}`, step.diagram);
       showSeatWaiting(false);
     } else {
       showSeatWaiting(true);

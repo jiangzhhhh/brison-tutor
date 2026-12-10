@@ -220,14 +220,41 @@
     }];
   }
 
-  function ageWalkthrough(question) {
-    if (question?.form !== 'age-difference' || !question.parameters) return [];
+  function ageFacts(question) {
     const [child, ratio, years] = question.parameters;
     const futureChild = child + years;
     const futureAdult = futureChild * ratio;
     const adult = futureAdult - years;
-    const gap = adult - child;
-    const extraParts = ratio - 1;
+    return { child, ratio, years, futureChild, futureAdult, adult, gap: adult - child, extraParts: ratio - 1 };
+  }
+
+  function agePractice(question) {
+    const { child, ratio, years, futureChild, adult, gap, extraParts } = ageFacts(question);
+    const segment = kind => ({ size: 1, kind, text: '' });
+    const diagram = {
+      caption: '到那一年',
+      rows: [
+        { label: '小雨', value: '1 份', segments: [segment('same')] },
+        { label: '姑姑', value: `${ratio} 份`, segments: [segment('same'), ...Array.from({ length: extraParts }, () => segment('difference'))] }
+      ],
+      scale: ratio,
+      bracket: { from: 1, size: extraParts, label: '年龄差' },
+      description: `小雨有一份，姑姑有 ${ratio} 份。大括号标出姑姑多出的 ${extraParts} 份。`
+    };
+    const steps = [
+      { id: 'age-bar-gap', title: '先填年龄差', prompt: '大括号括着姑姑多出来的部分。这些份一共是多少岁？两人每年都长 1 岁，年龄差一直一样。',
+        unit: '岁', expected: gap, expression: `${adult} − ${child}`, hint: '用姑姑今年的年龄减去小雨今年的年龄。' },
+      { id: 'age-bar-unit', title: '再算一份是多少岁', prompt: `大括号里的 ${extraParts} 份一共是 ${gap} 岁。每一份是多少岁？`,
+        unit: '岁', expected: futureChild, expression: `${gap} ÷ ${extraParts}`, hint: `把这 ${gap} 岁平均分给大括号里的 ${extraParts} 份。` },
+      { id: 'retry', title: '最后算还要几年', prompt: `到那一年，小雨的年龄就是图中的一份，也就是 ${futureChild} 岁。她今年 ${child} 岁，还要过几年？`,
+        unit: '年', expected: years, expression: `${futureChild} − ${child}`, hint: '用到那一年的年龄减去今年的年龄。' }
+    ].map(({ unit, expected, ...step }) => ({ ...step, fields: [{ label: `答案（${unit}）`, expected }] }));
+    return { diagram, gap, steps };
+  }
+
+  function ageWalkthrough(question) {
+    if (question?.form !== 'age-difference' || !question.parameters) return [];
+    const { child, ratio, years, futureChild, futureAdult, adult, gap, extraParts } = ageFacts(question);
     const segment = (size, kind = 'same', text = '') => ({ size, kind, text });
     const row = (label, value, segments) => ({ label, value, segments });
     const nowRows = [
@@ -305,6 +332,6 @@
     ];
   }
 
-  return Object.freeze({ plan, stepWalkthrough, allocationFor, allocationWalkthrough, rectangleWalkthrough, ageWalkthrough,
+  return Object.freeze({ plan, stepWalkthrough, allocationFor, allocationWalkthrough, rectangleWalkthrough, agePractice, ageWalkthrough,
     animalWalkthrough, hints: byType });
 });

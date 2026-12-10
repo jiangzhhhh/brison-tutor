@@ -47,7 +47,16 @@ test('50 类数学题型及 218 种问法可在某一步失误后生成可完成
     const protocol = variant.seat ? seat : review;
     const original = wrongMath(q);
     const trial = protocol.startForQuestion(q.id, variant.seat ? original[0] : original, now);
-    mathStep(protocol, trial, wrongMath);
+    const first = mathStep(protocol, trial, wrongMath);
+    if (review.isAgeTrial(trial)) {
+      assert.ok(first.hint && first.expression, q.id);
+      assert.equal(protocol.available(trial)[0].id, first.id, q.id);
+      while (!protocol.evaluate(trial)) mathStep(protocol, trial, correctMath);
+      const completed = { current: trial, history: [] };
+      assert.ok(protocol.finish(completed, now));
+      assert.ok(protocol.validData(copy(completed)), q.id);
+      continue;
+    }
     while (!protocol.evaluate(trial)) mathStep(protocol, trial, correctMath);
     while (protocol.moveWalkthrough?.(trial, 1)) {}
     const plan = protocol.coachingFor(trial);

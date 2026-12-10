@@ -64,7 +64,7 @@ test('连续练习越过旧题数上限，暂停建议也保留后续题目', ()
   assert.ok(state.draft.questionIds[state.draft.current]);
 });
 
-test('点我不会保留未提交草稿，从头追问并单独记录复测证据', () => {
+test('点我不会保留未提交草稿，从年龄差开始并单独记录复测证据', () => {
   const id = 'sum-and-difference:param-v1:age-difference:8-4-4';
   const state = model.emptyState();
   const round = state.draft = model.startStream(null, [], options);
@@ -78,7 +78,7 @@ test('点我不会保留未提交草稿，从头追问并单独记录复测证�
   assert.deepEqual(round.answers[id], ['']);
   const choices = current => review.available(current).map(step => step.id);
   assert.deepEqual(choices(trial), choices(review.startForQuestion(id, [''], start, 'help')));
-  assert.notDeepEqual(choices(trial), choices(review.startForQuestion(id, ['12'], start)));
+  assert.deepEqual(choices(trial), choices(review.startForQuestion(id, ['12'], start)));
   const step = review.available(trial)[0];
   assert.equal(review.requestContext(trial, [step]).original[0].answer, '');
   assert.ok(review.select(trial, step.id, 'local'));
@@ -89,13 +89,20 @@ test('点我不会保留未提交草稿，从头追问并单独记录复测证�
     assert.ok(review.update(trial, index, wrong));
   });
   assert.ok(review.complete(trial));
-  while (review.walkthroughFrame(trial)) assert.ok(review.moveWalkthrough(trial, 1));
+  for (const id of ['age-bar-gap', 'age-bar-unit', 'retry']) {
+    const next = review.available(trial)[0];
+    assert.equal(next.id, id);
+    assert.ok(review.select(trial, next.id, 'local'));
+    assert.ok(review.update(trial, 0, String(next.fields[0].expected)));
+    assert.ok(review.complete(trial));
+  }
   assert.ok(finishAfterGuidance(review, records, end));
   assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
   const context = model.practiceContext(state);
   assert.deepEqual(context.total, { correct: 0, wrong: 0, blank: 0, total: 0 });
   assert.equal(context.recent.at(-1).status, 'help');
   assert.equal(context.recent.at(-1).review.stepId, step.id);
+  assert.deepEqual(context.recent.at(-1).assisted, { correct: true });
   const request = model.adaptiveRequest(round, [], options);
   assert.equal(request.answers.at(-1).status, 'help');
   assert.ok(request.candidates.some(item => item.reviewUse === 'same-form'));

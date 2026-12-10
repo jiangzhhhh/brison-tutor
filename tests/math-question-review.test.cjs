@@ -344,10 +344,12 @@ test('综合练习的 218 种问法都可以追问、提示后重答并换题复
       correct(next).forEach((value, index) => assert.ok(protocol.update(trial, index, value), id));
       assert.ok(protocol.complete(trial), id);
     }
-    assert.ok(protocol.walkthroughFrame(trial), id);
+    if (review.isAgeTrial(trial)) assert.equal(protocol.walkthroughFrame(trial), null, id);
+    else assert.ok(protocol.walkthroughFrame(trial), id);
     assert.ok(model.validData(roundTrip(state)), id);
     assert.notEqual(finishAfterGuidance(protocol, records, now), null, id);
-    assert.equal(records.history[0].coaching.result.correct, true, id);
+    if (review.isAgeTrial(trial)) assert.equal(records.history[0].finding.corrected, true, id);
+    else assert.equal(records.history[0].coaching.result.correct, true, id);
     assert.ok(model.scheduleReviewRetest(state, records.history[0], options), id);
     const next = bank.getQuestion(round.questionIds[round.current]);
     assert.equal(next.typeId, type.id, id);
@@ -566,9 +568,9 @@ test('年龄倍数图解的线段、年龄差和算式随 2 到 4 倍的原题�
   }
 });
 
-test('把到时的岁数当作经过年数，优先检查所求量', () => {
+test('旧版年龄追问仍能在把岁数当作年数时优先检查所求量', () => {
   const id = 'sum-and-difference:param-v1:age-difference:8-4-4';
-  const trial = review.startForQuestion(id, ['12'], now);
+  const trial = { ...review.startForQuestion(id, ['12'], now), version: 7 };
   assert.deepEqual(review.available(trial).map(step => step.id), ['age-target-quantity']);
   assert.equal(review.select(trial, 'age-one-part', 'agent'), false);
   answer(trial, 'age-target-quantity', correct);
@@ -576,12 +578,45 @@ test('把到时的岁数当作经过年数，优先检查所求量', () => {
   answer(trial, 'retry', correct);
   assert.equal(review.evaluate(trial).code, 'needs-retest');
 
-  const wrongMeaning = review.startForQuestion(id, ['12'], now);
+  const wrongMeaning = { ...review.startForQuestion(id, ['12'], now), version: 7 };
   answer(wrongMeaning, 'age-target-quantity', wrong);
   assert.equal(review.evaluate(wrongMeaning).code, 'age-target-quantity');
   assert.equal(review.walkthroughFrame(wrongMeaning).equation, '12 − 8 ＝ 4（年）');
   assert.ok(review.moveWalkthrough(wrongMeaning, -1));
   assert.equal(review.walkthroughFrame(wrongMeaning).equation, '36 ÷ 3 ＝ 12（岁）');
+});
+
+test('年龄倍数用固定线段依次填年龄差、一份年龄和经过年数', () => {
+  for (const [child, ratio, years] of [[8, 2, 8], [8, 3, 6], [8, 4, 4]]) {
+    const question = bank.getQuestion(`sum-and-difference:param-v1:age-difference:${child}-${ratio}-${years}`);
+    const { diagram, gap, steps } = guidance.agePractice(question);
+    assert.equal(diagram.rows[0].segments.length, 1);
+    assert.equal(diagram.rows[1].segments.length, ratio);
+    assert.deepEqual(diagram.bracket, { from: 1, size: ratio - 1, label: '年龄差' });
+    assert.equal(gap, (child + years) * (ratio - 1));
+    assert.equal(steps[1].expression, `${gap} ÷ ${ratio - 1}`);
+    assert.deepEqual(steps.map(step => step.fields[0].expected), [gap, child + years, years]);
+    for (const trigger of [undefined, 'help']) {
+      const trial = review.startForQuestion(question.id, trigger ? [''] : ['0'], now, trigger);
+      assert.equal(review.available(trial)[0].id, 'age-bar-gap');
+      assert.equal(review.select(trial, 'age-bar-unit', 'local'), false);
+      assert.equal(review.select(trial, 'age-bar-gap', 'agent'), false);
+      answer(trial, 'age-bar-gap', wrong);
+      assert.equal(review.evaluate(trial), null);
+      assert.ok(review.select(trial, 'age-bar-gap', 'local'));
+      assert.ok(review.update(trial, 0, String(gap)));
+      const records = roundTrip({ current: trial, history: [] });
+      assert.ok(review.validData(records));
+      assert.ok(review.complete(records.current));
+      answer(records.current, 'age-bar-unit', correct);
+      answer(records.current, 'retry', correct);
+      assert.equal(review.walkthroughFrame(records.current), null);
+      assert.equal(review.coachingFor(records.current), null);
+      assert.ok(review.finish(records, now));
+      assert.equal(records.history[0].finding.code, 'age-bar-gap');
+      assert.ok(review.validData(roundTrip(records)));
+    }
+  }
 });
 
 test('同样余下两个时，至少用几盒和最多装满几盒走不同追问', () => {

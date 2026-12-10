@@ -307,10 +307,64 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
     await t.test(`${width}px 添桌`, () => tables(browser, width));
   }
   await t.test('320px 每桌 9 个座位', () => tables(browser, 320, 9));
+  await t.test('年龄倍数错答后直接用固定线段完成三步和换题复测', () => guidedAge(browser, false));
+  await t.test('320px 年龄倍数主动求助后可刷新并续做同一张图', () => guidedAge(browser, true));
   await t.test('数学书架和长度专项保留独立草稿、追问和换题复测', () => focusedLength(browser));
   await t.test('窄屏可按板块混练、按具体问法续答', () => focusedCatalog(browser));
   await t.test('专项菜单下能编除法题、分步做算式、继续数位练习', () => focusedSkills(browser));
 });
+
+async function guidedAge(browser, help) {
+  const id = 'sum-and-difference:param-v1:age-difference:8-4-4';
+  await browser.seed(id, help ? 320 : 814);
+  if (help) await click(browser, '[data-action="request-review"]');
+  else await submit(browser, ['12'], true);
+  await until(browser, state => state.review?.current?.stepId === 'age-bar-gap' && state.title === '先填年龄差', '没有直接进入年龄差填空');
+  const diagram = await browser.evaluate(() => {
+    const figure = window.testAgeFigure = document.querySelector('.age-practice-diagram');
+    const parts = [...figure.querySelectorAll('.age-track')].map(track => track.children.length);
+    const width = figure.querySelector('.age-bracket').getBoundingClientRect().width;
+    return { parts, width, full: figure.querySelector('.age-track').getBoundingClientRect().width,
+      brace: Boolean(figure.querySelector('.age-brace path')), hiddenAnswer: !figure.textContent.includes('36') };
+  });
+  assert.deepEqual(diagram.parts, [1, 4]);
+  assert.ok(diagram.brace && diagram.hiddenAnswer);
+  assert.ok(Math.abs(diagram.width - diagram.full * .75) < 1, '大括号只括住多出的三份');
+  await submit(browser, ['30']);
+  await waitFor(() => browser.evaluate(() => document.querySelector('.seat-slide:last-child .review-guidance')?.textContent.includes('44 − 8')),
+    '第一步填错没有给出年龄差的提示');
+  assert.equal(await browser.evaluate(() => document.querySelector('.age-practice-diagram') === window.testAgeFigure), true);
+  await submit(browser, ['36']);
+  await until(browser, state => state.review?.current?.stepId === 'age-bar-unit' && state.title === '再算一份是多少岁', '填对年龄差后未到第二步');
+  assert.equal(await browser.evaluate(() => {
+    const figure = document.querySelector('.age-practice-diagram');
+    return figure === window.testAgeFigure && figure.querySelector('.age-bracket').textContent.includes('36');
+  }), true);
+  if (help) {
+    await browser.evaluate(() => {
+      const input = document.querySelector('.seat-slide:last-child input');
+      input.value = '1';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await until(browser, state => state.review?.current?.answers[0] === '1', '第二步草稿未保存');
+    await browser.reload();
+    await until(browser, state => state.review?.current?.stepId === 'age-bar-unit' && state.review.current.answers[0] === '1', '刷新后未恢复第二步');
+    assert.equal(await browser.evaluate(() => document.querySelector('.age-practice-diagram .age-bracket').textContent.includes('36')), true);
+  }
+  await submit(browser, ['9']);
+  await waitFor(() => browser.evaluate(() => document.querySelector('.seat-slide:last-child .review-guidance')?.textContent.includes('36 ÷ 3')),
+    '每份年龄算错后没有提示用年龄差除以多出来的三份');
+  await submit(browser, ['12']);
+  const finalStep = await until(browser, state => state.review?.current?.stepId === 'retry' && state.title === '最后算还要几年', '没进入最后一步');
+  assert.equal(finalStep.overflow, false);
+  assert.match(await browser.evaluate(() => document.querySelector('.seat-slide:last-child .question').textContent), /12.*8|8.*12/s);
+  await submit(browser, ['4']);
+  const retest = await until(browser, state => state.original && state.title === '换题复测' && state.id !== id, '没有直接切到换数字复测');
+  assert.equal(bank.getQuestion(retest.id).form, 'age-difference');
+  assert.deepEqual(retest.history.at(-1).attempts.map(attempt => attempt.stepId), ['age-bar-gap', 'age-bar-gap', 'age-bar-unit', 'age-bar-unit', 'retry']);
+  assert.equal(retest.history.at(-1).trigger, help ? 'help' : undefined);
+  assert.equal(retest.valid, true);
+}
 
 async function focusedLength(browser) {
   const mixed = 'minimum-needed:param-v1:add-capacity:5-2-7-1';
