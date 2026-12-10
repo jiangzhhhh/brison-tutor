@@ -10,7 +10,7 @@ runInNewContext(readFileSync(join(folder, 'math-thinking-bank.js'), 'utf8'), { w
 const groups = window.MathThinkingBank;
 const previousGroups = window.MathThinkingBankV1;
 const questions = new Map(groups.flatMap(group => group.questions.map(question => [question.id, question])));
-const { createStreak, createUpgradedStreak, validWork } = require(join(folder, 'math-patterns-model.js'));
+const { createStreak, createUpgradedStreak, validWork } = require(join(folder, 'math-thinking-model.js'));
 
 test('15 类都有例题和十道变式，旧题保持原样，题目 ID 和分步答案有效', () => {
   assert.equal(groups.length, 15);

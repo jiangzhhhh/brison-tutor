@@ -133,27 +133,6 @@ window.EXERCISES = [
     path: 'exercises/grade-2/semester-1/math/math-length-streak.html'
   },
   {
-    id: 'math-patterns',
-    storage: {
-      currentKey: 'brison-tutor:progress:math-patterns:v1', schemaVersion: 1,
-      bankVersion: '2026-12-03.4', legacyPrefixes: ['brison-tutor:progress:math-patterns:']
-    },
-    grade: 2, semester: 1, subject: 'math',
-    title: '数学广角', progressTitle: '数学广角 · 分类练习',
-    description: '按题型练乘法规律、看图分组、锯木头与间隔，含互动题和纸笔题。',
-    tags: ['乘法规律', '锯木头', '看图分组'],
-    path: 'exercises/grade-2/semester-1/math/math-patterns.html'
-  },
-  {
-    id: 'math-patterns-streak', parentId: 'math-patterns',
-    storage: {
-      currentKey: 'brison-tutor:progress:math-patterns-streak:v1', schemaVersion: 1,
-      bankVersion: '2026-12-03.4', legacyPrefixes: ['brison-tutor:progress:math-patterns-streak:']
-    },
-    title: '数学广角 · 随机闯关',
-    path: 'exercises/grade-2/semester-1/math/math-patterns-streak.html'
-  },
-  {
     id: 'reversed-digits',
     storage: {
       currentKey: 'brison-tutor:progress:reversed-digits:v1', schemaVersion: 1,

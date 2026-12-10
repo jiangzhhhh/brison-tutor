@@ -1,12 +1,10 @@
 # 数学广角 · 题型与训练集
 
-[分类练习](../../../../../dist/exercises/grade-2/semester-1/math/math-patterns.html) · [随机闯关](../../../../../dist/exercises/grade-2/semester-1/math/math-patterns-streak.html) · [纸笔练习](practice.md) · [参考答案与解析](answers.md) · [两道原题与作答记录](../../../../../corpus/grade-2/semester-1/math/brison-errors/2026-12-03/README.md)
+[纸笔练习](practice.md) · [参考答案与解析](answers.md) · [两道原题与作答记录](../../../../../corpus/grade-2/semester-1/math/brison-errors/2026-12-03/README.md)
 
 原有互动练习按解题时需要先弄清的数量关系分组。8 类各 10 道变式，另有两道原题的分步复练，共 82 题。公开题例改编和本集原创扩展均在答案里标明出处。
 
-随机闯关从 80 道变式中混合抽题。每类连续独立答对两道不同的题即达标。订正过的题会中断本类的连对。分类练习和闯关进度各自保存。
-
-分类练习收录 25 组从原 PDF 筛出的纸笔题。保留用表内乘除、相邻口诀、每组增减以及两步分组解决的题，略去机械背表、整除判定和需要较大数计算的题。纸笔题按解题方法并入「9 凑 10」「相邻口诀与数列」「每组增减与凑整」「按长度分段与倒推」，其余归入「看图分组与列式」「加倍、减半与三倍」「总数相同，换组计算」「乘除两步应用」。每道题保留相关配图，标出原稿页码。原稿 © Crown Copyright 2019。 [NCETM 原稿](https://www.ncetm.org.uk/media/fckpucaj/ncetm_spine2_segment08_y3.pdf) · [英国开放政府许可 3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)
+原分类页曾收录 25 组从原稿筛出的纸笔题，主题包括相邻口诀、看图分组、加倍减半、等量换组和乘除两步。原稿 © Crown Copyright 2019。 [NCETM 原稿](https://www.ncetm.org.uk/media/fckpucaj/ncetm_spine2_segment08_y3.pdf) · [英国开放政府许可 3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)
 
 ## 与原题最接近的八类
 

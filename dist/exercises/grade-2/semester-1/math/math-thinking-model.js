@@ -141,5 +141,5 @@
 
   const model = { isObject, emptyWork, validWork, validSteps, createStreak, createUpgradedStreak };
   if (typeof module === 'object' && module.exports) module.exports = model;
-  else window.MathPatternsModel = model;
+  else window.MathThinkingModel = model;
 })();

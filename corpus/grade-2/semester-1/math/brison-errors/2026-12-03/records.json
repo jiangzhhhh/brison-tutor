@@ -105,7 +105,7 @@
       },
       "trainingRequest": {
         "status": "implemented",
-        "completionEvidence": "../../../../../../dist/exercises/grade-2/semester-1/math/math-patterns.html",
+        "completionEvidence": "../../../../../../materials/grade-2/semester-1/math/math-patterns/README.md",
         "groupId": "near-ten"
       }
     },
@@ -145,7 +145,7 @@
       },
       "trainingRequest": {
         "status": "implemented",
-        "completionEvidence": "../../../../../../dist/exercises/grade-2/semester-1/math/math-patterns.html",
+        "completionEvidence": "../../../../../../materials/grade-2/semester-1/math/math-patterns/README.md",
         "groupId": "cuts"
       }
     }

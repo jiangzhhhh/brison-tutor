@@ -20,4 +20,4 @@
 
 三张照片对应两道题。第 4 题「9 的乘法找规律」有批错标记，部分字迹待核。第 5 题「锯木头」只有题面与应用解析，孩子作答待补。
 
-[错题记录与原图](../../../../../corpus/grade-2/semester-1/math/brison-errors/2026-12-03/README.md) · [结构化记录](../../../../../corpus/grade-2/semester-1/math/brison-errors/2026-12-03/records.json) · [分步专项练习](../../../../../dist/exercises/grade-2/semester-1/math/math-patterns.html) · [练习题库与解析](../../../../../dist/exercises/grade-2/semester-1/math/math-patterns-bank.js)
+[错题记录与原图](../../../../../corpus/grade-2/semester-1/math/brison-errors/2026-12-03/README.md) · [结构化记录](../../../../../corpus/grade-2/semester-1/math/brison-errors/2026-12-03/records.json) · [纸笔练习与解析](../math-patterns/README.md)

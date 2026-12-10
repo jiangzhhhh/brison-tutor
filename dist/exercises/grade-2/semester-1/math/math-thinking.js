@@ -4,24 +4,14 @@
   const bridge = window.ProgressBridge;
   const exercise = window.EXERCISES.find(item => item.id === bridge.exerciseId);
   const { currentKey, schemaVersion, bankVersion } = exercise.storage;
-  const groups = window.MathThinkingBank ?? window.MathPatternsBank;
+  const groups = window.MathThinkingBank;
   const demoModel = window.MathThinkingDemoModel;
-  const paperGroups = new Map((window.MathPatternsPaper ?? []).map(group => [group.id, group]));
-  const { createStreak, createUpgradedStreak, emptyWork, isObject, validSteps, validWork } = window.MathPatternsModel;
+  const { createUpgradedStreak, emptyWork, isObject, validSteps, validWork } = window.MathThinkingModel;
   const earlierThinking = window.MathThinkingBankV1;
-  const streak = !exercise.parentId ? null : earlierThinking
-    ? createUpgradedStreak(groups, earlierThinking, bankVersion) : createStreak(groups);
-  const originalGroups = ['near-ten', 'cuts'];
-  const groupsByPreviousVersion = new Map(exercise.id !== 'math-patterns' ? [] : [
-    ['2026-12-03.1', new Set(originalGroups)],
-    ['2026-12-03.2', new Set([...originalGroups, 'nine-patterns', 'near-ten-transfer', 'cuts-length', 'interval-transfer'])],
-    ['2026-12-03.3', new Set(groups.map(group => group.id))]
-  ]);
-  if (earlierThinking) groupsByPreviousVersion.set('1.0', new Set(earlierThinking.map(group => group.id)));
-  const previousIds = new Set((earlierThinking ?? groups).flatMap(group =>
-    (earlierThinking ? group.questions : group.questions.slice(0, 6)).map(question => question.id)));
-  const backupKeyFor = version => `${currentKey}:backup:${version}`;
-  const backupKeys = new Set([...groupsByPreviousVersion.keys()].map(backupKeyFor));
+  const streak = exercise.parentId ? createUpgradedStreak(groups, earlierThinking, bankVersion) : null;
+  const previousVersion = '1.0';
+  const previousIds = new Set(earlierThinking.flatMap(group => group.questions.map(question => question.id)));
+  const backupKey = `${currentKey}:backup:${previousVersion}`;
   const questions = new Map(groups.flatMap(group => group.questions.map(question => [question.id, { question, group }])));
   const isDate = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
@@ -31,7 +21,7 @@
       if (envelope.exerciseId !== exercise.id || envelope.schemaVersion !== schemaVersion ||
           envelope.bankVersion !== expectedBankVersion || !isDate(envelope.updatedAt)) return false;
       const data = envelope.data;
-      if (streak) return earlierThinking && expectedBankVersion === '1.0' ? streak.validPrevious(data) : streak.validData(data);
+      if (streak) return expectedBankVersion === previousVersion ? streak.validPrevious(data) : streak.validData(data);
       if (!isObject(data) || !isObject(data.records) ||
           (data.currentQuestionId !== null && (!questions.has(data.currentQuestionId) ||
             !Object.hasOwn(data.records, data.currentQuestionId)))) return false;
@@ -39,10 +29,9 @@
         const entry = questions.get(id);
         return entry && demoModel.validSnapshot(demoModel.create(entry.group.id, entry.question), snapshot);
       }))) return false;
-      const allowedGroups = groupsByPreviousVersion.get(expectedBankVersion);
       return Object.entries(data.records).every(([id, record]) => {
         const entry = questions.get(id);
-        if (!entry || (allowedGroups && (!allowedGroups.has(entry.group.id) || !previousIds.has(id)))) return false;
+        if (!entry || (expectedBankVersion === previousVersion && !previousIds.has(id))) return false;
         const { steps } = entry.question;
         return validWork(record, steps) && Array.isArray(record.attempts) && record.attempts.every(attempt =>
           isObject(attempt) && isDate(attempt.submittedAt) && validSteps(attempt.wrongSteps, steps.length)
@@ -71,7 +60,7 @@
   });
   let lastRaw = null;
   let blocked = false;
-  let pendingBankVersion = null;
+  let pendingUpgrade = false;
   const currentId = () => streak ? state.round?.questionId : state.currentQuestionId;
   const currentWork = () => streak ? state.round.work : state.records[currentId()];
 
@@ -85,17 +74,14 @@
       lastRaw = localStorage.getItem(currentKey);
       if (lastRaw === null) {
         const otherRecords = window.ProgressStore.list(localStorage, exercise);
-        if (!otherRecords.some(row => !backupKeys.has(row.key))) return;
+        if (!otherRecords.some(row => row.key !== backupKey)) return;
       } else if (validRecord(lastRaw)) {
         state = JSON.parse(lastRaw).data;
         return;
-      } else {
-        const previousVersion = [...groupsByPreviousVersion.keys()].find(version => validRecord(lastRaw, version));
-        if (previousVersion) {
-          state = JSON.parse(lastRaw).data;
-          pendingBankVersion = previousVersion;
-          return;
-        }
+      } else if (validRecord(lastRaw, previousVersion)) {
+        state = JSON.parse(lastRaw).data;
+        pendingUpgrade = true;
+        return;
       }
       blocked = true;
       if (!bridge.invalidated) storageError('无法恢复上次进度，本次作答不会保存。');
@@ -115,8 +101,7 @@
       }
       const envelope = { exerciseId: exercise.id, schemaVersion, bankVersion, updatedAt: new Date().toISOString(), data: state };
       const raw = JSON.stringify(envelope);
-      if (pendingBankVersion) {
-        const backupKey = backupKeyFor(pendingBankVersion);
+      if (pendingUpgrade) {
         const backup = localStorage.getItem(backupKey);
         if (backup !== null && backup !== lastRaw) throw Error('已有不同的进度备份');
         if (backup === null) localStorage.setItem(backupKey, lastRaw);
@@ -124,7 +109,7 @@
       }
       localStorage.setItem(currentKey, raw);
       lastRaw = raw;
-      pendingBankVersion = null;
+      pendingUpgrade = false;
       $('storage-error').hidden = true;
     } catch {
       storageError('进度保存失败，离开页面后可能丢失。');
@@ -193,18 +178,6 @@
       <summary data-pinyin>${escape(title)}</summary>${content}</details>`;
   }
 
-  function paperQuestions(group) {
-    if (!group) return '';
-    const source = 'https://www.ncetm.org.uk/media/fckpucaj/ncetm_spine2_segment08_y3.pdf';
-    const license = 'https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/';
-    return `<div class="pattern-ncetm">${group.items.map(item => `<details class="pattern-paper-question">
-      <summary data-pinyin>${escape(item.title)}</summary>
-      <div class="ncetm-page">${item.content}
-        <p class="meta"><a href="${source}#page=${item.page}">原稿第 ${item.page} 页</a>
-          · © Crown Copyright 2019 · <a href="${license}" rel="license">开放许可</a></p>
-      </div></details>`).join('')}</div>`;
-  }
-
   function renderList() {
     const sections = groups.map(group => {
       const rows = group.questions.map(question => {
@@ -215,12 +188,8 @@
           <span data-pinyin>${escape(question.title)}</span><small class="practice-question-status">${status}</small>
         </button></li>`;
       }).join('');
-      const supplement = paperGroups.get(group.id);
       const variants = group.questions.filter(question => !question.original).length;
-      const original = exercise.id === 'math-patterns' && group.questions.some(question => question.original) ? '＋原题' : '';
-      const interactive = `${variants} 道变式${original}`;
-      const paper = supplement ? ` · ${supplement.items.length} 组纸笔题` : '';
-      const section = questionGroup(group.id, `${group.title} · ${interactive}${paper}`, `<ul>${rows}</ul>${paperQuestions(supplement)}`);
+      const section = questionGroup(group.id, `${group.title} · ${variants} 道变式`, `<ul>${rows}</ul>`);
       const example = demoPlayer && group.questions.find(question => question.original);
       const definition = example && demoModel.create(group.id, example);
       const game = definition && (definition.stoneGame || definition.scaleGame || definition.cakeGame || definition.candyGame);
@@ -229,11 +198,8 @@
         <button class="secondary thinking-play" type="button" data-demo-open="${example.id}"
           aria-label="${escape(entryLabel)}"><span aria-hidden="true">▶</span> ${game ? '游戏' : '播放'}</button>${section}</div>` : section;
     }).join('');
-    const paperOnly = [...paperGroups.values()].filter(group => group.title).map(group =>
-      questionGroup(group.id, `${group.title} · ${group.items.length} 组纸笔题`, paperQuestions(group))
-    ).join('');
     return `<section class="practice-question-list" aria-labelledby="list-heading">
-      <h2 id="list-heading" tabindex="-1">题目列表</h2>${sections}${paperOnly}</section>`;
+      <h2 id="list-heading" tabindex="-1">题目列表</h2>${sections}</section>`;
   }
 
   function renderQuestion(id) {
@@ -400,6 +366,6 @@
   });
 
   load();
-  if (pendingBankVersion) save();
+  if (pendingUpgrade) save();
   render();
 })();

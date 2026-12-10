@@ -26,7 +26,6 @@
 | 二年级 | 上册 | 数学 | 乘除意义与运算顺序 | [互动练习](dist/exercises/grade-2/semester-1/math/arithmetic.html?mode=classified) · [题库与出处](docs/arithmetic-foundations.md) |
 | 二年级 | 上册 | 数学 | 应用题分类练习 | [互动练习](dist/exercises/grade-2/semester-1/math/math-focus.html) · [10 类应用题纸笔练习](materials/grade-2/semester-1/math/word-problems/practice.md) · [参考答案与解析](materials/grade-2/semester-1/math/word-problems/answers.md) |
 | 二年级 | 上册 | 数学 | 长度与距离 | [分类练习](dist/exercises/grade-2/semester-1/math/math-length.html) · [随机闯关](dist/exercises/grade-2/semester-1/math/math-length-streak.html) · [28 道变式、参考答案与解析](dist/exercises/grade-2/semester-1/math/math-length-bank.js) |
-| 二年级 | 上册 | 数学 | 数学广角 | [分类练习](dist/exercises/grade-2/semester-1/math/math-patterns.html) · [随机闯关](dist/exercises/grade-2/semester-1/math/math-patterns-streak.html) · [题型、纸笔练习与解析](materials/grade-2/semester-1/math/math-patterns/README.md) · [原题与作答记录](corpus/grade-2/semester-1/math/brison-errors/2026-12-03/README.md) |
 | 二年级 | 上册 | 数学 | 数学思维 | [分类练习](dist/exercises/grade-2/semester-1/math/math-thinking.html) · [随机闯关](dist/exercises/grade-2/semester-1/math/math-thinking-streak.html) · [题型与解析](materials/grade-2/semester-1/math/math-thinking.md) |
 
 应用题分类练习、长度与距离、乘除意义与运算顺序、标点应用和中文阅读专项可从「分类练习」的题目列表自主选题，也可切换到「随机闯关」。
