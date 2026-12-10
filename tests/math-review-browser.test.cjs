@@ -68,13 +68,22 @@ async function startBrowser(t) {
   chrome.once('error', error => { spawnError = error; });
   let socket;
   t.after(async () => {
-    socket?.close();
     if (!spawnError && chrome.exitCode === null && chrome.signalCode === null) {
       const closed = once(chrome, 'exit');
-      chrome.kill();
-      await closed;
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ id: 0, method: 'Browser.close' }));
+      } else {
+        chrome.kill();
+      }
+      const exited = await Promise.race([closed, delay(3000, null, { ref: false })]);
+      if (!exited && chrome.exitCode === null && chrome.signalCode === null) {
+        chrome.kill('SIGKILL');
+        await closed;
+      }
     }
-    await rm(profile, { recursive: true, force: true });
+    socket?.close();
+    // Chrome 主进程退出后，辅助进程可能仍在收尾。
+    await rm(profile, { recursive: true, force: true, maxRetries: 6 });
   });
   const port = await waitFor(() => {
     if (spawnError) throw spawnError;
@@ -150,15 +159,31 @@ async function startBrowser(t) {
     data.draft.questionIds = [id];
     assert.ok(model.validData(data));
     const record = { exerciseId: 'math-assessment', schemaVersion: 1, bankVersion: bank.bankVersion, updatedAt: now, data };
-    await evaluate(({ key, record }) => localStorage.setItem(key, JSON.stringify(record)), { key, record });
+    await evaluate(({ key, record }) => navigator.locks.request(key, () => {
+      localStorage.setItem(key, JSON.stringify(record));
+    }), { key, record });
     await load('Page.reload');
   }
-  const open = path => load('Page.navigate', { url: new URL(path, url).href });
-  return { seed, reload: () => load('Page.reload'), evaluate, open };
+  const waitForProgressSave = () => evaluate(() => {
+    const currentKey = window.EXERCISES?.find(item => item.id === window.ProgressBridge?.exerciseId)?.storage.currentKey;
+    if (currentKey) return navigator.locks.request(currentKey, { mode: 'shared' }, () => {});
+  });
+  return {
+    seed, evaluate,
+    async reload() {
+      await waitForProgressSave();
+      await load('Page.reload');
+    },
+    async open(path) {
+      await waitForProgressSave();
+      await load('Page.navigate', { url: new URL(path, url).href });
+    }
+  };
 }
 
 async function pageState(browser) {
-  return browser.evaluate(key => {
+  // 页面可先刷新界面，等已经排队的保存完成后再读取两者。
+  return browser.evaluate(key => navigator.locks.request(key, { mode: 'shared' }, () => {
     const data = JSON.parse(localStorage.getItem(key)).data;
     const { draft } = data;
     const slide = document.querySelector('.seat-slide:last-child');
@@ -193,7 +218,7 @@ async function pageState(browser) {
       valid: window.MathAssessment.validData(data),
       currentAnswers: draft.answers
     };
-  }, key);
+  }), key);
 }
 
 function click(browser, selector) {
