@@ -286,6 +286,29 @@ function click(browser, selector) {
   return browser.evaluate(selector => document.querySelector(selector).click(), selector);
 }
 
+async function tapVisible(browser, selector) {
+  const target = await browser.evaluate(selector => {
+    const element = document.querySelector(selector);
+    if (!element || element.disabled || element.closest('[inert]')) return null;
+    element.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const rect = element.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    return element.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+  }, selector);
+  assert.ok(target, `触屏无法点击 ${selector}`);
+  await browser.movePointer('mousePressed', target, true);
+  await browser.movePointer('mouseReleased', target, true);
+}
+
+function practiceEvents(browser, question, actions) {
+  return browser.evaluate(({ key, question, actions }) => navigator.locks.request(key, { mode: 'shared' }, () => {
+    const { events } = JSON.parse(localStorage.getItem(key)).data.practiceJournal;
+    return events.filter(event => event.question === question && actions.includes(event.action))
+      .map(({ action, details }) => ({ action, details }));
+  }), { key, question, actions });
+}
+
 function submit(browser, values, original = false) {
   return browser.evaluate(({ original, values }) => {
     const form = document.querySelector(original ? '#adaptive-answer-form' : '#seat-trial-form');
@@ -529,20 +552,20 @@ test('综合练习由本地出题，Agent 仍可生成学习总结和追问引�
         tiles: [...root.querySelectorAll('.guide-scene-tiles li')].map(text) };
     });
     assert.deepEqual(await scene(), { words: ['这支铅笔'], areas: 1, aligned: true, tiles: [] });
-    await click(browser, `${guide} .guide-scene-controls button:nth-child(2)`);
+    await tapVisible(browser, `${guide} .guide-scene-controls button:nth-child(2)`);
     const secondFrame = { words: ['厘米'], areas: 0, aligned: false, tiles: ['从左端数', '数到右端'] };
     assert.deepEqual(await scene(), secondFrame);
     await browser.reload();
     assert.ok((await readGuide()).includes('先沿着尺子'));
     assert.deepEqual(await scene(), secondFrame);
-    await click(browser, `${guide} .guide-column button.secondary`);
+    await tapVisible(browser, `${guide} .guide-column button.secondary`);
     const turn2 = await request('guide');
     assert.equal(turn2.input.turn, 2);
     assert.equal(turn2.input.action.action.name, 'more-help');
     assert.deepEqual(turn2.input.scene.previousFrame.words, ['厘米']);
     await reply(turn2.index, { components: guideComponents('从找到的起点开始数，起点本身不算一格。') });
     await waitFor(async () => (await readGuide())?.includes('起点本身'), '第二屏未回应孩子的选择');
-    await click(browser, `${guide} button.primary`);
+    await tapVisible(browser, `${guide} button.primary`);
     await until(browser, item => item.title === '按提示试一次', '没有回到本地重答');
     assert.equal((await styles()).guide, false);
     assert.deepEqual(await scene(), { words: [], areas: 0, aligned: false, tiles: [] });
@@ -554,8 +577,13 @@ test('综合练习由本地出题，Agent 仍可生成学习总结和追问引�
     const saved = await state();
     assert.deepEqual(saved.practiceJournal.events.filter(event => event.action === 'coachedAnswer')
       .map(({ details }) => [details.correct, details.afterAgent]), [[false, false], [true, true]]);
-    assert.ok(saved.practiceJournal.events.some(event => event.action === 'guideAction' && event.details.action === 'try-again'));
-    assert.equal(saved.practiceJournal.events.filter(event => event.action === 'guideShown' && event.details.turn === 1).length, 1);
+    const guideEvents = saved.practiceJournal.events.filter(event => event.question === first && event.action.startsWith('guide'));
+    assert.deepEqual(guideEvents.map(({ action, details }) => [action, details.turn, details.action ?? details.outcome]), [
+      ['guideRequest', 1, undefined], ['guideResult', 1, 'accepted'], ['guideShown', 1, undefined],
+      ['guideAction', 1, 'scene'], ['guideAction', 1, 'more-help'],
+      ['guideRequest', 2, undefined], ['guideResult', 2, 'accepted'], ['guideShown', 2, undefined],
+      ['guideAction', 2, 'try-again']
+    ]);
     await click(browser, '#learning-status-link');
     await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('[data-action="export-practice-journal"]'))), '没有提供归档导出');
     const exported = await browser.evaluate(async () => {
@@ -691,13 +719,34 @@ test('综合练习由本地出题，Agent 仍可生成学习总结和追问引�
       event.details.outcome === 'stale'), '未丢弃迟到的引导');
   });
 
-  await t.test('专项练习仍可向 Agent 请求范围内的候选', async () => {
+  await t.test('专项推荐携带全局和近期记录，越权推荐后继续出本地题', async () => {
     const topic = 'ruler/offset-mark';
     await browser.evaluate(topic => { location.hash = `#practice/${topic}`; }, topic);
     await untilPractice(browser, topic, item => item.original, '没有进入尺子专项');
-    const { input } = await request('recommend');
-    assert.ok(input.candidates.length > 0);
+    const { index, input } = await request('recommend');
+    assert.ok(input.candidates.length > 0 && input.candidates.length <= 48);
     assert.ok(input.candidates.every(({ id }) => id.startsWith('ruler:param-v1:offset-mark:')));
+    assert.deepEqual(input.global.types.map(type => type.id).sort(), bank.streamTypes.map(type => type.id).sort());
+    assert.ok(Array.isArray(input.recentAnswers) && input.recentAnswers.length <= 16);
+    assert.ok(input.recentActions.length > 0 && input.recentActions.length <= 12);
+
+    const { draft } = await state();
+    const [current, fallback] = draft.questionIds.slice(draft.current);
+    assert.ok(fallback, '应先预排本地下一题');
+    await reply(index, { questionId: 'carry:param-v1:exact-ten:12-18', reason: '超出当前专项' });
+    await waitFor(async () => (await practiceEvents(browser, current, ['recommend']))
+      .some(({ details }) => details.outcome === 'result'), '未记录候选范围外的推荐被拒绝');
+    await submit(browser, bank.getQuestion(current).fields.map(field => String(field.expected)), true);
+    await untilPractice(browser, topic, item => item.original && item.id === fallback, '推荐被拒绝后未展示本地下一题');
+
+    await request('recommend');
+    const { draft: afterFallback } = await state();
+    const timedFallback = afterFallback.questionIds[afterFallback.current + 1];
+    assert.ok(timedFallback, '等待推荐时应保留本地下一题');
+    await waitFor(async () => (await practiceEvents(browser, fallback, ['recommend']))
+      .some(({ details }) => details.outcome === 'timeout'), '未记录专项推荐超时', 6000);
+    await submit(browser, bank.getQuestion(fallback).fields.map(field => String(field.expected)), true);
+    await untilPractice(browser, topic, item => item.original && item.id === timedFallback, '推荐超时后未展示本地下一题');
   });
 });
 
@@ -1131,6 +1180,17 @@ async function deferredPractice(browser) {
   const back = '[data-action="undo-skip"]';
   await browser.seed(first, 320, [next], { preserveQueue: true });
   assert.equal(await browser.evaluate(selector => document.querySelector(selector)?.textContent ?? null, back), null);
+  const labels = () => browser.evaluate(() => {
+    const text = element => {
+      const copy = element.cloneNode(true);
+      copy.querySelectorAll('rt,rp').forEach(child => child.remove());
+      return copy.textContent.trim();
+    };
+    return [...document.querySelectorAll('#assessment button')].filter(button => !button.hidden).map(text);
+  });
+  const originalActions = await labels();
+  assert.ok(originalActions.includes('提示') && originalActions.includes('暂时跳过'));
+  assert.ok(!originalActions.some(label => /我不会|补做跳过的题/.test(label)));
   await browser.evaluate(value => {
     const choice = [...document.querySelectorAll('#adaptive-answer-form input[type="radio"]')].find(input => input.value === value);
     choice.click();
@@ -1145,6 +1205,9 @@ async function deferredPractice(browser) {
   await browser.press('Enter', 'Enter', 13);
   const skipped = await until(browser, state => state.id !== first && state.original && state.deferred?.length === 1, '跳过后未进入下一题');
   assert.equal(skipped.id, next);
+  const skippedActions = await labels();
+  assert.ok(skippedActions.includes('回到上一题') && skippedActions.includes('暂时跳过'));
+  assert.ok(!skippedActions.some(label => /补做跳过的题/.test(label)));
   const nextDraft = model.emptyAnswers(bank.getQuestion(next));
   nextDraft[0] = '5';
   assert.equal(skipped.confirmed, 0);
@@ -1192,6 +1255,9 @@ async function deferredPractice(browser) {
   }, String(bank.getQuestion(first).fields[1].expected));
   await until(browser, state => state.id === next && state.confirmed === 1, '完成上一题后没有继续答下一题');
   assert.equal(await browser.evaluate(() => document.querySelector('#adaptive-answer-form input').value), '5');
+  const actions = ['question', 'skip', 'undoSkip', 'answer'];
+  assert.deepEqual((await practiceEvents(browser, first, actions)).map(item => item.action), actions);
+  assert.deepEqual((await practiceEvents(browser, next, actions)).map(item => item.action), ['question']);
 }
 
 async function returnFromHelp(browser) {
@@ -1218,8 +1284,15 @@ async function returnFromHelp(browser) {
   assert.equal(returned.valid, true);
   await browser.reload();
   assert.equal(await browser.evaluate(() => document.querySelector('#adaptive-answer-form input:checked')?.value), '形状');
+  const actions = ['question', 'help', 'reviewStart', 'return', 'answer'];
+  const beforeSubmit = await practiceEvents(browser, id, actions);
+  assert.deepEqual(beforeSubmit.map(item => item.action), ['question', 'help', 'reviewStart', 'return']);
+  assert.equal(beforeSubmit[2].details.trigger, 'help');
   await submit(browser, ['颜色'], true);
   await until(browser, state => state.original && state.id !== id, '提交正确答案后没有继续练习');
+  const afterSubmit = await practiceEvents(browser, id, actions);
+  assert.deepEqual(afterSubmit.map(item => item.action), actions);
+  assert.equal(afterSubmit.at(-1).details.correct, true);
   await browser.seed(id, 814);
   await submit(browser, ['形状'], true);
   await until(browser, state => state.review?.current, '没有进入错答追问');
@@ -2107,7 +2180,12 @@ async function angleRelationAnswers(browser) {
     await checkRotation();
     await browser.reload();
     await checkRotation();
-    await submit(browser, ['不变']);
+    if (width === 320) {
+      await tapVisible(browser, '.seat-slide:last-child label:has(input[value="不变"])');
+      await tapVisible(browser, '#seat-confirm');
+    } else {
+      await submit(browser, ['不变']);
+    }
     await until(browser, state => state.review?.attempts.some(attempt => attempt.stepId === 'rotated-angle' && attempt.correct[0]),
       '旋转角选项未正确判分');
   }
