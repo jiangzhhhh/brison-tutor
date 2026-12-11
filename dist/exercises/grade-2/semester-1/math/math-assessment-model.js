@@ -786,6 +786,11 @@
   }
 
   function startStream(draft, history, { random = Math.random, now = new Date().toISOString(), seatTrials = [] } = {}) {
+    if (isExamStream(draft)) {
+      const adaptive = { ...draft.adaptive, reviewed: -1 };
+      delete adaptive.exam;
+      return { ...draft, adaptive };
+    }
     if (isStream(draft)) return draft;
     if (draft) {
       const base = draft.mode === 'adaptive' ? draft : promoteDraft(draft);
@@ -797,8 +802,9 @@
 
   function startExamStream(draft, history, { random = Math.random, now = new Date().toISOString(), seatTrials = [] } = {}) {
     if (!draft) return startAdaptive(history, now, { random, seatTrials, exam: true }, streamBlueprint);
+    if (isExamStream(draft)) return draft;
     const stream = startStream(draft, history, { random, now, seatTrials });
-    if (isExamStream(stream) || topicFor(stream)) return stream;
+    if (topicFor(stream)) return stream;
     const migrated = { ...stream, questionIds: stream.questionIds.slice(0, adaptiveFixedLength(stream)),
       adaptive: { ...stream.adaptive, exam: true, reviewed: -1, advice: undefined } };
     const request = adaptiveRequest(migrated, history, { random, seatTrials });

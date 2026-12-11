@@ -77,9 +77,6 @@
   let visibleReview = null;
   const pendingReviewStep = new WeakSet();
   let adaptiveClient = null;
-  let agentPlanRound = null;
-  let pendingAdaptive = null;
-  let adaptiveOrderRevision = 0;
   let adaptiveRetryAt = 0;
   let adaptiveUnavailable = 'key_missing';
   let repairSavedBuffer = true;
@@ -321,14 +318,14 @@
     const questionName = question.form === 'seating-compare' ? '看图判断座位够不够' :
       bank.describeForm(question)?.label ?? bank.streamTypes.find(type => type.id === question.typeId)?.title;
     const details = { name: questionName, references: questionSource(question) };
-    mount(card(`${practiceHeading(title, adaptiveQuestionSource(round), navigation, details)}${scope}${questionText(question)}
+    mount(card(`${practiceHeading(title, 'local', navigation, details)}${scope}${questionText(question)}
       <form id="adaptive-answer-form">${answerFields(question, round.answers[question.id] ?? model.emptyAnswers(question))}
       <p class="feedback" id="adaptive-answer-notice" role="alert" data-pinyin></p>
       <div class="actions"><button type="submit" class="primary" data-pinyin>确认答案</button>
       ${button('request-review', '提示')}</div></form>`), true);
     draw(app, question);
     logAdaptive(round, 'question-shown', { type: question.typeId, form: question.form, transfer: Boolean(question.transfer) });
-    updateAdaptiveStatus(round);
+    updateAdvice(round.adaptive.advice);
   }
 
   function showPaperResult(question, guide) {
@@ -348,41 +345,6 @@
     const current = round.questionIds[round.current] ?? null;
     logAgent({ roundStartedAt: round.startedAt, after: round.current, action, current, before: [],
       next: round.questionIds.slice(round.current + Number(current !== null)), ...fields });
-  }
-
-  function logAdaptivePlan(round, request, decision, error, applied, rejections) {
-    const source = round.adaptive.source;
-    const action = !applied ? 'stale' : source === 'local' ? 'fallback' : decision?.action === 'pause' ? 'pause-suggested' : 'continue';
-    const candidates = new Set(request.candidates.map(item => item.id));
-    const proposed = Array.isArray(decision?.ids) ? decision.ids.filter(id => candidates.has(id)).slice(0, 4) : undefined;
-    const scheduled = request.slots > 0 ? round.questionIds.slice(-request.slots) : [];
-    const spacing = applied && source === 'agent' && request.typeSpacing && proposed?.some((id, index) => id !== scheduled[index]) ?
-      { ...request.typeSpacing, scheduled } : undefined;
-    const suggestion = ['continue', 'pause'].includes(decision?.action) ? decision.action : undefined;
-    const reason = typeof decision?.reason === 'string' ? decision.reason.trim().slice(0, 280) : undefined;
-    logAdaptive(round, action, { after: request.answers.length, current: request.current, before: request.buffer,
-      requestId: decision?.requestId, applied, source: applied ? source : undefined, reason, proposed, suggestion, remaining: request.coverageRemaining,
-      reserved: request.coverageSlots, error: error ?? rejections?.[0]?.rule, rejections: error ? undefined : rejections, spacing });
-  }
-
-  function adaptiveQuestionSource(round) {
-    if (model.topicFor(round) || model.isExamStream(round)) return 'local';
-    if (!adaptiveClient) return 'unavailable';
-    return agentPlanRound === round && round.adaptive.source === 'agent' ? 'agent' : 'local';
-  }
-
-  function updateAdaptiveStatus(round) {
-    const icon = app.querySelector('[data-question-source]');
-    const source = adaptiveQuestionSource(round);
-    const fallback = source === 'local' && round.adaptive.source === 'local' && !model.topicFor(round) && !model.isExamStream(round);
-    if (icon && (icon.dataset.questionSource !== source || icon.hasAttribute('data-local-fallback') !== fallback)) {
-      const label = fallback ? '暂用本地题库' : sourceLabel(source);
-      icon.dataset.questionSource = source;
-      icon.toggleAttribute('data-local-fallback', fallback);
-      icon.setAttribute('aria-label', label);
-      icon.title = label;
-    }
-    updateAdvice(round.adaptive.advice);
   }
 
   function updateAdvice(advice) {
@@ -418,38 +380,15 @@
     }
   }
 
-  async function assessAdaptive() {
+  function assessAdaptive() {
     const round = state.draft;
-    if (!model.isStream(round) || pendingAdaptive === round) return;
-    pendingAdaptive = round;
-    const currentRound = () => state.draft === round && !bridge.invalidated;
-    try {
-      while (currentRound() && !model.pendingReview(round)) {
-        if (round.adaptive.reviewed === round.current) return;
-        const orderRevision = adaptiveOrderRevision;
-        const request = model.adaptiveRequest(round, state.history, { seatTrials: state.seatReview?.history });
-        if (!request.slots && round.deferred?.length) return;
-        const last = request.answers.at(-1);
-        logAdaptive(round, 'plan-input', { last: last && { id: last.id, type: last.type, form: last.form, status: last.status, review: last.review },
-          canStop: request.canStop, slots: request.slots, reserved: request.coverageSlots, remaining: request.coverageRemaining,
-          seatRetest: request.seatRetest, candidates: request.candidates.map(({ id, type, form, coverage, formCoverage, seatVariant, retestFinding, reviewUse }) =>
-            ({ id, type, form, coverage, formCoverage, seatVariant, retestFinding, reviewUse })) });
-        const { value: decision, error } = model.topicFor(round) || model.isExamStream(round) ? {} :
-          await requestAdaptive('plan', client => client.planAssessment(request));
-        if (!currentRound()) return;
-        if (orderRevision !== adaptiveOrderRevision) continue;
-        let rejections;
-        const applied = model.applyAdaptivePlan(round, request, decision, details => { rejections = details; });
-        logAdaptivePlan(round, request, decision, error, applied, rejections);
-        if (!applied) continue;
-        agentPlanRound = round.adaptive.source === 'agent' ? round : null;
-        save();
-        if (view === 'adaptive' && request.current === null) renderAdaptive();
-        else updateAdaptiveStatus(round);
-      }
-    } finally {
-      if (pendingAdaptive === round) pendingAdaptive = null;
-    }
+    if (!model.isStream(round) || bridge.invalidated || model.pendingReview(round) || round.adaptive.reviewed === round.current) return;
+    const request = model.adaptiveRequest(round, state.history, { seatTrials: state.seatReview?.history });
+    if (!request.slots && round.deferred?.length) return;
+    if (!model.applyAdaptivePlan(round, request)) return;
+    logAdaptive(round, 'plan-local', { remaining: request.coverageRemaining });
+    save();
+    if (view === 'adaptive' && request.current === null) renderAdaptive();
   }
 
   function changeAdaptiveAnswer(index, value) {
@@ -463,10 +402,10 @@
 
   function resumeAdaptive() {
     const previous = state.draft;
-    state.draft = model.startExamStream(previous, state.history, { seatTrials: state.seatReview?.history });
+    state.draft = model.startStream(previous, state.history, { seatTrials: state.seatReview?.history });
     if (state.draft !== previous) {
       if (previous && !model.isStream(previous)) pendingResumedBackup = `${currentKey}:backup:stream:${previous.startedAt}`;
-      else if (previous) pendingResumedBackup = `${currentKey}:backup:exam:${previous.startedAt}`;
+      else if (previous) pendingResumedBackup = `${currentKey}:backup:full-bank:${previous.startedAt}`;
       save();
     }
     const refreshed = model.refreshBuffer(state.draft);
@@ -484,7 +423,7 @@
     if (refilled || archived || refreshed || pendingUpgrade) save();
     if (refilled) logAdaptive(round, 'refill', { source: 'local' });
     renderAdaptive();
-    void assessAdaptive();
+    assessAdaptive();
   }
 
   function mountReview(question, protocol = seatReview, ageDiagram, digitCards = false) {
@@ -1245,7 +1184,6 @@
     if (view === 'adaptive' && skipAction) {
       const updateOrder = skipAction === 'undo-skip' ? model.undoSkip : model.deferQuestion;
       if (updateOrder(state.draft)) {
-        adaptiveOrderRevision++;
         save();
         resumeAdaptive();
       }

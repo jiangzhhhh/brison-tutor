@@ -127,3 +127,30 @@ test('已有综合草稿保留当前题、延期题和已填写题，专项仍�
   assert.deepEqual(state.draft.questionIds.slice(0, 3), [skipped, active, carried]);
   assert.ok(model.validData(restore(state)));
 });
+
+test('综合流扩展到全题库时保留原题、作答、延期和回退状态', () => {
+  const state = model.emptyState();
+  state.draft = model.startExamStream(null, [], options);
+  const confirmed = confirmNext(state);
+  const old = state.draft;
+  const skipped = old.questionIds[old.current];
+  old.answers[skipped] = bank.getQuestion(skipped).fields.map(field => String(field.expected));
+  assert.ok(model.deferQuestion(old));
+  const current = old.questionIds[old.current];
+  const newStream = model.startStream(old, state.history, options);
+  assert.equal(model.isExamStream(old), true);
+  assert.equal(model.isExamStream(newStream), false);
+  assert.equal(newStream.current, old.current);
+  assert.equal(newStream.questionIds[newStream.current], current);
+  assert.deepEqual(newStream.answers, old.answers);
+  assert.deepEqual(newStream.deferred, [skipped]);
+  assert.ok(model.canUndoSkip(newStream));
+  const request = model.adaptiveRequest(newStream, state.history, options);
+  const types = new Set(request.candidates.map(({ id }) => bank.getQuestion(id).typeId));
+  assert.ok(['classification', 'direction', 'optimization'].every(type => types.has(type)));
+  assert.equal(request.candidates.some(({ id }) => id === skipped), false);
+  assert.ok(model.undoSkip(newStream));
+  assert.deepEqual(newStream.questionIds.slice(0, 3), [confirmed, skipped, current]);
+  assert.ok(model.validData(restore({ ...state, draft: newStream })));
+  assert.equal(model.startStream(newStream, state.history, options), newStream);
+});

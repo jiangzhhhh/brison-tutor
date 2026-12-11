@@ -153,7 +153,7 @@ async function startBrowser(t) {
   await load('Page.navigate', { url });
 
   let seededRounds = 0;
-  async function seed(id, width, queued = [], { version = bank.bankVersion, answers = {} } = {}) {
+  async function seed(id, width, queued = [], { version = bank.bankVersion, answers = {}, exam = false } = {}) {
     errors.length = 0;
     await command('Emulation.setDeviceMetricsOverride', { width, height: 820, deviceScaleFactor: 1, mobile: width < 600 });
     const data = model.emptyState();
@@ -163,6 +163,7 @@ async function startBrowser(t) {
       data.draft.questionIds = [id, ...queued];
       data.draft.bankVersion = version;
       data.draft.answers = answers;
+      if (exam) data.draft.adaptive.exam = true;
     }
     assert.ok(model.validData(data));
     const record = { exerciseId: 'math-assessment', schemaVersion: 1, bankVersion: version, updatedAt: now, data };
@@ -395,8 +396,8 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   await t.test('窄屏可按板块混练、按具体问法续答', () => focusedCatalog(browser));
   await t.test('六个真题考法各自只在所属题型下提供入口', () => examPracticeMenu(browser));
   await t.test('专项菜单下能编除法题、分步做算式、继续数位练习', () => focusedSkills(browser));
-  await t.test('综合入口按真题考法出题并保存竖式、列式和配对的作答', () => examPractice(browser));
-  await t.test('旧版综合进度备份后续做当前题，未显示的拓展题重新排入真题组', () => examMigration(browser));
+  await t.test('全题库综合入口继续支持竖式、列式、配对和纸笔作图', () => examPractice(browser));
+  await t.test('旧版综合进度备份后按完整题库续练，保留当前题和草稿', () => examMigration(browser));
   await t.test('看图列式完整显示运算符下拉文字并恢复所选符号', () => equationOperator(browser));
 });
 
@@ -455,19 +456,38 @@ async function examMigration(browser) {
   assert.deepEqual(stored.originalQueue, [id, queued]);
   assert.equal(stored.previousVersion, '1.3');
   assert.equal(stored.version, bank.bankVersion);
-  assert.equal(stored.exam, true);
+  assert.equal(stored.exam, undefined);
   assert.ok(stored.newQueue.slice(1).length > 0);
-  assert.ok(stored.newQueue.slice(1).every(id => sources.sourceFor(bank.getQuestion(id))));
+  assert.ok(stored.newQueue.slice(1).includes(queued));
   await browser.reload();
   await until(browser, state => state.id === id && state.currentAnswers[id][0] === answer, '刷新后旧题草稿丢失');
+
+  await browser.seed(id, 960, [queued], { exam: true, answers: { [id]: [answer, ''] } });
+  await until(browser, state => state.original && state.id === id && state.valid, '按真题配额的当前题未恢复');
+  const migrated = await browser.evaluate(key => navigator.locks.request(key, { mode: 'shared' }, () => {
+    const current = JSON.parse(localStorage.getItem(key));
+    const previous = JSON.parse(localStorage.getItem(`${key}:backup:full-bank:${current.data.draft.startedAt}`));
+    return { before: previous.data.draft.adaptive.exam, after: current.data.draft.adaptive.exam,
+      previousQueue: previous.data.draft.questionIds, currentQueue: current.data.draft.questionIds };
+  }), key);
+  assert.equal(migrated.before, true);
+  assert.equal(migrated.after, undefined);
+  assert.deepEqual(migrated.previousQueue, [id, queued]);
+  assert.ok(migrated.currentQueue.includes(queued));
 }
 
 async function examPractice(browser) {
   await browser.seed(null, 320);
-  const checked = new Set();
-  let previous;
-  for (const slot of sources.slots) {
-    const state = await until(browser, item => item.original && item.id !== previous, `没有进入综合题 ${slot}`);
+  await until(browser, state => state.original && state.valid, '完整题库的首页没有出题');
+  const fixtures = [
+    ['vertical', 'carry:param-v1:written-column:35-18'],
+    ['representation', 'array:param-v1:write-array-expression:3-4'],
+    ['view', 'view:param-v1:match-perspectives:4-2-3-4'],
+    ['paper', 'angle:param-v1:paper-angle:2-1']
+  ];
+  for (const [slot, id] of fixtures) {
+    await browser.seed(id, 320);
+    const state = await until(browser, item => item.original && item.id === id, `没有进入综合题 ${slot}`);
     assert.ok(state.valid && !state.overflow, state.id);
     const question = bank.getQuestion(state.id);
     const source = sources.sourceFor(question);
@@ -487,7 +507,6 @@ async function examPractice(browser) {
         return bounds.width > 0 && bounds.left >= 0 && bounds.right <= innerWidth + 1;
       }, selector);
       assert.ok(fits, state.id);
-      checked.add(slot);
     }
     if (slot === 'view') {
       await click(browser, '.question-name-trigger');
@@ -512,17 +531,15 @@ async function examPractice(browser) {
       assert.equal(restored.currentAnswers[question.id][0], values[0]);
       assert.equal(await browser.evaluate(() => document.querySelector('#adaptive-answer-form [data-answer="0"]').value), values[0]);
     }
-    previous = state.id;
     await submit(browser, values, true);
     if (slot === 'paper') {
       await waitFor(() => browser.evaluate(() => document.querySelector('.exam-paper-guide')?.open), '答对后没有展开参考图');
       assert.equal(await browser.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
       await click(browser, '[data-action="continue-after-paper"]');
     }
+    const completed = await until(browser, item => item.original && item.id !== id, '真题变式作答后未继续');
+    assert.equal(completed.confirmed, 1);
   }
-  const completed = await until(browser, item => item.original && item.id !== previous, '首轮真题作答未继续');
-  assert.equal(completed.confirmed, sources.slots.length);
-  assert.deepEqual([...checked], ['vertical', 'representation', 'view', 'paper']);
 }
 
 async function verticalCalculations(browser) {
@@ -639,10 +656,11 @@ async function questionNameTip(browser) {
 
 async function deferredPractice(browser) {
   const first = 'order:param-v1:grouped-subtract:7-7-1';
+  const next = 'minimum-needed:param-v1:add-capacity:5-2-7-1';
   const answer = String(bank.getQuestion(first).fields[0].expected);
   const skip = '[data-action="defer-question"]';
   const back = '[data-action="undo-skip"]';
-  await browser.seed(first, 320);
+  await browser.seed(first, 320, [next]);
   assert.equal(await browser.evaluate(selector => document.querySelector(selector)?.textContent ?? null, back), null);
   await browser.evaluate(value => {
     const choice = [...document.querySelectorAll('#adaptive-answer-form input[type="radio"]')].find(input => input.value === value);
@@ -657,7 +675,7 @@ async function deferredPractice(browser) {
   assert.ok(buttonAtTop);
   await browser.press('Enter', 'Enter', 13);
   const skipped = await until(browser, state => state.id !== first && state.original && state.deferred?.length === 1, '跳过后未进入下一题');
-  const next = skipped.id;
+  assert.equal(skipped.id, next);
   const nextDraft = model.emptyAnswers(bank.getQuestion(next));
   nextDraft[0] = '5';
   assert.equal(skipped.confirmed, 0);
