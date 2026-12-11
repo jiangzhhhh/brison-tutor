@@ -206,6 +206,40 @@ test('数外边和内部线段的新追问按顺序，旧版保留原先的选�
   assert.ok(review.validData(roundTrip(old)));
 });
 
+test('灯笼的三种问法都从小例子推进到原题，旧追问可以继续', () => {
+  const cases = [
+    ['middle-position:3-2-5-1', ['绿', '红'], 1, 1, '绿'],
+    ['last-position:0-3-4-1', ['红', '黄', '蓝'], 0, 3, '蓝'],
+    ['repeated-colors:2-4-8-3', ['蓝', '蓝', '红', '黄'], 3, 3, '红']
+  ];
+  for (const [form, colors, remainder, position, finalColor] of cases) {
+    const id = `cycle-position:param-v1:${form}`;
+    const question = bank.getQuestion(id);
+    const trial = review.startForQuestion(id, [''], now, 'help');
+    const steps = [
+      ['lantern-next-color', colors[0]], ['period-length', colors.length],
+      ['cycle-remainder', remainder], ['position-boundary', position], ['retry', finalColor]
+    ];
+    for (const [stepId, expected] of steps) {
+      assert.deepEqual(review.available(trial).map(step => step.id), [stepId], id);
+      answer(trial, stepId, () => [String(expected)]);
+      assert.deepEqual(trial.attempts.at(-1).correct, [true]);
+      assert.ok(review.validData(roundTrip({ current: trial, history: [] })), id);
+    }
+    const explained = visuals.overview(question, { stepId: 'cycle-remainder', showAnswer: true });
+    const [, width, groups] = question.parameters;
+    assert.deepEqual(explained.rows, [...Array.from({ length: groups }, () => colors),
+      ...(remainder ? [colors.slice(0, remainder)] : [])]);
+    assert.equal(explained.rows.flat().length, width * groups + remainder);
+
+    const old = { ...review.startForQuestion(id, [''], now, 'help'), version: 7 };
+    assert.equal(review.stepsFor(old).some(step => step.id === 'lantern-next-color'), false);
+    answer(old, 'period-length', () => [String(colors.length)]);
+    assert.ok(review.select(old, 'cycle-remainder', 'local'));
+    assert.ok(review.validData(roundTrip({ current: old, history: [] })), id);
+  }
+});
+
 test('两步分类沿用原题的四种积木数量和指定颜色', () => {
   for (const [a, b, c, d] of [[1, 1, 1, 1], [5, 3, 7, 7], [8, 1, 7, 2], [8, 8, 8, 8]]) {
     for (const red of [0, 1]) {

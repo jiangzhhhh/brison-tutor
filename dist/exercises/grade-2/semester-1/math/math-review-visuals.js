@@ -175,8 +175,25 @@
 
   function prepareCycle(q) {
     if (q.flagGroups) return { kind: 'review-flag-cycle', colors: q.flagGroups.colors };
-    const cycle = q.prompt.match(/「([^」]+)」/)?.[1].split('、') ?? [];
-    return cycle.length ? flow(...cycle, '再从头排') : undefined;
+  }
+
+  function lanternCycle(question, stepId = '', showAnswer = false) {
+    const colors = question.lanternColors;
+    const grouped = ['period-length', 'cycle-remainder', 'position-boundary'].includes(stepId);
+    let rows = [colors];
+    let more = false;
+    if (stepId === 'lantern-next-color') rows = [[...colors, showAnswer ? colors[0] : null]];
+    if (stepId === 'period-length') rows = [colors, colors];
+    if (stepId === 'cycle-remainder') {
+      const [, width, groups, slot] = question.parameters;
+      const target = width * groups + (question.form === 'last-position' ? 0 : slot);
+      rows = [colors, colors];
+      // 算剩余数量时先画出两组作为起点，讲解时再补齐到题目指定的位置。
+      more = !showAnswer && target > 2 * width;
+      if (showAnswer) rows = Array.from({ length: Math.ceil(target / width) },
+        (_, index) => colors.slice(0, Math.min(width, target - index * width)));
+    }
+    return { kind: 'review-lantern-cycle', rows, grouped, more, stepId, showAnswer };
   }
 
   function direction(q, a, b, c, d) {
@@ -369,6 +386,7 @@
   }
 
   function overview(question, { showAnswer = false, showBranches = false, showExample = false, showNeighborGap = false, stepId } = {}) {
+    if (question.lanternColors) return lanternCycle(question, stepId, showAnswer);
     if (question.diagram?.kind === 'review-label-boxes' && (showBranches || showAnswer)) return boxBranches(question.diagram, showAnswer);
     if (question.diagram?.kind === 'seating') return { ...question.diagram, reviewSeats: true, occupied: question.scenario?.occupied ?? 0 };
     if (question.diagram) return question.diagram;

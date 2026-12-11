@@ -548,6 +548,13 @@
     const frame = protocol.walkthroughFrame?.(trial);
     const showingHint = Boolean(frame || trial.coaching);
     const scene = app.querySelector('.seat-scene');
+    if (question.lanternColors) {
+      const stepId = active?.id ?? (frame ? protocol.evaluate(trial)?.stepId : undefined);
+      const figure = scene.querySelector('.review-lantern-cycle');
+      if (!figure || figure.dataset.step !== (stepId ?? '') || figure.hasAttribute('data-revealed') !== Boolean(frame)) {
+        draw(scene, { diagram: reviewVisuals.overview(question, { stepId, showAnswer: Boolean(frame) }) });
+      }
+    }
     if (question.form === 'pay-fee-first' && Boolean(scene.querySelector('.review-flow')) !== (active?.id === 'fixed-cost')) {
       draw(scene, { diagram: reviewVisuals.overview(question, { stepId: active?.id }) });
     }

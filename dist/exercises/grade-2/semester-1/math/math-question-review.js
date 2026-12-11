@@ -17,6 +17,7 @@
   const ageVersion = 10;
   const flagRoadVersion = 11;
   const segmentCountVersion = 12;
+  const lanternVersion = 13;
   const departureRewindLimit = 60;
   const isAnimalQuestion = question => question?.form === 'two-and-four-legs';
   const isRectangleQuestion = question => question?.form === 'rectangles-on-grid';
@@ -27,7 +28,7 @@
   const isSegmentCountQuestion = question => question?.typeId === 'segments' &&
     question.diagram?.kind === 'polygon' && question.diagram.diagonals > 0 && question.form !== 'interior';
   const isDifferenceTrial = trial => trial.version === difference.version;
-  const isGuidedTrial = trial => [guidedVersion, rectangleVersion, allocationVersion, flagRoadVersion, segmentCountVersion].includes(trial.version);
+  const isGuidedTrial = trial => [guidedVersion, rectangleVersion, allocationVersion, flagRoadVersion, segmentCountVersion, lanternVersion].includes(trial.version);
   const isTreeTrial = trial => trial.version === version || trial.version === animalVersion || isGuidedTrial(trial);
   const guidesOriginal = trial => isDifferenceTrial(trial) || isGuidedTrial(trial);
   const empty = () => ({ current: null, history: [] });
@@ -50,7 +51,8 @@
     const question = bank.getQuestion(questionId);
     const reviewVersion = isAgeQuestion(question) ? ageVersion : difference.supports(question) ? difference.version : isAnimalQuestion(question) ? animalVersion :
       isRectangleQuestion(question) ? rectangleVersion : guidance.allocationFor(question) ? allocationVersion :
-        isFlagRoadQuestion(question) ? flagRoadVersion : isSegmentCountQuestion(question) ? segmentCountVersion : guidedVersion;
+        isFlagRoadQuestion(question) ? flagRoadVersion : isSegmentCountQuestion(question) ? segmentCountVersion :
+          question.lanternColors ? lanternVersion : guidedVersion;
     return { version: reviewVersion, questionId, original: [...original],
       startedAt: now, finishedAt: null, current: null, attempts: [], finding: null,
       ...(trigger === 'help' ? { trigger } : {}) };
@@ -76,7 +78,10 @@
     const offset = [...question.id].reduce((sum, char) => sum + char.charCodeAt(0), 0);
     const legacy = isDifferenceTrial(trial) ? [] : probes.steps(question, Math.min(trial.version, 3));
     const steps = isDifferenceTrial(trial) ? difference.steps(question) :
-      isTreeTrial(trial) ? tree.build(question, legacy, trial.version === animalVersion) : legacy;
+      isTreeTrial(trial) ? tree.build(question, legacy, {
+        replacementProbes: trial.version === animalVersion,
+        lanternExample: trial.version === lanternVersion
+      }) : legacy;
     if (isFlagRoadTrial(trial)) steps.unshift(...guidance.flagRoadExampleSteps());
     const retry = question.fields.filter((field, index) => trial.trigger === 'help' || !fieldCorrect(field, trial.original[index]));
     if (steps.at(-1)?.id !== 'retry') {
@@ -193,6 +198,7 @@
       ...(isAgeQuestion(question) ? [ageVersion] : []),
       ...(isFlagRoadQuestion(question) ? [flagRoadVersion] : []),
       ...(isSegmentCountQuestion(question) ? [segmentCountVersion] : []),
+      ...(question.lanternColors ? [lanternVersion] : []),
       ...(guidance.allocationFor(question) ? [allocationVersion] : []),
       ...(isAnimalQuestion(question) ? [animalVersion] : []), ...(difference.supports(question) ? [difference.version] : [])]
       .includes(trial.version) || question.scenario ||
@@ -249,7 +255,10 @@
       if (step) return step;
     }
     const step = (difference.supports(question) ? difference.steps(question).find(step => step.id === id) : undefined) ??
-      tree.build(question, probes.steps(question, 3), isAnimalQuestion(question)).find(step => step.id === id);
+      tree.build(question, probes.steps(question, 3), {
+        replacementProbes: isAnimalQuestion(question),
+        lanternExample: id === 'lantern-next-color' && Boolean(question.lanternColors)
+      }).find(step => step.id === id);
     return presentStep(question, step);
   }
   function walkthroughFor(trial, question) {

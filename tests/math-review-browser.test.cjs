@@ -359,6 +359,7 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   await t.test('窄屏切蛋糕用三张图区分切法，刷新保留点选并按原值判分', () => cakePictures(browser));
   await t.test('比较角大小显示关系文字，题图保留原来的角', () => angleRelationAnswers(browser));
   await t.test('两步分类展示同一批积木的三种状态，追问按步骤公开细分', () => blockClassification(browser));
+  await t.test('灯笼从少量实物图到两轮排列，续答后回到原题和换题复测', () => lanternPatterns(browser));
   await t.test('双周期发旗用编号图示范间隔，提示和刷新后画出完整排队图', () => periodFlags(browser));
   await t.test('两端插旗的线在端点处结束，由两段小例子回到原题', () => closedFlagRoad(browser));
   await t.test('珠子移出和移入用两个盒子与方向箭头表示', () => boxTransfer(browser));
@@ -744,6 +745,89 @@ async function blockClassification(browser) {
   assert.equal(new Set(narrow.stages.map(stage => stage.top)).size, 3, '窄屏依次展示三步');
   await submit(browser, ['8', '7', '15'], true);
   await until(browser, state => state.original && state.id !== redQuestion && state.confirmed === 1, '未按原题数量判分并继续');
+}
+
+async function lanternPatterns(browser) {
+  const first = 'cycle-position:param-v1:middle-position:3-2-5-1';
+  const read = () => browser.evaluate(() => {
+    const figure = document.querySelector('.seat-scene .review-lantern-cycle');
+    const rows = [...figure.querySelectorAll('.review-lantern-row')];
+    return {
+      rows: rows.map(row =>
+        [...row.querySelectorAll('.review-lantern')].map(lantern => lantern.dataset.color ?? '?')),
+      framedGroups: rows.filter(row => {
+        const style = getComputedStyle(row);
+        return [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth]
+          .every(width => parseFloat(width) > 0);
+      }).length,
+      sideBySide: rows.length === 2 && rows[0].getBoundingClientRect().right < rows[1].getBoundingClientRect().left,
+      size: Math.round(figure.querySelector('.review-lantern').getBoundingClientRect().width),
+      grouped: figure.hasAttribute('data-grouped'),
+      fullGroups: figure.querySelectorAll('[data-full-group]').length,
+      more: Boolean(figure.querySelector('.review-lantern-more')),
+      fits: figure.scrollWidth <= figure.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1
+    };
+  });
+  const step = id => until(browser, state => state.review?.current?.stepId === id, `没有进入灯笼追问 ${id}`);
+  await browser.seed(first, 960);
+  await click(browser, '[data-action="request-review"]');
+  await step('lantern-next-color');
+  assert.deepEqual((await read()).rows, [['绿', '红', '?']]);
+  await submit(browser, ['绿']);
+  await step('period-length');
+  const twoCycles = await read();
+  assert.deepEqual(twoCycles.rows, [['绿', '红'], ['绿', '红']]);
+  assert.equal(twoCycles.fullGroups, 2);
+  assert.equal(twoCycles.framedGroups, 2);
+  assert.ok(twoCycles.sideBySide);
+  await browser.reload();
+  await step('period-length');
+  assert.deepEqual(await read(), twoCycles);
+  await submit(browser, ['2']);
+  await step('cycle-remainder');
+  const original = await read();
+  assert.deepEqual(original.rows, [['绿', '红'], ['绿', '红']]);
+  assert.ok(original.grouped && original.more);
+  await submit(browser, ['1']);
+  await step('position-boundary');
+  assert.deepEqual((await read()).rows, [['绿', '红']]);
+  await submit(browser, ['1']);
+  await step('retry');
+  await submit(browser, ['绿']);
+  await until(browser, state => state.title === '换题复测' && state.id !== first, '灯笼题未安排换题复测');
+
+  const repeated = 'cycle-position:param-v1:repeated-colors:2-4-8-3';
+  await browser.seed(repeated, 320);
+  await submit(browser, ['绿'], true);
+  await step('lantern-next-color');
+  assert.deepEqual((await read()).rows, [['蓝', '蓝', '红', '黄', '?']]);
+  await submit(browser, ['蓝']);
+  await step('period-length');
+  const narrow = await read();
+  assert.deepEqual(narrow.rows, [['蓝', '蓝', '红', '黄'], ['蓝', '蓝', '红', '黄']]);
+  assert.equal(narrow.framedGroups, 2);
+  assert.ok(narrow.fits && narrow.sideBySide && narrow.size >= 20);
+  await submit(browser, ['4']);
+  await step('cycle-remainder');
+  await submit(browser, ['0']);
+  await until(browser, state => state.walkthrough, '算错剩余数量后没有灯笼图解');
+  const explained = await read();
+  assert.equal(explained.rows.flat().length, 35);
+  assert.deepEqual(explained.rows.at(-1), ['蓝', '蓝', '红']);
+  assert.equal(explained.fullGroups, 8);
+  assert.ok(explained.fits && explained.grouped && !explained.more);
+  await browser.reload();
+  await until(browser, state => state.walkthrough, '刷新后未恢复灯笼图解');
+  assert.deepEqual(await read(), explained);
+  for (let index = 0; (await pageState(browser)).walkthrough; index++) {
+    assert.ok(index < 4, '灯笼图解未进入重答');
+    await click(browser, '#seat-confirm');
+  }
+  await until(browser, state => state.title === '按提示试一次', '灯笼题未进入提示重答');
+  await submit(browser, ['红']);
+  await until(browser, state => state.review?.coaching?.result?.correct, '灯笼重答未正确判分');
+  await click(browser, '#seat-confirm');
+  await until(browser, state => state.title === '换题复测' && state.id !== repeated, '提示后未安排灯笼复测');
 }
 
 async function periodFlags(browser) {
@@ -1180,7 +1264,7 @@ async function stoneGroups(browser) {
 }
 
 async function angleRelationAnswers(browser) {
-  for (const [width, id, correct] of [[816, 'angle:right-60', '和直角一样大'], [320, 'angle:acute-60', '比直角小']]) {
+  for (const [width, id, correct] of [[960, 'angle:right-60', '和直角一样大'], [320, 'angle:acute-60', '比直角小']]) {
     await browser.seed(id, width);
     await click(browser, '[data-action="request-review"]');
     await until(browser, state => state.review?.current?.stepId === 'angle-comparison', '未进入角大小比较');
@@ -1201,6 +1285,33 @@ async function angleRelationAnswers(browser) {
     await submit(browser, [correct]);
     await until(browser, state => state.review?.attempts.some(attempt => attempt.stepId === 'angle-comparison' && attempt.correct[0]),
       '角大小的关系选项未正确判分');
+
+    const checkRotation = async () => {
+      await until(browser, state => state.review?.current?.stepId === 'rotated-angle', '未进入旋转角追问');
+      const rotation = await browser.evaluate(() => {
+        const slide = document.querySelector('.seat-slide:last-child');
+        const bottom = slide.getBoundingClientRect().bottom;
+        const options = [...slide.querySelectorAll('.options label')];
+        return {
+          diagram: Boolean(slide.querySelector('canvas')),
+          labels: options.map(option => option.querySelector('input').value).sort(),
+          optionsFit: options.every(option => option.getBoundingClientRect().bottom <= bottom + 1),
+          needsInnerScroll: slide.scrollHeight > slide.clientHeight + 1,
+          fitsPage: document.documentElement.scrollWidth <= innerWidth + 1
+        };
+      });
+      assert.ok(rotation.diagram);
+      assert.deepEqual(rotation.labels, ['不变', '减小', '增大']);
+      assert.ok(rotation.optionsFit, `${width}px 下旋转角选项超出追问面板底部`);
+      assert.equal(rotation.needsInnerScroll, false);
+      assert.ok(rotation.fitsPage);
+    };
+    await checkRotation();
+    await browser.reload();
+    await checkRotation();
+    await submit(browser, ['不变']);
+    await until(browser, state => state.review?.attempts.some(attempt => attempt.stepId === 'rotated-angle' && attempt.correct[0]),
+      '旋转角选项未正确判分');
   }
 }
 

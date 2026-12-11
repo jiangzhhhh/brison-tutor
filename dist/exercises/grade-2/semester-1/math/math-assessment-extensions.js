@@ -319,8 +319,9 @@
           const pattern = range(0, width - 1).map(index => colors[(offset + (repeat && index === 1 ? 0 : index)) % 4]);
           const position = width * cycles + (end ? 0 : step);
           const place = end ? width : step;
-          return choice(`灯笼按「${pattern.join('、')}」的顺序不断重复排列。从左往右数，第 ${position} 个是什么颜色？`,
-            colors, pattern[place - 1], `每 ${width} 个一组。第 ${position} 个在一组里的第 ${place} 位，是${pattern[place - 1]}色。`);
+          return { ...choice(`灯笼按「${pattern.join('、')}」的顺序不断重复排列。从左往右数，第 ${position} 个是什么颜色？`,
+            colors, pattern[place - 1], `每 ${width} 个一组。第 ${position} 个在一组里的第 ${place} 位，是${pattern[place - 1]}色。`),
+            lanternColors: pattern };
         }, end || repeat);
     }
     add('cycle-position', 'count-through-position', '有完整周期和剩余位置时统计总数',

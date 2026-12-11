@@ -293,6 +293,27 @@
     ];
   }
 
+  function lanternSteps(q) {
+    const [period, remainder, slot] = cyclePosition(q);
+    const width = q.lanternColors.length;
+    const left = remainder.fields[0].expected;
+    const target = width * q.parameters[2] + left;
+    return [
+      choose('lantern-next-color', '接着排一盏',
+        '照左图的顺序再排一遍，问号处应该挂什么颜色的灯笼？',
+        q.lanternColors[0], q.fields[0].options, '这一排从头开始重复。再看看第 1 盏的颜色。', { label: '选择颜色' }),
+      { ...period, requires: ['lantern-next-color'],
+        prompt: '现在多排了几盏。看左图，几盏灯笼一组，后面就照这一组再排一次？',
+        hint: '从第 1 盏开始，找出后面哪几盏的颜色和顺序跟开头完全相同。', fields: [{ label: '每组的盏数', expected: width }] },
+      { ...remainder, prompt: `回到原题。每 ${width} 盏排成一组。数到第 ${target} 盏，去掉排满的组，还剩几盏？`,
+        fields: [{ label: '剩下的盏数', expected: left }] },
+      { ...slot, prompt: left
+        ? `最后一组只排了 ${left} 盏。第 ${target} 盏在这一组里排第几？`
+        : `第 ${target} 盏正好排满一组。它在这一组里排第几？`,
+        fields: [{ label: '在组里排第几', expected: slot.fields[0].expected }] }
+    ];
+  }
+
   function stateTracking(q) {
     const [a, b, c, d, e] = q.parameters;
     switch (q.form) {
@@ -781,5 +802,5 @@
     'sum-and-difference': sumAndDifference
   };
 
-  return Object.freeze({ builders: Object.freeze(builders) });
+  return Object.freeze({ builders: Object.freeze(builders), lanternSteps });
 });

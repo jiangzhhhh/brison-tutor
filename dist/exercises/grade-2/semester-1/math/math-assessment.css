@@ -178,20 +178,19 @@
 .assessment .seat-slider {
   position: relative;
   isolation: isolate;
-  block-size: 21rem;
+  display: grid;
+  min-block-size: 21rem;
   min-inline-size: 0;
-  overflow: hidden;
+  overflow: clip;
   border: 1px solid var(--project-border);
   border-radius: 12px;
 }
 .assessment .seat-slide {
-  position: absolute;
-  inset: 0;
-  overflow: auto;
-  scrollbar-gutter: stable;
+  min-inline-size: 0;
   padding: 12px 16px;
   background: var(--project-surface);
 }
+.assessment .seat-slide:not(:last-child) { position: absolute; inset: 0; }
 .assessment .seat-slide .question { white-space: pre-line; }
 .assessment .seat-slide .fields { gap: 8px 12px; }
 .assessment .seat-slide fieldset { margin: 0; }
@@ -353,7 +352,7 @@
   .assessment .seat-layout:has(.review-queue) .seat-scene { display: contents; }
   .assessment .seat-layout:has(.review-queue) .seat-scene > .question { grid-area: 1 / 1; }
   .assessment .seat-layout:has(.review-queue) .seat-scene > [data-diagram] { grid-area: 2 / 1 / 3 / -1; }
-  .assessment .seat-layout:has(.review-queue) .seat-slider { grid-area: 1 / 2; block-size: 14rem; }
+  .assessment .seat-layout:has(.review-queue) .seat-slider { grid-area: 1 / 2; min-block-size: 14rem; }
   .assessment .review-queue {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -366,7 +365,7 @@
   .assessment .review-queue .review-queue-pager { grid-area: 1 / 2; justify-content: flex-end; margin: 0; }
 }
 @media (max-width: 420px) {
-  .assessment .seat-slider { block-size: 25rem; }
+  .assessment .seat-slider { min-block-size: 25rem; }
   .assessment .seat-slide .question { font-size: 18px; line-height: 1.65; }
   .assessment .seat-scene .cake-overview { max-inline-size: 148px; margin-inline: auto; }
   .assessment .review-allocation {
@@ -775,6 +774,71 @@
 .assessment [data-classification-stage="mixed"] .classification-block:nth-child(4n) { transform: translateY(-2px); }
 
 .assessment .review-period-flags { margin: 12px 0 0; }
+.assessment .review-lantern-cycle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+.assessment .review-lantern-row {
+  display: grid;
+  grid-template-columns: repeat(var(--lantern-positions), minmax(0, 1fr));
+  inline-size: min(100%, calc(var(--lantern-positions) * 32px));
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.assessment .review-lantern-row[data-full-group] {
+  padding-block-end: 4px;
+  border: solid var(--project-muted);
+  border-width: 0 1px 1px;
+  border-radius: 0 0 5px 5px;
+}
+.assessment .review-lantern-cycle[data-step="period-length"] { flex-wrap: nowrap; }
+.assessment .review-lantern-cycle[data-step="period-length"] .review-lantern-row {
+  min-inline-size: 0;
+  padding: 4px;
+  border-width: 1px;
+  border-radius: 6px;
+}
+.assessment .review-lantern-row li {
+  min-inline-size: 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.assessment .review-lantern {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: min(100%, 24px);
+  block-size: 22px;
+  margin: 4px auto;
+  border: 1px dashed var(--project-muted);
+  border-radius: 45%;
+  font-weight: 700;
+}
+.assessment .review-lantern[data-color] {
+  border: 1px solid var(--project-ink);
+  background: currentColor;
+}
+.assessment .review-lantern[data-color]::before,
+.assessment .review-lantern[data-color]::after {
+  position: absolute;
+  inset-inline: 30%;
+  block-size: 3px;
+  border-radius: 2px;
+  background: var(--project-ink);
+  content: '';
+}
+.assessment .review-lantern[data-color]::before { inset-block-start: -3px; }
+.assessment .review-lantern[data-color]::after { inset-block-end: -3px; }
+.assessment .review-lantern[data-color="红"] { color: var(--project-danger); }
+.assessment .review-lantern[data-color="黄"] { color: #e5b448; }
+.assessment .review-lantern[data-color="蓝"] { color: #305b91; }
+.assessment .review-lantern[data-color="绿"] { color: var(--project-primary); }
 .assessment .review-period-legend {
   display: flex;
   flex-wrap: wrap;

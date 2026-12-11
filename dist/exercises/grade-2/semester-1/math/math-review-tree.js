@@ -11,9 +11,10 @@
   const groups = [arithmetic.builders, geometry.builders, application.builders];
   const builders = Object.assign({}, ...groups);
 
-  function build(question, legacy, replacementProbes = false) {
+  function build(question, legacy, { replacementProbes = false, lanternExample = false } = {}) {
     const retry = legacy.find(step => step.id === 'retry');
-    const nodes = builders[question.typeId](question, legacy.filter(step => step.id !== 'retry'), replacementProbes);
+    const nodes = lanternExample ? application.lanternSteps(question) :
+      builders[question.typeId](question, legacy.filter(step => step.id !== 'retry'), replacementProbes);
     return retry ? [...nodes, retry] : nodes;
   }
 

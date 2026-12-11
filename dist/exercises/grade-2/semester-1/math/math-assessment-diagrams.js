@@ -1203,6 +1203,43 @@
     return queue;
   }
 
+  function renderLanternCycle({ rows, grouped, more, stepId, showAnswer }) {
+    const figure = node('figure', 'review-lantern-cycle');
+    figure.setAttribute('aria-label', '灯笼排列图');
+    figure.dataset.step = stepId ?? '';
+    figure.toggleAttribute('data-grouped', grouped);
+    figure.toggleAttribute('data-revealed', showAnswer);
+    let number = 0;
+    for (const [groupIndex, colors] of rows.entries()) {
+      const row = node('ol', 'review-lantern-row');
+      row.setAttribute('role', 'list');
+      if (grouped && colors.length === rows[0].length) {
+        row.setAttribute('data-full-group', '');
+        row.setAttribute('aria-label', `第 ${groupIndex + 1} 组`);
+      }
+      row.style.setProperty('--lantern-positions', colors.length);
+      colors.forEach(color => {
+        const item = node('li');
+        const lantern = node('span', 'review-lantern', color ? undefined : '？');
+        if (color) lantern.dataset.color = color;
+        lantern.setAttribute('role', 'img');
+        lantern.setAttribute('aria-label', `第 ${++number} 盏，${color ? color + '色' : '颜色待填'}`);
+        const index = node('span', '', String(number));
+        index.setAttribute('aria-hidden', 'true');
+        item.append(lantern, index);
+        row.append(item);
+      });
+      figure.append(row);
+    }
+    if (more) {
+      const rest = node('span', 'review-lantern-more', '…');
+      rest.setAttribute('role', 'img');
+      rest.setAttribute('aria-label', '后面继续按同样的顺序排');
+      figure.append(rest);
+    }
+    return figure;
+  }
+
   function renderPeriodFlags({ redEvery, blueEvery, positions, complete }) {
     const figure = node('figure', 'review-period-flags');
     figure.toggleAttribute('data-complete', complete);
@@ -1440,6 +1477,10 @@
     }
     if (diagram.kind === 'review-flag-cycle') {
       placeholder.replaceChildren(renderFlagCycle(diagram));
+      return;
+    }
+    if (diagram.kind === 'review-lantern-cycle') {
+      placeholder.replaceChildren(renderLanternCycle(diagram));
       return;
     }
     if (diagram.kind === 'review-period-flags') {
