@@ -1,0 +1,4 @@
+interface:
+  display_name: "题型追问讨论"
+  short_description: "用当前题目讨论追问步骤、图例和作答交互，再提出可验证的复测方式"
+  default_prompt: "请用 $discuss-question-review 讨论这道题的追问顺序和图例，用题里的数据演示更直观的做法。"

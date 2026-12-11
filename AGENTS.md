@@ -5,7 +5,8 @@
 ## 归档约定
 
 - 用户提供文字或照片要求收集、记录或归档错题，或在错题收集对话中继续补题时，使用工程内的 [错题收集](.agents/skills/collect-mistakes/SKILL.md)；仅分析题目或独立要求出题不自动归档。
-- 设计或改造数学题型的参数化子题、诊断追问、图解与换题复测时，使用工程内的[参数化数学追问](.agents/skills/parameterized-math-review/SKILL.md)。
+- 讨论题型的追问顺序、图例或作答交互时，使用[题型追问讨论](.agents/skills/discuss-question-review/SKILL.md)。
+- 实施或验收数学题型的参数化子题、诊断追问、图解与换题复测时，使用[参数化数学追问](.agents/skills/parameterized-math-review/SKILL.md)。
 
 - 后续创建或修改的所有练习均保存到当前 Git 仓库。
 - 二年级上册数学新题和换题复测遵守[公共出题约束](docs/math-practice-constraints.md)。

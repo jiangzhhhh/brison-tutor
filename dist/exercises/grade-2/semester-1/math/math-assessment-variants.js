@@ -1,7 +1,8 @@
 ((root, factory) => {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./math-assessment-extensions.js'), require('./math-practice-constraints.js'));
-  else root.MathAssessmentVariants = factory(root.MathAssessmentExtensions, root.MathPracticeConstraints);
-})(globalThis, (extensions, constraints) => {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./math-assessment-extensions.js'),
+    require('./math-practice-constraints.js'), require('./math-assessment-exam-formats.js'));
+  else root.MathAssessmentVariants = factory(root.MathAssessmentExtensions, root.MathPracticeConstraints, root.MathAssessmentExamFormats);
+})(globalThis, (extensions, constraints, exam) => {
   'use strict';
 
   const range = (min, max) => Array.from({ length: max - min + 1 }, (_, index) => min + index);
@@ -453,6 +454,7 @@
   }, true);
 
   extensions.register({ register, field, result, choice, item, range, factors, bits, digits, compare, signs, sum, clockText });
+  exam.register({ register, field, item, result, range, bits });
   const formsFor = typeId => (types.get(typeId) ?? []).map(({ form, transfer, label }) =>
     ({ form, transfer, label: label ?? extensions.labelFor(form) }));
 

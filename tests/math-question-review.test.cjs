@@ -28,6 +28,16 @@ function answer(trial, id, pick, source = 'local', protocol = review) {
   assert.ok(protocol.complete(trial));
 }
 
+test('旧版摆数继续保留已确认的十位规则和同组草稿', () => {
+  const trial = review.startForQuestion('arrangement:param-v1:two-digit-numbers:0-4-9', [''], now, 'help');
+  trial.version = 15;
+  answer(trial, 'digit-card-tens', correct);
+  answer(trial, 'digit-card-ones-4', () => ['4']);
+  assert.ok(review.select(trial, 'digit-card-ones-4', 'local'));
+  assert.ok(review.update(trial, 0, '04'));
+  assert.ok(review.validData(roundTrip({ current: trial, history: [] })));
+});
+
 test('覆盖所有题型和问法，每道题至少有一条可判分的专项追问', () => {
   assert.deepEqual(new Set(review.registeredTypes), new Set(bank.streamTypes.map(type => type.id)));
   assert.equal(review.registeredTypes.length, bank.streamTypes.length);
@@ -633,7 +643,7 @@ test('综合练习的已知差问法从定向追问到图解和提示后重答�
   assert.ok(model.validData(roundTrip(state)));
 });
 
-test('综合练习的 218 种问法都可以追问、提示后重答并换题复测', () => {
+test('综合练习的所有问法都可以追问、提示后重答并换题复测', () => {
   let checked = 0;
   const semanticContent = question => JSON.stringify([question.prompt, question.diagram,
     question.fields.map(field => field.expected)]);
@@ -668,7 +678,7 @@ test('综合练习的 218 种问法都可以追问、提示后重答并换题复
     else assert.ok(protocol.walkthroughFrame(trial), id);
     assert.ok(model.validData(roundTrip(state)), id);
     assert.notEqual(finishAfterGuidance(protocol, records, now), null, id);
-    if (review.isAgeTrial(trial)) assert.equal(records.history[0].finding.corrected, true, id);
+    if (review.isAgeTrial(trial) || review.isDigitCardsTrial(trial)) assert.equal(records.history[0].finding.corrected, true, id);
     else assert.equal(records.history[0].coaching.result.correct, true, id);
     assert.ok(model.scheduleReviewRetest(state, records.history[0], options), id);
     const next = bank.getQuestion(round.questionIds[round.current]);
@@ -683,7 +693,7 @@ test('综合练习的 218 种问法都可以追问、提示后重答并换题复
     assert.ok(model.validData(roundTrip(state)), next.id);
     checked++;
   }
-  assert.equal(checked, 218);
+  assert.equal(checked, bank.streamTypes.flatMap(type => bank.formsFor(type.id)).length);
 });
 
 test('综合练习完成追问后先排同问法复测，同时保留同类题的间隔', () => {

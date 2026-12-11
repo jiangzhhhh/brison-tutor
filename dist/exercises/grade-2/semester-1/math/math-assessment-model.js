@@ -1,11 +1,12 @@
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) {
     module.exports = factory(require('./math-assessment-bank.js'), require('./math-seat-review.js'),
-      require('./math-question-review.js'), require('./math-difference-review.js'));
+      require('./math-question-review.js'), require('./math-difference-review.js'), require('./math-assessment-sources.js'));
   } else {
-    root.MathAssessment = factory(root.MathAssessmentBank, root.MathSeatReview, root.MathQuestionReview, root.MathDifferenceReview);
+    root.MathAssessment = factory(root.MathAssessmentBank, root.MathSeatReview, root.MathQuestionReview,
+      root.MathDifferenceReview, root.MathAssessmentSources);
   }
-})(globalThis, (bank, seatReview, questionReview, difference) => {
+})(globalThis, (bank, seatReview, questionReview, difference, sources) => {
   'use strict';
 
   const modes = Object.freeze({ full: '完整摸底', review: '重点复测 · 少出已掌握题', focus: '重点复测 · 跳过已掌握题', adaptive: '智能测验' });
@@ -24,6 +25,7 @@
   const adaptiveLimit = bank.types.length * 2;
   const hasProtectedCoverage = round => [adaptiveBlueprint, resumedAdaptiveBlueprint].includes(round.blueprint);
   const isStream = round => round?.blueprint === streamBlueprint;
+  const isExamStream = round => isStream(round) && round.adaptive?.exam === true;
   const pendingReview = round => [round?.adaptive?.seatReview, round?.adaptive?.questionReview].find(records => records?.current);
   const typesById = new Map(bank.streamTypes.map(type => [type.id, type]));
   const legacyLengthTopics = [
@@ -52,6 +54,8 @@
     return topic.types ? topic.types.some(type => type.id === typeId) : topic.typeId === typeId;
   };
   const allowedForm = (topic, form) => !topic?.forms || topic.forms.includes(form);
+  const examQuotas = new Map();
+  for (const slot of sources.slots) examQuotas.set(slot, (examQuotas.get(slot) ?? 0) + 1);
   const practiceTypeLimit = topic => {
     if (!topic) return streamTypeLimit;
     return Math.max(streamTypeLimit, Math.ceil(streamTypeWindow / (topic.types?.length ?? 1)));
@@ -456,6 +460,62 @@
     return choices;
   }
 
+  function examQuestionIds(round, history, { fixed, size, buffer, forms, retests, random }) {
+    const counts = new Map();
+    const fixedIds = [...round.questionIds.slice(0, fixed), ...(round.deferred ?? [])];
+    const seen = history.flatMap(batch => batch.questionIds.map(bank.getQuestion));
+    const excluded = fixedIds.map(bank.getQuestion);
+    const buffered = buffer.map(bank.getQuestion);
+    function count(slot) {
+      if (slot) counts.set(slot, (counts.get(slot) ?? 0) + 1);
+    }
+    for (const batch of history.filter(isExamStream)) {
+      for (const id of batch.questionIds) count(sources.sourceFor(bank.getQuestion(id))?.slot);
+    }
+    for (const question of excluded) count(sources.sourceFor(question)?.slot);
+
+    function choose(slot) {
+      const key = entry => `${entry.typeId}:${entry.form}`;
+      const entries = shuffle(sources.entriesFor(slot), random).sort((left, right) =>
+        Number(retests.has(key(right))) - Number(retests.has(key(left))) ||
+        (forms.get(key(left))?.total ?? 0) - (forms.get(key(right))?.total ?? 0));
+      for (const entry of entries) {
+        const { typeId, form } = entry;
+        const variant = bank.formsFor(typeId).find(item => item.form === form);
+        if (!variant) continue;
+        const previous = retests.get(key(entry))?.question;
+        const saved = buffered.find(question => question.typeId === typeId && bank.describeForm(question)?.form === form &&
+          !excluded.some(item => item.id === question.id) && (!previous || isRetestVariant(previous, question)));
+        const question = saved ?? generateForm(typeId, variant, { random, previous,
+          seen: seen.filter(item => item.typeId === typeId), exclude: excluded.filter(item => item.typeId === typeId) });
+        if (question) return question;
+      }
+    }
+
+    const ids = [];
+    const exhausted = new Set();
+    while (ids.length < size && exhausted.size < examQuotas.size) {
+      const completed = Math.min(...[...examQuotas].filter(([slot]) => !exhausted.has(slot))
+        .map(([slot, quota]) => Math.floor((counts.get(slot) ?? 0) / quota)));
+      const positions = new Map();
+      const next = sources.slots.find(slot => {
+        if (exhausted.has(slot)) return false;
+        positions.set(slot, (positions.get(slot) ?? 0) + 1);
+        return (counts.get(slot) ?? 0) < completed * examQuotas.get(slot) + positions.get(slot);
+      });
+      const question = choose(next);
+      if (!question) {
+        exhausted.add(next);
+        continue;
+      }
+      ids.push(question.id);
+      excluded.push(question);
+      count(next);
+      retests.delete(reviewFormKey(question));
+    }
+    return ids;
+  }
+
   function adaptiveRequest(round, history, { random = Math.random, seatTrials = [] } = {}) {
     const current = round.questionIds[round.current] ?? null;
     const fixed = adaptiveFixedLength(round);
@@ -509,7 +569,10 @@
     const eligibleTypes = availableTypes.filter(type => allowedPracticeType(topic, type.id));
     const types = shuffle(eligibleTypes, random).sort((a, b) => rank(a) - rank(b));
     const previous = bank.getQuestion(last);
-    const choices = types.filter(type => eligible(type.id)).flatMap(type => {
+    const examIds = isExamStream(round) ? examQuestionIds(round, history, {
+      fixed, size: adaptiveBuffer + Number(current === null), buffer, forms, retests: new Map(retests), random
+    }) : undefined;
+    const choices = examIds ?? types.filter(type => eligible(type.id)).flatMap(type => {
       if (streaming) {
         const excluded = topic && !shown.length && previous ? [previous, ...deferred] : [...shown, ...deferred];
         return streamChoices(type, { counts: forms, practiceVisits, retests, topic,
@@ -535,7 +598,7 @@
       }
       return selected;
     });
-    const candidates = [...buffer, ...choices].map(id => ({ ...describeQuestion(id), seatVariant: purposes.get(id) }));
+    const candidates = (examIds ?? [...buffer, ...choices]).map(id => ({ ...describeQuestion(id), seatVariant: purposes.get(id) }));
     const candidateTypes = new Set(candidates.map(item => bank.getQuestion(item.id).typeId));
     const slots = Math.min(streaming ? Infinity : adaptiveLimitFor(round) - fixed, adaptiveBuffer + Number(current === null),
       protectedCoverage ? candidateTypes.size : candidates.length);
@@ -584,6 +647,7 @@
     return {
       answers: evidence, current, buffer,
       candidates: topic ? shuffle(candidates, random) : candidates, slots,
+      ...(examIds ? { examIds } : {}),
       randomPractice: Boolean(topic),
       streaming: streaming || undefined,
       recentAnswers, typeSpacing,
@@ -648,6 +712,7 @@
   }
 
   function fallbackAdaptiveIds(request) {
+    if (request.examIds) return request.examIds;
     if (request.randomPractice) return randomPracticeIds(request);
     if (request.coverageSlots !== undefined) {
       const selected = [];
@@ -692,6 +757,7 @@
       startedAt: now, finishedAt: null, questionIds: [], current: 0, answers: {},
       adaptive: { reviewed: -1, stop: null, source: null, summary: null } };
     if (options.topic) round.adaptive.topic = options.topic;
+    else if (options.exam) round.adaptive.exam = true;
     else {
       const seat = profile(history, options.seatTrials).enough;
       const target = nextSeatQuestion(seat.seatDiagnostic, seat.lastSeen, options.random);
@@ -729,6 +795,17 @@
     return startAdaptive(history, now, { random, seatTrials }, streamBlueprint);
   }
 
+  function startExamStream(draft, history, { random = Math.random, now = new Date().toISOString(), seatTrials = [] } = {}) {
+    if (!draft) return startAdaptive(history, now, { random, seatTrials, exam: true }, streamBlueprint);
+    const stream = startStream(draft, history, { random, now, seatTrials });
+    if (isExamStream(stream) || topicFor(stream)) return stream;
+    const migrated = { ...stream, questionIds: stream.questionIds.slice(0, adaptiveFixedLength(stream)),
+      adaptive: { ...stream.adaptive, exam: true, reviewed: -1, advice: undefined } };
+    const request = adaptiveRequest(migrated, history, { random, seatTrials });
+    migrated.questionIds.push(...fallbackAdaptiveIds(request));
+    return migrated;
+  }
+
   function switchPractice(state, topic, { random = Math.random, now = new Date().toISOString() } = {}) {
     if ((topic && !practiceTopics.has(topic)) || draftKey(state.draft) === (topic ?? 'mixed')) return false;
     const drafts = state.practiceDrafts ??= {};
@@ -764,6 +841,7 @@
     state.draft = segment(queued, now, null, 0, {
       carried: Math.max(0, carried - round.current) || undefined, reviewed: -1, stop: null, summary: null,
       source: round.adaptive.source, advice: round.adaptive.advice,
+      ...(isExamStream(round) ? { exam: true } : {}),
       ...(round.adaptive.undoSkip ? { undoSkip: true } : {}),
       ...(topicFor(round) ? { topic: round.adaptive.topic } : {})
     }, round.deferred);
@@ -892,7 +970,8 @@
     const hasCurrent = round.current !== round.questionIds.length;
     if (hasCurrent && !(isStream(round) && options?.repairBuffer && !topicFor(round))) return false;
     const request = adaptiveRequest(round, history, options);
-    const ids = hasCurrent ? spaceStreamQuestions({ ...request, slots: request.buffer.length }, request.buffer) : fallbackAdaptiveIds(request);
+    const ids = hasCurrent && !isExamStream(round) ?
+      spaceStreamQuestions({ ...request, slots: request.buffer.length }, request.buffer) : fallbackAdaptiveIds(request);
     if (ids.length === request.buffer.length && ids.every((id, index) => id === request.buffer[index])) return false;
     round.questionIds.splice(adaptiveFixedLength(round), Infinity, ...ids);
     if (isStream(round)) round.bankVersion = bank.bankVersion;
@@ -954,10 +1033,12 @@
 
   function applyAdaptivePlan(round, request, result, onRejected) {
     const progress = round.adaptive;
+    const exam = isExamStream(round);
     if (progress.stop || pendingReview(round) || round.current !== request.answers.length ||
-        (round.questionIds[round.current] ?? null) !== request.current || progress.reviewed >= round.current) return false;
-    const rejections = adaptivePlanRejections(round, request, result);
-    const accepted = rejections.length === 0;
+        (round.questionIds[round.current] ?? null) !== request.current || progress.reviewed >= round.current ||
+        (exam && !request.examIds)) return false;
+    const rejections = exam ? [] : adaptivePlanRejections(round, request, result);
+    const accepted = !exam && rejections.length === 0;
     const next = accepted ? (request.streaming ? spaceStreamQuestions(request, result.ids) : result.ids) : fallbackAdaptiveIds(request);
     round.questionIds.splice(adaptiveFixedLength(round), Infinity, ...next);
     if (request.streaming) round.bankVersion = bank.bankVersion;
@@ -1153,6 +1234,7 @@
     const protectedCoverage = hasProtectedCoverage(round);
     if (!streaming && questionIds.some(id => !fixedTypeIds.has(bank.getQuestion(id).typeId))) return false;
     if ((!streaming && !protectedCoverage && round.blueprint !== legacyAdaptiveBlueprint) || !knownBankVersion(round.bankVersion) || !isRecord(adaptive)) return false;
+    if (adaptive.exam !== undefined && (adaptive.exam !== true || !streaming || adaptive.topic !== undefined)) return false;
     if (adaptive.topic !== undefined) {
       const topic = topicFor(round);
       if (!streaming || !topic || questionIds.concat(round.deferred ?? []).some(id => {
@@ -1271,7 +1353,8 @@
   return Object.freeze({ modes, labels, minimumMastery, adaptiveLimit, emptyState, emptyAnswers, grade, summarize,
     profile, plan, seatDiagnostic, startRound, promoteDraft, submit, validData, validTimestamp, validAnswer, recordActivity, recordProbe, probeStatus,
     adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, refreshBuffer, refillAdaptive, confirmAdaptive, finishAdaptive,
-    isStream, startStream, switchPractice, practiceCatalog, practiceSections, practiceTopic, topicFor, archiveStream, practiceContext,
+    isStream, isExamStream, startStream, startExamStream, switchPractice, practiceCatalog, practiceSections, practiceTopic, topicFor,
+    archiveStream, practiceContext,
     pendingReview, requestReview, returnFromHelp, deferQuestion, canUndoSkip, undoSkip,
     previousPractice, isReviewRetest, scheduleReviewRetest });
 });

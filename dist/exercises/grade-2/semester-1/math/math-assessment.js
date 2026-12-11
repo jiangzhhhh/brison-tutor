@@ -9,6 +9,8 @@
   const seatReview = window.MathSeatReview;
   const questionReview = window.MathQuestionReview;
   const reviewVisuals = window.MathReviewVisuals;
+  const examUI = window.MathAssessmentExamUI;
+  const examSources = window.MathAssessmentSources;
   const coaching = window.ReviewCoaching;
   const { bankVersion } = bank;
 
@@ -137,6 +139,18 @@
     return `<p class="question" data-pinyin>${prompt}</p>${question.diagram ? '<div data-diagram></div>' : ''}`;
   }
 
+  function questionSource(question) {
+    const source = examSources.sourceFor(question);
+    if (!source?.refs.length) return '';
+    const references = source.refs.map(({ paper, question, page }) =>
+      `<li data-pinyin>${escape([paper, question, page && `第 ${page} 页`].filter(Boolean).join(' · '))}</li>`).join('');
+    const kind = source.tier === 'core' ? '真题考法变式' : '老师和错题补充';
+    return `<details class="exam-question-source">
+      <summary data-pinyin>题目出处</summary>
+      <p data-pinyin>${escape(kind)}。练习内容是${escape(source.action)}。</p>
+      <ul>${references}</ul></details>`;
+  }
+
   function draw(container, question) {
     if (question.diagram) window.MathAssessmentDiagrams.render(container.querySelector('[data-diagram]'), question.diagram);
   }
@@ -181,7 +195,16 @@
       <summary data-pinyin>${escape(section.title)}</summary>
       <div class="practice-section-action">${randomLink(section, '本板块随机练')}</div>
       <ul class="rows">${section.types.map(typeRow).join('')}</ul></details>`).join('');
+    const examLinks = [
+      ['carry/written-column', '进位加法竖式'],
+      ['borrow/written-column', '退位减法竖式'],
+      ['array/write-array-expression', '看图列式'],
+      ['view/match-perspectives', '视图配对'],
+      ['ruler/paper-segment', '纸上画线段'],
+      ['angle/paper-angle', '纸上画角']
+    ].map(([id, title]) => link(title, practiceHash(id))).join('');
     mount(card(`${heading('专项练习')}
+      <section class="practice-library"><h3 data-pinyin>真题常见考法</h3><div class="actions">${examLinks}</div></section>
       <section class="practice-library"><h3 data-pinyin>按范围随机练</h3>${library}</section>
       <div class="actions"><a class="primary route-link" href="#">${pinyin('继续综合练习')}</a></div>`), true);
     for (const disclosure of app.querySelectorAll('.practice-library details')) {
@@ -246,6 +269,10 @@
 
   function answerFields(item, values, group = 'answer', original = item) {
     const stepId = original === item ? undefined : item.id;
+    if (!stepId || stepId === 'retry') {
+      const examFields = examUI.renderAnswer(original, values, { escape, pinyin, group }, item.fields);
+      if (examFields) return examFields;
+    }
     return `<div class="fields">${item.fields.map((field, index) => {
       if (!field.options) return `<label class="numeric">${pinyin(field.label)}<input type="text" data-answer="${index}"
         maxlength="3" inputmode="numeric" autocomplete="off" value="${escape(values[index])}"></label>`;
@@ -287,10 +314,19 @@
       <form id="adaptive-answer-form">${answerFields(question, round.answers[question.id] ?? model.emptyAnswers(question))}
       <p class="feedback" id="adaptive-answer-notice" role="alert" data-pinyin></p>
       <div class="actions"><button type="submit" class="primary" data-pinyin>确认答案</button>
-      ${button('request-review', '提示')}</div></form>`), true);
+      ${button('request-review', '提示')}</div></form>${questionSource(question)}`), true);
     draw(app, question);
     logAdaptive(round, 'question-shown', { type: question.typeId, form: question.form, transfer: Boolean(question.transfer) });
     updateAdaptiveStatus(round);
+  }
+
+  function showPaperResult(question, guide) {
+    view = 'paper-result';
+    const result = question.exam.kind === 'paper-segment' ? '长度填对了。' : '角的种类选对了。';
+    mount(card(`${heading('对照纸上的图')}<p class="feedback" data-pinyin>${result}</p>
+      ${guide}
+      <div class="actions">${button('continue-after-paper', '继续练习', 'primary')}</div>`), true);
+    app.querySelector('.exam-paper-guide').open = true;
   }
 
   function logAgent(entry) {
@@ -319,7 +355,7 @@
   }
 
   function adaptiveQuestionSource(round) {
-    if (model.topicFor(round)) return 'local';
+    if (model.topicFor(round) || model.isExamStream(round)) return 'local';
     if (!adaptiveClient) return 'unavailable';
     return agentPlanRound === round && round.adaptive.source === 'agent' ? 'agent' : 'local';
   }
@@ -327,7 +363,7 @@
   function updateAdaptiveStatus(round) {
     const icon = app.querySelector('[data-question-source]');
     const source = adaptiveQuestionSource(round);
-    const fallback = source === 'local' && round.adaptive.source === 'local' && !model.topicFor(round);
+    const fallback = source === 'local' && round.adaptive.source === 'local' && !model.topicFor(round) && !model.isExamStream(round);
     if (icon && (icon.dataset.questionSource !== source || icon.hasAttribute('data-local-fallback') !== fallback)) {
       const label = fallback ? '暂用本地题库' : sourceLabel(source);
       icon.dataset.questionSource = source;
@@ -387,7 +423,7 @@
           canStop: request.canStop, slots: request.slots, reserved: request.coverageSlots, remaining: request.coverageRemaining,
           seatRetest: request.seatRetest, candidates: request.candidates.map(({ id, type, form, coverage, formCoverage, seatVariant, retestFinding, reviewUse }) =>
             ({ id, type, form, coverage, formCoverage, seatVariant, retestFinding, reviewUse })) });
-        const { value: decision, error } = model.topicFor(round) ? {} :
+        const { value: decision, error } = model.topicFor(round) || model.isExamStream(round) ? {} :
           await requestAdaptive('plan', client => client.planAssessment(request));
         if (!currentRound()) return;
         if (orderRevision !== adaptiveOrderRevision) continue;
@@ -416,9 +452,10 @@
 
   function resumeAdaptive() {
     const previous = state.draft;
-    if (!model.isStream(previous)) {
-      state.draft = model.startStream(previous, state.history, { seatTrials: state.seatReview?.history });
-      if (previous) pendingResumedBackup = `${currentKey}:backup:stream:${previous.startedAt}`;
+    state.draft = model.startExamStream(previous, state.history, { seatTrials: state.seatReview?.history });
+    if (state.draft !== previous) {
+      if (previous && !model.isStream(previous)) pendingResumedBackup = `${currentKey}:backup:stream:${previous.startedAt}`;
+      else if (previous) pendingResumedBackup = `${currentKey}:backup:exam:${previous.startedAt}`;
       save();
     }
     const refreshed = model.refreshBuffer(state.draft);
@@ -439,12 +476,13 @@
     void assessAdaptive();
   }
 
-  function mountReview(question, protocol = seatReview, ageDiagram) {
-    const scene = { ...question, diagram: ageDiagram ? undefined : reviewVisuals.overview(question) };
+  function mountReview(question, protocol = seatReview, ageDiagram, digitCards = false) {
+    const scene = { ...question, diagram: ageDiagram || digitCards ? undefined : reviewVisuals.overview(question) };
     mount(card(`${practiceHeading(protocol === seatReview ? '座位够不够' : '再想一步')}
       <form id="seat-trial-form">
         <div class="seat-layout">
-          <div class="seat-scene">${questionText(scene)}${ageDiagram ? ageDiagramFigure(ageDiagram, true) : ''}</div>
+          <div class="seat-scene">${questionText(scene)}${ageDiagram ? ageDiagramFigure(ageDiagram, true) : ''}
+            ${digitCards ? '<div class="review-digit-board" role="region" aria-label="按十位分组" hidden></div>' : ''}</div>
           <div class="seat-slider" id="seat-slider"></div>
         </div>
         <div class="seat-footer">
@@ -532,6 +570,82 @@
     showSeatWaiting(false);
   }
 
+  function renderDigitBoard(trial, steps) {
+    const board = app.querySelector('.review-digit-board');
+    const completed = trial.attempts.filter(attempt => attempt.correct.every(Boolean));
+    const order = questionReview.isDigitColumnsTrial(trial) ?
+      [...completed.map(attempt => attempt.stepId), trial.current?.stepId].map(id => steps.find(step => step.id === id)) : steps;
+    const groups = order.filter(step => step?.cards?.tens).flatMap(step => {
+      const attempt = completed.find(item => item.stepId === step.id);
+      const editing = trial.current?.stepId === step.id;
+      if (!attempt && !editing) return [];
+      const { tens, eligible } = step.cards;
+      const selected = editing ? trial.current.answers[0] : attempt.answers[0];
+      const numbers = eligible.filter(digit => selected.includes(digit)).map(digit => tens + digit);
+      const cards = numbers.map(number => `<li>${escape(number)}</li>`).join('');
+      return `<div class="review-digit-group"${editing ? ' data-editing' : ''}>
+        <p data-pinyin>十位是 <strong>${escape(tens)}</strong></p>
+        <ul aria-label="摆出的数">${cards || '<li class="review-digit-placeholder" aria-hidden="true">□</li>'}</ul>
+      </div>`;
+    });
+    board.innerHTML = groups.join('');
+    board.hidden = !groups.length;
+    window.PinyinAid.annotate(board);
+  }
+
+  function digitCardFeedback(step, selected, attempted) {
+    const { tens, digits, eligible } = step.cards;
+    if (digits.some(digit => selected.includes(digit) && !eligible.includes(digit))) {
+      return tens ? `${tens} 已经放在十位了，同一张卡片只能用一次。` : '0 放在最前面摆不成两位数。';
+    }
+    return attempted && selected !== step.fields[0].expected ? '还有能用的卡片，再找一找。' : '';
+  }
+
+  function digitCardChoices(step, trial) {
+    const selected = trial.current.answers[0];
+    const attempted = trial.attempts.some(attempt => attempt.stepId === step.id);
+    const cards = step.cards.digits.map(digit => `<button type="button" class="secondary" data-digit-card="${escape(digit)}"
+      aria-pressed="${selected.includes(digit)}">${escape(digit)}</button>`).join('');
+    return `<div class="review-digit-choices" role="group" aria-label="选择数字卡片">${cards}</div>
+      <p class="review-guidance review-digit-message" role="status" data-pinyin>${escape(digitCardFeedback(step, selected, attempted))}</p>`;
+  }
+
+  function digitColumns(question) {
+    const column = (label, attribute) => `<fieldset><legend data-pinyin>${label}</legend>
+      ${question.parameters.map(digit => `<button type="button" class="secondary" ${attribute}="${digit}"
+        aria-pressed="false">${digit}</button>`).join('')}</fieldset>`;
+    return `<p class="question" data-pinyin>先选一张放十位，再选所有能放个位的卡片。</p>
+      <div class="review-digit-columns">${column('十位', 'data-digit-tens')}${column('个位', 'data-digit-card')}</div>`;
+  }
+
+  function updateDigitColumns(slide, trial, step) {
+    const tens = step?.cards.tens;
+    const selected = trial.current?.answers[0] ?? '';
+    const stepId = trial.current?.stepId;
+    const finished = new Set(trial.attempts.filter(attempt => attempt.correct.every(Boolean)).map(attempt => attempt.stepId));
+    for (const button of slide.querySelectorAll('[data-digit-tens]')) {
+      const digit = button.dataset.digitTens;
+      const completed = finished.has(`digit-card-ones-${digit}`);
+      button.disabled = digit === '0' || completed;
+      button.setAttribute('aria-pressed', String(digit === tens));
+      button.toggleAttribute('data-done', completed);
+      button.setAttribute('aria-label', completed ? `${digit}，已摆完` : digit === '0' ? '0 不能放在十位' : digit);
+    }
+    for (const button of slide.querySelectorAll('[data-digit-card]')) {
+      const digit = button.dataset.digitCard;
+      button.disabled = !tens || digit === tens;
+      button.toggleAttribute('data-eligible', !button.disabled);
+      button.toggleAttribute('data-used', digit === tens);
+      button.setAttribute('aria-pressed', String(selected.includes(digit)));
+      button.setAttribute('aria-label', digit === tens ? `${digit} 已放在十位` : digit);
+    }
+    const attempted = trial.attempts.some(attempt => attempt.stepId === stepId);
+    const feedback = app.querySelector('#seat-answer-notice');
+    feedback.textContent = tens && attempted ? digitCardFeedback(step, selected, true) : '';
+    window.PinyinAid.annotate(feedback);
+    app.querySelector('#seat-confirm').setAttribute('aria-disabled', String(!tens));
+  }
+
   function renderReview(records, protocol) {
     const trial = records.current;
     const entering = view !== 'seat-trial' || visibleReview?.records !== records;
@@ -540,14 +654,25 @@
     const question = protocol.questionFor(trial);
     const age = protocol === questionReview && questionReview.isAgeTrial(trial) ? window.MathReviewGuidance.agePractice(question) : null;
     const flagRoad = protocol === questionReview && questionReview.isFlagRoadTrial(trial);
-    const active = trial.current && protocol.stepsFor(trial).find(item => item.id === trial.current.stepId);
-    if (entering) mountReview(question, protocol, age?.diagram);
+    const digitCards = protocol === questionReview && questionReview.isDigitCardsTrial(trial);
+    const columns = digitCards && questionReview.isDigitColumnsTrial(trial);
+    const steps = trial.current || digitCards ? protocol.stepsFor(trial) : [];
+    const active = steps.find(item => item.id === trial.current?.stepId);
+    if (entering) mountReview(question, protocol, age?.diagram, digitCards);
+    if (digitCards) renderDigitBoard(trial, steps);
     const returnButton = app.querySelector('[data-action="return-from-help"]');
     returnButton.hidden = trial.trigger !== 'help';
     if (!returnButton.hidden) window.PinyinAid.annotate(returnButton);
     const frame = protocol.walkthroughFrame?.(trial);
     const showingHint = Boolean(frame || trial.coaching);
     const scene = app.querySelector('.seat-scene');
+    if (showingHint && trial.trigger !== 'help' && !scene.querySelector('.exam-paper-guide')) {
+      const guide = examUI.renderPromptSupport(question);
+      if (guide) {
+        scene.insertAdjacentHTML('beforeend', guide);
+        window.PinyinAid.annotate(scene.lastElementChild);
+      }
+    }
     if (question.lanternColors) {
       const stepId = active?.id ?? (frame ? protocol.evaluate(trial)?.stepId : undefined);
       const figure = scene.querySelector('.review-lantern-cycle');
@@ -675,6 +800,10 @@
       showSeatWaiting(false);
     } else if (trial.original === null) {
       showSeatSlide('原题', answerFields(question, [trial.draft], 'seat-original'));
+    } else if (columns && (active?.cards || protocol.available(trial)[0]?.cards)) {
+      showSeatSlide('摆两位数', digitColumns(question));
+      showSeatWaiting(false);
+      updateDigitColumns(app.querySelector('.seat-slide:last-child'), trial, active);
     } else if (trial.current) {
       const step = { ...active, diagram: reviewVisuals.forStep(question, active) };
       const title = `第 ${trial.attempts.length + 1} 问`;
@@ -689,8 +818,10 @@
       const attempts = age ? trial.attempts.filter(attempt => attempt.stepId === step.id).length : 0;
       const hint = attempts ? `<p class="review-guidance" role="status" data-pinyin>${escape(step.hint)}
         ${escape(`${step.expression} ＝ ${attempts > 1 ? step.fields[0].expected : '□'}`)}</p>` : '';
-      showSeatSlide(age || flagRoad ? step.title : protocol === seatReview ? `${title} · ${step.title}` : title,
-        `${questionText(step)}${hint}${answerFields(step, trial.current.answers, `seat-${step.id}`, question)}`, step.diagram);
+      const fields = step.cards ? digitCardChoices(step, trial) :
+        answerFields(step, trial.current.answers, `seat-${step.id}`, question);
+      showSeatSlide(age || flagRoad || digitCards ? step.title : protocol === seatReview ? `${title} · ${step.title}` : title,
+        `${questionText(step)}${hint}${fields}`, step.diagram);
       showSeatWaiting(false);
     } else {
       showSeatWaiting(true);
@@ -750,6 +881,7 @@
     renderReview(records, protocol);
     const choices = protocol.available(trial);
     if (!choices.length || pendingReviewStep.has(trial)) return;
+    if (protocol === questionReview && questionReview.isDigitColumnsTrial(trial) && choices[0].cards) return;
     pendingReviewStep.add(trial);
     let stepId = choices[0].id;
     let source = 'local';
@@ -804,6 +936,27 @@
     return true;
   }
 
+  function toggleDigitCard(button) {
+    const { records, protocol } = visibleReview;
+    const trial = records.current;
+    const steps = protocol.stepsFor(trial);
+    const step = steps.find(item => item.id === trial.current?.stepId);
+    if (!step?.cards) return;
+    const digit = button.dataset.digitCard;
+    const previous = trial.current.answers[0];
+    const selected = step.cards.digits.filter(value => value === digit ? !previous.includes(value) : previous.includes(value)).join('');
+    if (!changeSeatAnswer(0, selected)) return;
+    button.setAttribute('aria-pressed', String(selected.includes(digit)));
+    renderDigitBoard(trial, steps);
+    if (questionReview.isDigitColumnsTrial(trial)) {
+      updateDigitColumns(button.closest('.seat-slide'), trial, step);
+      return;
+    }
+    const feedback = button.closest('.seat-slide').querySelector('.review-digit-message');
+    feedback.textContent = digitCardFeedback(step, selected, false);
+    window.PinyinAid.annotate(feedback);
+  }
+
   function submitSeatAnswer() {
     const { records, protocol } = visibleReview;
     const trial = records.current;
@@ -832,6 +985,11 @@
       notice.textContent = '请完成这一问。';
       window.PinyinAid.annotate(notice);
       return;
+    }
+    if (protocol === questionReview && questionReview.isDigitColumnsTrial(trial)) {
+      const last = trial.attempts.at(-1);
+      const step = protocol.stepsFor(trial).find(candidate => candidate.id === last.stepId);
+      if (step.cards && last.correct.includes(false)) protocol.chooseDigitTens(trial, step.cards.tens);
     }
     notice.textContent = '';
     save();
@@ -975,10 +1133,12 @@
       const round = state.draft;
       const question = getCurrent();
       if (model.confirmAdaptive(round)) {
-        logAdaptive(round, 'answer-confirmed', { answered: question.id, status: model.grade(question, round.answers[question.id]),
-          reviewPending: Boolean(model.pendingReview(round)) });
+        const status = model.grade(question, round.answers[question.id]);
+        logAdaptive(round, 'answer-confirmed', { answered: question.id, status, reviewPending: Boolean(model.pendingReview(round)) });
         save();
-        resumeAdaptive();
+        const guide = status === 'correct' && examUI.renderPromptSupport(question);
+        if (guide) showPaperResult(question, guide);
+        else resumeAdaptive();
       } else {
         const message = app.querySelector('#adaptive-answer-notice');
         message.textContent = '请先完成这道题。';
@@ -1018,6 +1178,33 @@
 
   app.addEventListener('click', event => {
     const option = event.target;
+    const digitTens = option.closest('[data-digit-tens]');
+    if (view === 'seat-trial' && digitTens && !digitTens.disabled && !digitTens.closest('[inert]')) {
+      const { records, protocol } = visibleReview;
+      const trial = records.current;
+      const result = protocol.chooseDigitTens(trial, digitTens.dataset.digitTens);
+      if (result === 'selected') {
+        save();
+        app.querySelector('#seat-answer-notice').textContent = '';
+        const steps = protocol.stepsFor(trial);
+        renderDigitBoard(trial, steps);
+        updateDigitColumns(digitTens.closest('.seat-slide'), trial, steps.find(step => step.id === trial.current.stepId));
+      } else if (result === 'incomplete') {
+        const notice = app.querySelector('#seat-answer-notice');
+        notice.textContent = '先选齐这一组的个位卡片，再换十位。';
+        window.PinyinAid.annotate(notice);
+      }
+      return;
+    }
+    const digitCard = option.closest('[data-digit-card]');
+    if (view === 'seat-trial' && digitCard && !digitCard.disabled && !digitCard.closest('[inert]')) {
+      toggleDigitCard(digitCard);
+      return;
+    }
+    if (view === 'paper-result' && option.closest('[data-action="continue-after-paper"]')) {
+      resumeAdaptive();
+      return;
+    }
     const skipAction = option.closest('[data-action="defer-question"], [data-action="undo-skip"]')?.dataset.action;
     if (view === 'adaptive' && skipAction) {
       const updateOrder = skipAction === 'undo-skip' ? model.undoSkip : model.deferQuestion;

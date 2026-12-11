@@ -2,10 +2,10 @@
   if (typeof module === 'object' && module.exports) {
     module.exports = factory(require('./math-assessment-bank.js'), require('./math-question-review-probes.js'),
       require('./math-review-guidance.js'), require('../../../../review-coaching.js'), require('./math-review-tree.js'),
-      require('./math-difference-review.js'));
+      require('./math-difference-review.js'), require('./math-assessment-exam-formats.js'));
   } else root.MathQuestionReview = factory(root.MathAssessmentBank, root.MathQuestionReviewProbes, root.MathReviewGuidance,
-    root.ReviewCoaching, root.MathReviewTree, root.MathDifferenceReview);
-})(globalThis, (bank, probes, guidance, coaching, tree, difference) => {
+    root.ReviewCoaching, root.MathReviewTree, root.MathDifferenceReview, root.MathAssessmentExamFormats);
+})(globalThis, (bank, probes, guidance, coaching, tree, difference, exam) => {
   'use strict';
 
   const questionFor = trial => bank.getQuestion(trial.questionId);
@@ -18,6 +18,9 @@
   const flagRoadVersion = 11;
   const segmentCountVersion = 12;
   const lanternVersion = 13;
+  const examVersion = 14;
+  const digitCardsVersion = 15;
+  const digitColumnsVersion = 16;
   const departureRewindLimit = 60;
   const isAnimalQuestion = question => question?.form === 'two-and-four-legs';
   const isRectangleQuestion = question => question?.form === 'rectangles-on-grid';
@@ -28,7 +31,11 @@
   const isSegmentCountQuestion = question => question?.typeId === 'segments' &&
     question.diagram?.kind === 'polygon' && question.diagram.diagonals > 0 && question.form !== 'interior';
   const isDifferenceTrial = trial => trial.version === difference.version;
-  const isGuidedTrial = trial => [guidedVersion, rectangleVersion, allocationVersion, flagRoadVersion, segmentCountVersion, lanternVersion].includes(trial.version);
+  const isDigitCardsQuestion = question => question?.form === 'two-digit-numbers' && question.parameters?.length === 3;
+  const isDigitColumnsTrial = trial => trial.version === digitColumnsVersion;
+  const isDigitCardsTrial = trial => trial.version === digitCardsVersion || isDigitColumnsTrial(trial);
+  const isGuidedTrial = trial => [guidedVersion, rectangleVersion, allocationVersion, flagRoadVersion, segmentCountVersion,
+    lanternVersion, examVersion, digitCardsVersion, digitColumnsVersion].includes(trial.version);
   const isTreeTrial = trial => trial.version === version || trial.version === animalVersion || isGuidedTrial(trial);
   const guidesOriginal = trial => isDifferenceTrial(trial) || isGuidedTrial(trial);
   const empty = () => ({ current: null, history: [] });
@@ -49,10 +56,11 @@
 
   function startForQuestion(questionId, original, now = new Date().toISOString(), trigger) {
     const question = bank.getQuestion(questionId);
-    const reviewVersion = isAgeQuestion(question) ? ageVersion : difference.supports(question) ? difference.version : isAnimalQuestion(question) ? animalVersion :
+    const reviewVersion = question.exam ? examVersion :
+      isAgeQuestion(question) ? ageVersion : difference.supports(question) ? difference.version : isAnimalQuestion(question) ? animalVersion :
       isRectangleQuestion(question) ? rectangleVersion : guidance.allocationFor(question) ? allocationVersion :
         isFlagRoadQuestion(question) ? flagRoadVersion : isSegmentCountQuestion(question) ? segmentCountVersion :
-          question.lanternColors ? lanternVersion : guidedVersion;
+          question.lanternColors ? lanternVersion : isDigitCardsQuestion(question) ? digitColumnsVersion : guidedVersion;
     return { version: reviewVersion, questionId, original: [...original],
       startedAt: now, finishedAt: null, current: null, attempts: [], finding: null,
       ...(trigger === 'help' ? { trigger } : {}) };
@@ -72,12 +80,31 @@
     };
   }
 
+  function digitCardSteps(question, columns = false) {
+    const digits = question.parameters.map(String);
+    const tensDigits = digits.filter(digit => digit !== '0');
+    const subsets = cards => cards.reduce((sets, digit) => [...sets, ...sets.map(set => set + digit)], ['']).slice(1);
+    const pick = (id, title, prompt, eligible, tens) => ({
+      id, title, prompt, cards: { digits, eligible, tens },
+      fields: [{ label: '选择所有符合条件的卡片', options: subsets(columns ? eligible : digits), expected: eligible.join('') }]
+    });
+    const groups = tensDigits.map(tens => pick(`digit-card-ones-${tens}`, `十位放 ${tens}`,
+      '点出所有还能放在个位的卡片。图里会摆出对应的两位数。',
+      digits.filter(digit => digit !== tens), tens));
+    if (!columns && digits.includes('0')) {
+      groups.unshift(pick('digit-card-tens', '先看十位', '哪些卡片能放在十位？把它们都点出来。', tensDigits));
+    }
+    return [...groups, { id: 'retry', title: '数一数', prompt: '数一数图中各组，一共摆出了几个不同的两位数？',
+      fields: question.fields }];
+  }
+
   function stepsFor(trial) {
     const question = questionFor(trial);
     if (isAgeTrial(trial)) return guidance.agePractice(question).steps;
+    if (isDigitCardsTrial(trial)) return digitCardSteps(question, isDigitColumnsTrial(trial));
     const offset = [...question.id].reduce((sum, char) => sum + char.charCodeAt(0), 0);
-    const legacy = isDifferenceTrial(trial) ? [] : probes.steps(question, Math.min(trial.version, 3));
-    const steps = isDifferenceTrial(trial) ? difference.steps(question) :
+    const legacy = isDifferenceTrial(trial) || trial.version === examVersion ? [] : probes.steps(question, Math.min(trial.version, 3));
+    const steps = trial.version === examVersion ? exam.reviewSteps(question) : isDifferenceTrial(trial) ? difference.steps(question) :
       isTreeTrial(trial) ? tree.build(question, legacy, {
         replacementProbes: trial.version === animalVersion,
         lanternExample: trial.version === lanternVersion
@@ -103,6 +130,15 @@
     }
     const steps = stepsFor(trial);
     if (isDifferenceTrial(trial)) return difference.finding(trial, steps);
+    if (isDigitCardsTrial(trial)) {
+      const last = trial.attempts.at(-1);
+      if (last?.stepId !== 'retry') return null;
+      const failed = trial.attempts.find(attempt => attempt.stepId !== 'retry' && attempt.correct.includes(false));
+      const corrected = last.correct.every(Boolean);
+      return failed ? { code: failed.stepId, label: steps.find(step => step.id === failed.stepId).title,
+        status: 'observed', stepId: failed.stepId, corrected } :
+        { code: 'needs-retest', label: '需要换数字复测', status: 'unresolved', stepId: 'retry', corrected };
+    }
     if (isAgeTrial(trial)) {
       if (!trial.attempts.some(attempt => attempt.stepId === 'retry' && attempt.correct.every(Boolean))) return null;
       const failed = trial.attempts.find(attempt => attempt.correct.includes(false));
@@ -126,9 +162,11 @@
   function available(trial) {
     if (trial.current || evaluate(trial)) return [];
     const steps = stepsFor(trial);
-    if (isAgeTrial(trial) || isFlagRoadTrial(trial) || trial.version === segmentCountVersion) {
+    if (isAgeTrial(trial) || isFlagRoadTrial(trial) || isDigitCardsTrial(trial) || trial.version === segmentCountVersion) {
       const passed = new Set(trial.attempts.filter(attempt => attempt.correct.every(Boolean)).map(attempt => attempt.stepId));
-      return steps.filter(step => !passed.has(step.id)).slice(0, 1);
+      const remaining = steps.filter(step => !passed.has(step.id));
+      if (isDigitColumnsTrial(trial) && remaining.length > 1) return remaining.filter(step => step.cards);
+      return remaining.slice(0, 1);
     }
     if (isDifferenceTrial(trial)) {
       const id = difference.next(questionFor(trial), trial, fieldCorrect);
@@ -148,8 +186,28 @@
   function select(trial, stepId, source) {
     const step = available(trial).find(item => item.id === stepId);
     if (!step || !usableSource(source) || (isAgeTrial(trial) && source !== 'local')) return false;
-    trial.current = { stepId, source, answers: step.fields.map(() => '') };
+    const previous = step.cards && trial.attempts.findLast(attempt => attempt.stepId === stepId);
+    trial.current = { stepId, source, answers: previous ? [...previous.answers] : step.fields.map(() => '') };
     return true;
+  }
+
+  function chooseDigitTens(trial, digit) {
+    if (!isDigitColumnsTrial(trial) || trial.current?.stepId === 'retry') return;
+    const stepId = `digit-card-ones-${digit}`;
+    if (trial.current?.stepId === stepId) return;
+    const pending = { ...trial, current: null };
+    const chosen = trial.current?.answers[0];
+    if (filled(chosen)) {
+      const active = stepsFor(trial).find(step => step.id === trial.current.stepId);
+      if (!fieldCorrect(active.fields[0], chosen)) return 'incomplete';
+      pending.attempts = [...trial.attempts];
+      pending.current = trial.current;
+      complete(pending);
+    }
+    if (!select(pending, stepId, 'local')) return;
+    trial.attempts = pending.attempts;
+    trial.current = pending.current;
+    return 'selected';
   }
 
   function update(trial, index, value) {
@@ -193,12 +251,14 @@
         (finished ? !timestamp(trial.finishedAt) : trial.finishedAt !== null) || !Array.isArray(trial.attempts)) return false;
     const question = questionFor(trial);
     const help = trial.trigger === 'help';
-    if (!question || ![1, 3, version, guidedVersion, ...(question.flagGroups ? [2] : []),
+    if (!question || Boolean(question.exam) !== (trial.version === examVersion) ||
+        ![1, 3, version, guidedVersion, examVersion, ...(question.flagGroups ? [2] : []),
       ...(isRectangleQuestion(question) ? [rectangleVersion] : []),
       ...(isAgeQuestion(question) ? [ageVersion] : []),
       ...(isFlagRoadQuestion(question) ? [flagRoadVersion] : []),
       ...(isSegmentCountQuestion(question) ? [segmentCountVersion] : []),
       ...(question.lanternColors ? [lanternVersion] : []),
+      ...(isDigitCardsQuestion(question) ? [digitCardsVersion, digitColumnsVersion] : []),
       ...(guidance.allocationFor(question) ? [allocationVersion] : []),
       ...(isAnimalQuestion(question) ? [animalVersion] : []), ...(difference.supports(question) ? [difference.version] : [])]
       .includes(trial.version) || question.scenario ||
@@ -250,6 +310,10 @@
     return guidance.plan(question, steps, finding, trial.attempts);
   }
   function diagnosticStep(question, id) {
+    if (question.exam) return exam.reviewSteps(question).find(step => step.id === id);
+    if (isDigitCardsQuestion(question) && id?.startsWith('digit-card-')) {
+      return digitCardSteps(question).find(step => step.id === id);
+    }
     if (isAgeQuestion(question)) {
       const step = guidance.agePractice(question).steps.find(step => step.id === id);
       if (step) return step;
@@ -263,6 +327,11 @@
   }
   function walkthroughFor(trial, question) {
     if (isAgeTrial(trial)) return [];
+    if (isDigitCardsTrial(trial)) {
+      const counts = digitCardSteps(question).filter(step => step.cards?.tens).map(step => step.cards.eligible.length);
+      return [{ title: '把各组合起来', equation: `${counts.join(' ＋ ')} ＝ ${question.fields[0].expected}（个）`,
+        why: '每个摆出的两位数只数一次。' }];
+    }
     if (isDifferenceTrial(trial)) return difference.walkthrough(question, trial, fieldCorrect);
     if (trial.version === animalVersion) return guidance.animalWalkthrough(question);
     if (trial.version === rectangleVersion) return guidance.rectangleWalkthrough(question);
@@ -306,6 +375,7 @@
   }
 
   return Object.freeze({ empty, questionFor, startForQuestion, stepsFor, evaluate, available, select, update, complete, finish,
-    requestContext, validData, coachingFor, diagnosticStep, walkthroughFrame, moveWalkthrough, isAgeTrial, isFlagRoadTrial,
+    requestContext, validData, coachingFor, diagnosticStep, walkthroughFrame, moveWalkthrough, isAgeTrial, isFlagRoadTrial, isDigitCardsTrial,
+    isDigitColumnsTrial, chooseDigitTens,
     updateDepartureRewind, departureRewindLimit, registeredTypes: tree.registeredTypes });
 });

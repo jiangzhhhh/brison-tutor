@@ -12,6 +12,158 @@
 .practice-forms { display: grid; gap: 6px; padding: 0; margin: 10px 0 0; list-style: none; }
 .practice-library .practice-forms > li { padding: 0; border: 0; }
 .assessment .practice-scope { margin: 4px 0 0; font-size: .875rem; overflow-wrap: anywhere; }
+.assessment .exam-question-source {
+  margin-block-start: 16px;
+  border-top: 1px solid var(--project-border);
+  font-size: .875rem;
+}
+.assessment .exam-question-source summary {
+  display: list-item;
+  min-block-size: 44px;
+  padding-block: 10px;
+  color: var(--project-primary);
+  cursor: pointer;
+}
+.assessment .exam-question-source p { margin-block: 0 4px; }
+.assessment .exam-question-source ul { margin-block: 0; padding-inline-start: 1.4em; }
+.assessment :is(.exam-vertical input, .exam-equation input, .exam-equation select, .exam-match select) {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: 4px 6px;
+  border: 1px solid var(--project-muted);
+  border-radius: 8px;
+  background: var(--project-surface);
+  color: var(--project-ink);
+  font: inherit;
+}
+.assessment .exam-vertical {
+  display: grid;
+  inline-size: min(100%, 164px);
+  row-gap: 4px;
+  margin-block: 12px 20px;
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.assessment .exam-vertical-mark {
+  display: grid;
+  grid-template-columns: 1fr 44px;
+  align-items: center;
+  gap: 4px;
+  padding-inline-end: 12px;
+  font-size: 14px;
+}
+.assessment .exam-vertical-mark input { text-align: center; font-size: 18px; }
+.assessment .exam-vertical-top,
+.assessment .exam-vertical-bottom {
+  display: grid;
+  grid-template-columns: 1fr repeat(2, 1ch);
+  align-items: center;
+  padding-inline: 12px;
+  line-height: 1.25;
+}
+.assessment .exam-vertical-top span:first-child { grid-column: 2; }
+.assessment .exam-vertical-bottom span:first-child { justify-self: end; padding-inline-end: 8px; }
+.assessment .exam-vertical-bottom { position: relative; padding-block-end: 8px; }
+.assessment .exam-vertical-bottom::after {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  inline-size: 84px;
+  border-block-end: 2px solid var(--project-ink);
+  content: '';
+}
+.assessment .exam-vertical-result { justify-self: end; inline-size: 84px; }
+.assessment .exam-vertical-result input { padding-inline: 11px; text-align: right; }
+.assessment .exam-equation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+  inline-size: min(100%, 312px);
+  margin-block: 12px;
+  font-size: 19px;
+}
+.assessment .exam-equation input { padding-inline: 3px; text-align: center; }
+.assessment .exam-equation select { inline-size: auto; }
+.assessment .exam-perspectives { margin: 10px 0 16px; }
+.assessment .exam-perspectives > canvas {
+  display: block;
+  inline-size: min(100%, 280px);
+  block-size: auto;
+  margin-block-end: 6px;
+}
+.assessment .exam-view-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  inline-size: min(100%, 320px);
+}
+.assessment .exam-view-choice {
+  display: grid;
+  place-items: center;
+  gap: 3px;
+  min-inline-size: 0;
+  padding: 6px;
+  border: 1px solid var(--project-border);
+  border-radius: 8px;
+}
+.assessment .exam-view-choice canvas { display: block; max-inline-size: 100%; block-size: auto; }
+.assessment .exam-match {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  inline-size: min(100%, 320px);
+}
+.assessment .exam-match label { display: grid; gap: 4px; }
+.assessment .exam-paper-guide { margin-block: 8px 16px; }
+.assessment .exam-paper-guide summary {
+  display: list-item;
+  min-block-size: 44px;
+  padding-block: 10px;
+  color: var(--project-primary);
+  cursor: pointer;
+}
+.assessment .exam-paper-demo {
+  inline-size: min(100%, 280px);
+  padding: 12px 16px;
+  border: 1px solid var(--project-border);
+  border-radius: 8px;
+}
+.assessment .exam-paper-line {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  inline-size: var(--exam-length);
+  margin-block: 8px 14px;
+  border-block-start: 2px solid var(--project-primary);
+}
+.assessment .exam-paper-line::before,
+.assessment .exam-paper-line::after {
+  position: absolute;
+  inset-block-start: -5px;
+  inset-inline-start: 0;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--project-primary);
+  content: '';
+  transform: translateX(-50%);
+}
+.assessment .exam-paper-line::after { inset-inline-start: 100%; }
+.assessment .exam-paper-line span { padding-block-start: 5px; white-space: nowrap; }
+.assessment .exam-paper-angle { position: relative; inline-size: min(100%, 168px); block-size: 90px; }
+.assessment .exam-paper-ray {
+  position: absolute;
+  inset-block-end: 10px;
+  inset-inline-start: 50%;
+  inline-size: 44%;
+  block-size: 3px;
+  border-radius: 3px;
+  background: var(--project-primary);
+  transform: rotate(var(--exam-angle, 0deg));
+  transform-origin: left center;
+}
 .assessment .diagram { display: block; width: min(100%, 360px); height: auto; margin: 12px 0 16px; color: var(--project-ink); }
 .assessment .diagram.face { width: min(100%, 240px); }
 .assessment .diagram.objects { font-size: 2rem; letter-spacing: .48em; padding-inline-start: .32em; }
@@ -774,6 +926,96 @@
 .assessment [data-classification-stage="mixed"] .classification-block:nth-child(4n) { transform: translateY(-2px); }
 
 .assessment .review-period-flags { margin: 12px 0 0; }
+.assessment .review-digit-board:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 12px;
+}
+.assessment .review-digit-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--project-border);
+  border-radius: 10px;
+}
+.assessment .review-digit-group[data-editing] { border-color: var(--project-primary); }
+.assessment .review-digit-group p { margin: 0; }
+.assessment .review-digit-group ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.assessment .review-digit-group li {
+  min-inline-size: 2.5rem;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background-color: var(--project-soft);
+  text-align: center;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+.assessment .review-digit-group .review-digit-placeholder {
+  color: var(--project-muted);
+  background: transparent;
+}
+.assessment .review-digit-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.assessment .review-digit-choices button { min-inline-size: 52px; font-size: 1.375rem; }
+.assessment .review-digit-choices button[aria-pressed="true"] {
+  background-color: var(--project-soft);
+  border-color: var(--project-primary);
+  box-shadow: inset 0 0 0 1px var(--project-primary);
+}
+.assessment .review-digit-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  max-inline-size: 15rem;
+}
+.assessment .review-digit-columns fieldset {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 4px 8px 8px;
+  border: 1px solid var(--project-border);
+  border-radius: 12px;
+}
+.assessment .review-digit-columns legend { padding-inline: 4px; font-weight: 650; }
+.assessment .review-digit-columns button {
+  position: relative;
+  min-block-size: 44px;
+  padding: 4px;
+  font-size: 1.375rem;
+}
+.assessment .review-digit-columns button:disabled {
+  color: var(--project-muted);
+  background: var(--project-bg);
+}
+.assessment .review-digit-columns button[data-used] {
+  text-decoration: line-through;
+  border-style: dashed;
+}
+.assessment .review-digit-columns button[data-eligible] {
+  background: var(--project-soft);
+  border-color: var(--project-primary);
+}
+.assessment .review-digit-columns button[aria-pressed="true"] {
+  background: var(--project-primary);
+  border-color: var(--project-primary);
+  color: white;
+}
+.assessment .review-digit-columns button[data-done]::after {
+  content: "✓";
+  position: absolute;
+  inset-inline-end: 12px;
+  font-size: 1rem;
+}
+.assessment .review-digit-message:empty { display: none; }
 .assessment .review-lantern-cycle {
   display: flex;
   flex-wrap: wrap;

@@ -1447,6 +1447,10 @@
 
   function render(placeholder, diagram) {
     if (!diagram) return;
+    if (diagram.kind === 'exam-perspectives') {
+      placeholder.replaceChildren(window.MathAssessmentExamUI.renderPerspectives(diagram));
+      return;
+    }
     if (diagram.kind === 'review-vertical-calculation') {
       placeholder.replaceChildren(renderVerticalCalculation(diagram));
       window.PinyinAid.annotate(placeholder);

@@ -487,7 +487,7 @@
     return formIndex.get(question.typeId)?.get(scene?.form === 'shortage' ? 'seating-shortage' : question.form);
   }
 
-  return Object.freeze({ bankVersion: '1.3', previousBankVersions: ['1.2', '1.1'], types: typeList, streamTypes,
+  return Object.freeze({ bankVersion: '1.4', previousBankVersions: ['1.3', '1.2', '1.1'], types: typeList, streamTypes,
     formsFor: typeId => formList.get(typeId) ?? [], describeForm, seating, variants,
     allowsQuestion: constraints.allowsQuestion,
     getQuestion: id => questions.get(id) ?? seating.read(id) ?? variants.getQuestion(id) });

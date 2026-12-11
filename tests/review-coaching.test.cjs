@@ -38,7 +38,7 @@ function chineseStep(item, makeAnswer) {
   assert.ok(chineseReview.confirm(item));
 }
 
-test('50 类数学题型及 218 种问法可在某一步失误后生成可完成的提示练习', () => {
+test('所有数学题型和问法可在某一步失误后生成可完成的提示练习', () => {
   assert.deepEqual(new Set(Object.keys(mathHints)), new Set(bank.streamTypes.map(type => type.id)));
   for (const type of bank.streamTypes) for (const variant of bank.formsFor(type.id)) {
     const random = () => .38;
@@ -65,6 +65,14 @@ test('50 类数学题型及 218 种问法可在某一步失误后生成可完成
     while (!protocol.evaluate(trial)) mathStep(protocol, trial, correctMath);
     while (protocol.moveWalkthrough?.(trial, 1)) {}
     const plan = protocol.coachingFor(trial);
+    if (review.isDigitCardsTrial(trial)) {
+      assert.equal(plan, null, q.id);
+      const completed = { current: trial, history: [] };
+      assert.ok(protocol.finish(completed, now), q.id);
+      assert.equal(completed.history[0].finding.stepId, first.id, q.id);
+      assert.ok(protocol.validData(copy(completed)), q.id);
+      continue;
+    }
     assert.ok(plan?.hint && plan.step.fields.length, q.id);
     const guided = trial.coaching = C.start(plan);
     assert.ok(C.update(guided, plan, correctMath(plan.step)));

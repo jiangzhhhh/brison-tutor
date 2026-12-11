@@ -256,14 +256,14 @@ test('板块和题型随机练会轮遍各自的问法，并为同一问法生�
   run(age, [age.id], 721);
 });
 
-test('50 类和 218 种问法都可定向续练，小题池也能进入下一批', () => {
+test('50 类和 224 种问法都可定向续练，小题池也能进入下一批', () => {
   let seed = 721;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const options = { random, now };
   const catalog = model.practiceCatalog;
   assert.deepEqual(catalog.map(type => type.id), bank.streamTypes.map(type => type.id));
   assert.equal(catalog.length, 50);
-  assert.equal(catalog.flatMap(type => type.variants).length, 218);
+  assert.equal(catalog.flatMap(type => type.variants).length, 224);
   for (const type of catalog) {
     assert.deepEqual(type.variants.flatMap(variant => variant.forms), bank.formsFor(type.id).map(variant => variant.form));
     for (const selection of [type, ...type.variants]) {
