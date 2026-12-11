@@ -12,20 +12,6 @@
 .practice-forms { display: grid; gap: 6px; padding: 0; margin: 10px 0 0; list-style: none; }
 .practice-library .practice-forms > li { padding: 0; border: 0; }
 .assessment .practice-scope { margin: 4px 0 0; font-size: .875rem; overflow-wrap: anywhere; }
-.assessment .exam-question-source {
-  margin-block-start: 16px;
-  border-top: 1px solid var(--project-border);
-  font-size: .875rem;
-}
-.assessment .exam-question-source summary {
-  display: list-item;
-  min-block-size: 44px;
-  padding-block: 10px;
-  color: var(--project-primary);
-  cursor: pointer;
-}
-.assessment .exam-question-source p { margin-block: 0 4px; }
-.assessment .exam-question-source ul { margin-block: 0; padding-inline-start: 1.4em; }
 .assessment :is(.exam-vertical input, .exam-equation input, .exam-equation select, .exam-match select) {
   inline-size: 100%;
   min-inline-size: 0;
@@ -241,13 +227,13 @@
 .assessment .rating.weak { color: var(--project-danger); }
 .assessment .result-question { padding: 12px 0 4px; margin-left: 8px; }
 .assessment .result-question .question { font-size: 18px; margin: 8px 0; }
-.assessment .assessment-view-header { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.assessment .assessment-view-header { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
 .assessment .assessment-view-header h2 { margin: 0; }
 .assessment .assessment-question-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-inline-start: auto; }
 .assessment .assessment-question-actions button { min-block-size: 44px; padding-inline: 10px; font-size: 14px; }
 .assessment .assessment-question-heading { display: flex; align-items: center; gap: 6px; }
-.assessment .assessment-question-title { display: flex; align-items: center; max-inline-size: 100%; }
-.assessment .assessment-question-title h2 { flex: none; }
+.assessment .assessment-question-title { position: relative; display: flex; align-items: flex-start; max-inline-size: 100%; }
+.assessment .assessment-question-title h2 { flex: none; min-block-size: 44px; }
 .assessment .question-name-trigger {
   display: inline-grid;
   place-items: center;
@@ -275,14 +261,38 @@
   background: var(--project-soft);
 }
 .assessment .question-name-tip {
-  min-inline-size: 0;
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 5px;
+  inset-inline-start: 100%;
+  inline-size: max-content;
+  max-inline-size: min(24rem, calc(100vw - 30rem));
+  max-block-size: 50vh;
+  overflow: auto;
+  box-sizing: border-box;
   padding: 4px 8px;
   border: 1px solid var(--project-border);
   border-radius: 8px;
-  background: var(--project-soft);
+  background: var(--project-surface);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 10%);
   font-size: .875rem;
   overflow-wrap: anywhere;
 }
+@media (max-width: 840px) {
+  .assessment .assessment-question-title { position: static; }
+  .assessment .question-name-tip {
+    inset-block-start: calc(100% + 4px);
+    inset-inline-start: 0;
+    max-inline-size: min(24rem, 100%);
+  }
+}
+.assessment .exam-question-source {
+  margin-block-start: 6px;
+  padding-block-start: 4px;
+  border-top: 1px solid var(--project-border);
+}
+.assessment .exam-question-source p { margin-block: 0 4px; }
+.assessment .exam-question-source ul { margin-block: 0; padding-inline-start: 1.3em; }
 .assessment [data-question-source] {
   position: relative;
   display: inline-grid;

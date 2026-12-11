@@ -51,13 +51,16 @@
     key_missing: 'API Key 未配置', key: 'API Key 无效', authorization: 'API Key 授权失败', balance: 'API Key 不可用（余额不足）'
   };
   const sourceLabel = source => source === 'unavailable' ? keyStatusLabels[adaptiveUnavailable] ?? 'API Key 不可用' : sourceLabels[source];
-  function practiceHeading(text, source, action = '', questionName) {
+  function practiceHeading(text, source, action = '', { name, references } = {}) {
     const title = source ? `<h2 class="assessment-question-heading" tabindex="-1"><span data-question-source="${source}" role="img"
       aria-label="${sourceLabel(source)}" title="${sourceLabel(source)}"></span>${pinyin(text)}</h2>` : heading(text);
-    const namedTitle = questionName ? `<div class="assessment-question-title">${title}
+    const namedTitle = name || references ? `<div class="assessment-question-title">${title}
       <button type="button" class="question-name-trigger" data-action="toggle-question-name"
-        aria-label="查看题目名称" aria-expanded="false" aria-controls="question-name-tip"><span aria-hidden="true">?</span></button>
-      <span id="question-name-tip" class="question-name-tip" hidden>${pinyin(questionName)}</span>
+        aria-label="${references ? '查看题目名称和出处' : '查看题目名称'}"
+        aria-expanded="false" aria-controls="question-name-tip"><span aria-hidden="true">?</span></button>
+      <div id="question-name-tip" class="question-name-tip" hidden>
+        ${name ? `<strong class="question-name-text" data-pinyin>${escape(name)}</strong>` : ''}${references ?? ''}
+      </div>
     </div>` : title;
     return `<div class="assessment-view-header">${namedTitle}${action}</div>`;
   }
@@ -158,10 +161,10 @@
     const references = source.refs.map(({ paper, question, page }) =>
       `<li data-pinyin>${escape([paper, question, page && `第 ${page} 页`].filter(Boolean).join(' · '))}</li>`).join('');
     const kind = source.tier === 'core' ? '真题考法变式' : '老师和错题补充';
-    return `<details class="exam-question-source">
-      <summary data-pinyin>题目出处</summary>
+    return `<div class="exam-question-source">
+      <p><strong data-pinyin>题目出处</strong></p>
       <p data-pinyin>${escape(kind)}。练习内容是${escape(source.action)}。</p>
-      <ul>${references}</ul></details>`;
+      <ul>${references}</ul></div>`;
   }
 
   function draw(container, question) {
@@ -317,11 +320,12 @@
     // 座位比较的专项名称包含作答结果，题目名只显示统一的问法。
     const questionName = question.form === 'seating-compare' ? '看图判断座位够不够' :
       bank.describeForm(question)?.label ?? bank.streamTypes.find(type => type.id === question.typeId)?.title;
-    mount(card(`${practiceHeading(title, adaptiveQuestionSource(round), navigation, questionName)}${scope}${questionText(question)}
+    const details = { name: questionName, references: questionSource(question) };
+    mount(card(`${practiceHeading(title, adaptiveQuestionSource(round), navigation, details)}${scope}${questionText(question)}
       <form id="adaptive-answer-form">${answerFields(question, round.answers[question.id] ?? model.emptyAnswers(question))}
       <p class="feedback" id="adaptive-answer-notice" role="alert" data-pinyin></p>
       <div class="actions"><button type="submit" class="primary" data-pinyin>确认答案</button>
-      ${button('request-review', '提示')}</div></form>${questionSource(question)}`), true);
+      ${button('request-review', '提示')}</div></form>`), true);
     draw(app, question);
     logAdaptive(round, 'question-shown', { type: question.typeId, form: question.form, transfer: Boolean(question.transfer) });
     updateAdaptiveStatus(round);
