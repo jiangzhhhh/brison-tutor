@@ -117,6 +117,12 @@
 }
 .assessment .exam-match label { display: grid; gap: 4px; }
 .assessment .exam-paper-guide { margin-block: 8px 16px; }
+.assessment [data-paper-angle-order][data-highlighted] {
+  background: var(--project-soft);
+  text-decoration: underline;
+  text-decoration-color: var(--project-primary);
+  text-underline-offset: .18em;
+}
 .assessment .exam-paper-guide summary {
   display: list-item;
   min-block-size: 44px;

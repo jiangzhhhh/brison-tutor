@@ -367,6 +367,7 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   await t.test('题卡误跳后可以回到上一题，两题草稿都能刷新恢复', () => deferredPractice(browser));
   await t.test('窄屏切蛋糕用三张图区分切法，刷新保留点选并按原值判分', () => cakePictures(browser));
   await t.test('比较角大小显示关系文字，题图保留原来的角', () => angleRelationAnswers(browser));
+  await t.test('纸上画角给出顶点，提示逐步添边并高亮题干顺序', () => paperAngleGuide(browser));
   await t.test('两步分类展示同一批积木的三种状态，追问按步骤公开细分', () => blockClassification(browser));
   await t.test('灯笼从少量实物图到两轮排列，续答后回到原题和换题复测', () => lanternPatterns(browser));
   await t.test('两列摆数禁用已用卡、高亮可用卡，刷新续做并换题复测', () => digitCardGroups(browser, 914, '167'));
@@ -391,6 +392,7 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   await t.test('找规律第二问用带问号的横括号连接相邻数点', () => sequenceNeighborGap(browser));
   await t.test('数学书架和长度专项保留独立草稿、追问和换题复测', () => focusedLength(browser));
   await t.test('窄屏可按板块混练、按具体问法续答', () => focusedCatalog(browser));
+  await t.test('六个真题考法各自只在所属题型下提供入口', () => examPracticeMenu(browser));
   await t.test('专项菜单下能编除法题、分步做算式、继续数位练习', () => focusedSkills(browser));
   await t.test('综合入口按真题考法出题并保存竖式、列式和配对的作答', () => examPractice(browser));
   await t.test('旧版综合进度备份后续做当前题，未显示的拓展题重新排入真题组', () => examMigration(browser));
@@ -1404,6 +1406,59 @@ async function stoneGroups(browser) {
   assert.equal(await browser.evaluate(() => Boolean(document.querySelector('[data-tone="remainder"]'))), false);
 }
 
+async function paperAngleGuide(browser) {
+  for (const [kind, width, relation] of [[0, 914, '直角里面'], [1, 320, '与另一边重合'], [2, 320, '直角外面']]) {
+    const id = `angle:param-v1:paper-angle:${kind}-1`;
+    const question = bank.getQuestion(id);
+    const visual = () => browser.evaluate(({ vertex, secondSide }) => {
+      const canvas = document.querySelector('canvas[data-paper-angle-stage]');
+      const ctx = canvas.getContext('2d');
+      const sample = ([x, y]) => ctx.getImageData((16 + x * 31) * 2, (16 + y * 31) * 2, 1, 1).data[3];
+      return {
+        stage: canvas.dataset.paperAngleStage,
+        marked: [...document.querySelectorAll('[data-paper-angle-order][data-highlighted]')].map(part => part.dataset.paperAngleOrder),
+        vertex: sample(vertex),
+        side1: sample([vertex[0] + 1, vertex[1]]),
+        side2: sample(vertex.map((coord, index) => coord + secondSide[index] / 2))
+      };
+    }, question.diagram);
+    await browser.seed(id, width);
+    const original = await visual();
+    assert.deepEqual(original, { stage: 'question', marked: [], vertex: 255, side1: original.side1, side2: original.side2 });
+    assert.ok(original.side1 < 255 && original.side2 < 255);
+    if (kind === 2) await submit(browser, ['锐角'], true);
+    else await click(browser, '[data-action="request-review"]');
+    await until(browser, state => state.title === '找顶点' && state.review?.questionId === id, '没有先演示给定的顶点');
+    assert.deepEqual(await visual(), { ...original, stage: '0', marked: ['0'] });
+    await click(browser, '#seat-confirm');
+    await until(browser, state => state.title === '画第一条边', '没有演示第一条边');
+    assert.deepEqual(await visual(), { ...original, stage: '1', marked: ['1'], side1: 255 });
+    if (kind === 2) {
+      await browser.reload();
+      const restored = await until(browser, state => state.title === '画第一条边', '刷新后没有恢复第一条边');
+      assert.equal(restored.valid, true);
+      assert.equal(restored.overflow, false);
+      await click(browser, '#walkthrough-back');
+      await until(browser, state => state.title === '找顶点', '不能退回到顶点');
+      assert.deepEqual(await visual(), { ...original, stage: '0', marked: ['0'] });
+      await click(browser, '#seat-confirm');
+    }
+    await click(browser, '#seat-confirm');
+    await until(browser, state => state.title === '添第二条边', '没有演示第二条边');
+    assert.deepEqual(await visual(), { ...original, stage: '2', marked: ['2'], side1: 255, side2: 255 });
+    await click(browser, '#seat-confirm');
+    await until(browser, state => state.review?.current?.stepId === 'paper-angle-aperture', '演示后没有进入开口比较');
+    assert.equal((await visual()).stage, '3');
+    await submit(browser, [relation]);
+    await until(browser, state => state.review?.current?.stepId === 'retry', '没有回到角的种类');
+    await submit(browser, [question.fields[0].expected]);
+    const retest = await until(browser, state => state.original && state.title === '换题复测' && state.id !== id, '没有换题复测');
+    assert.equal(bank.getQuestion(retest.id).form, 'paper-angle');
+    assert.equal(retest.valid, true);
+    assert.equal((await visual()).stage, 'question');
+  }
+}
+
 async function angleRelationAnswers(browser) {
   for (const [width, id, correct] of [[960, 'angle:right-60', '和直角一样大'], [320, 'angle:acute-60', '比直角小']]) {
     await browser.seed(id, width);
@@ -2044,7 +2099,7 @@ async function focusedLength(browser) {
     return groups.length && { size: groups.length, sections: document.querySelectorAll('#assessment .card > section').length,
       fits: document.documentElement.scrollWidth <= innerWidth + 1 };
   }), '专项练习菜单未显示');
-  assert.deepEqual({ size: menu.size, sections: menu.sections }, { size: 7, sections: 2 });
+  assert.deepEqual({ size: menu.size, sections: menu.sections }, { size: 7, sections: 1 });
   assert.ok(menu.fits, '窄屏专项菜单不应横向溢出');
   await expandPracticeType(browser, '测量与图形', 'ruler');
   await click(browser, formLink);
@@ -2092,6 +2147,30 @@ async function expandPracticeType(browser, section, type) {
   for (const selector of [`.practice-library [data-group="${section}"]`, `[data-practice-type="${type}"]`]) {
     const open = await browser.evaluate(selector => document.querySelector(selector).open, selector);
     if (!open) await click(browser, `${selector} > summary`);
+  }
+}
+
+async function examPracticeMenu(browser) {
+  const topics = [
+    ['计算', 'carry', 'written-column'],
+    ['计算', 'borrow', 'written-column'],
+    ['解决问题', 'array', 'write-array-expression'],
+    ['搭配与观察', 'view', 'match-perspectives'],
+    ['测量与图形', 'ruler', 'paper-segment'],
+    ['测量与图形', 'angle', 'paper-angle']
+  ];
+  for (const [section, type, form] of topics) {
+    await expandPracticeType(browser, section, type);
+    const topic = `${type}/${form}`;
+    const href = `[href="#practice/${topic}"]`;
+    assert.equal(await browser.evaluate(selector => document.querySelectorAll(selector).length, href), 1);
+    await click(browser, `[data-practice-type="${type}"] ${href}`);
+    await untilPractice(browser, topic, state => {
+      const question = state.original && bank.getQuestion(state.id);
+      return question?.typeId === type && question.form === form;
+    }, `没有进入 ${topic}`);
+    await click(browser, '#practice-link');
+    await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '专项菜单未返回');
   }
 }
 

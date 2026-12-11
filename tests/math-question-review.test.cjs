@@ -663,6 +663,7 @@ test('综合练习的所有问法都可以追问、提示后重答并换题复�
     if (review.isFlagRoadTrial(trial)) {
       for (const step of review.stepsFor(trial).filter(item => item.flagRoadExample)) answer(trial, step.id, correct);
     }
+    if (review.isPaperAngleTrial(trial)) while (review.moveWalkthrough(trial, 1)) {}
     const first = protocol.available(trial)[0];
     assert.ok(first && first.id !== 'retry', id);
     assert.ok(protocol.select(trial, first.id, 'local'), id);
@@ -674,7 +675,7 @@ test('综合练习的所有问法都可以追问、提示后重答并换题复�
       correct(next).forEach((value, index) => assert.ok(protocol.update(trial, index, value), id));
       assert.ok(protocol.complete(trial), id);
     }
-    if (review.isAgeTrial(trial)) assert.equal(protocol.walkthroughFrame(trial), null, id);
+    if (review.isAgeTrial(trial) || review.isPaperAngleTrial(trial)) assert.equal(protocol.walkthroughFrame(trial), null, id);
     else assert.ok(protocol.walkthroughFrame(trial), id);
     assert.ok(model.validData(roundTrip(state)), id);
     assert.notEqual(finishAfterGuidance(protocol, records, now), null, id);
@@ -1049,6 +1050,7 @@ test('每个生成问法可从原题错答完成纯独立追问和原题重答',
       if (question.scenario) continue;
       const records = review.empty();
       const trial = records.current = review.startForQuestion(question.id, wrong(question), now);
+      if (review.isPaperAngleTrial(trial)) while (review.moveWalkthrough(trial, 1)) {}
       const limit = review.stepsFor(trial).length;
       let index = 0;
       while (!review.evaluate(trial)) {

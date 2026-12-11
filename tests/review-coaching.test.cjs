@@ -52,6 +52,7 @@ test('所有数学题型和问法可在某一步失误后生成可完成的提�
         assert.equal(mathStep(protocol, trial, correctMath).id, step.id);
       }
     }
+    if (review.isPaperAngleTrial(trial)) while (review.moveWalkthrough(trial, 1)) {}
     const first = mathStep(protocol, trial, wrongMath);
     if (review.isAgeTrial(trial)) {
       assert.ok(first.hint && first.expression, q.id);

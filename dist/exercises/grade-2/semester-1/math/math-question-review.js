@@ -21,6 +21,7 @@
   const examVersion = 14;
   const digitCardsVersion = 15;
   const digitColumnsVersion = 16;
+  const paperAngleVersion = 17;
   const departureRewindLimit = 60;
   const isAnimalQuestion = question => question?.form === 'two-and-four-legs';
   const isRectangleQuestion = question => question?.form === 'rectangles-on-grid';
@@ -34,8 +35,11 @@
   const isDigitCardsQuestion = question => question?.form === 'two-digit-numbers' && question.parameters?.length === 3;
   const isDigitColumnsTrial = trial => trial.version === digitColumnsVersion;
   const isDigitCardsTrial = trial => trial.version === digitCardsVersion || isDigitColumnsTrial(trial);
+  const isPaperAngleQuestion = question => question?.exam?.kind === 'paper-angle';
+  const isPaperAngleTrial = trial => trial.version === paperAngleVersion;
+  const isExamTrial = trial => trial.version === examVersion || isPaperAngleTrial(trial);
   const isGuidedTrial = trial => [guidedVersion, rectangleVersion, allocationVersion, flagRoadVersion, segmentCountVersion,
-    lanternVersion, examVersion, digitCardsVersion, digitColumnsVersion].includes(trial.version);
+    lanternVersion, examVersion, digitCardsVersion, digitColumnsVersion, paperAngleVersion].includes(trial.version);
   const isTreeTrial = trial => trial.version === version || trial.version === animalVersion || isGuidedTrial(trial);
   const guidesOriginal = trial => isDifferenceTrial(trial) || isGuidedTrial(trial);
   const empty = () => ({ current: null, history: [] });
@@ -56,7 +60,7 @@
 
   function startForQuestion(questionId, original, now = new Date().toISOString(), trigger) {
     const question = bank.getQuestion(questionId);
-    const reviewVersion = question.exam ? examVersion :
+    const reviewVersion = isPaperAngleQuestion(question) ? paperAngleVersion : question.exam ? examVersion :
       isAgeQuestion(question) ? ageVersion : difference.supports(question) ? difference.version : isAnimalQuestion(question) ? animalVersion :
       isRectangleQuestion(question) ? rectangleVersion : guidance.allocationFor(question) ? allocationVersion :
         isFlagRoadQuestion(question) ? flagRoadVersion : isSegmentCountQuestion(question) ? segmentCountVersion :
@@ -103,8 +107,8 @@
     if (isAgeTrial(trial)) return guidance.agePractice(question).steps;
     if (isDigitCardsTrial(trial)) return digitCardSteps(question, isDigitColumnsTrial(trial));
     const offset = [...question.id].reduce((sum, char) => sum + char.charCodeAt(0), 0);
-    const legacy = isDifferenceTrial(trial) || trial.version === examVersion ? [] : probes.steps(question, Math.min(trial.version, 3));
-    const steps = trial.version === examVersion ? exam.reviewSteps(question) : isDifferenceTrial(trial) ? difference.steps(question) :
+    const legacy = isDifferenceTrial(trial) || isExamTrial(trial) ? [] : probes.steps(question, Math.min(trial.version, 3));
+    const steps = isExamTrial(trial) ? exam.reviewSteps(question, { angleDemonstrated: isPaperAngleTrial(trial) }) : isDifferenceTrial(trial) ? difference.steps(question) :
       isTreeTrial(trial) ? tree.build(question, legacy, {
         replacementProbes: trial.version === animalVersion,
         lanternExample: trial.version === lanternVersion
@@ -160,7 +164,7 @@
   }
 
   function available(trial) {
-    if (trial.current || evaluate(trial)) return [];
+    if (trial.current || (isPaperAngleTrial(trial) && walkthroughFrame(trial)) || evaluate(trial)) return [];
     const steps = stepsFor(trial);
     if (isAgeTrial(trial) || isFlagRoadTrial(trial) || isDigitCardsTrial(trial) || trial.version === segmentCountVersion) {
       const passed = new Set(trial.attempts.filter(attempt => attempt.correct.every(Boolean)).map(attempt => attempt.stepId));
@@ -251,13 +255,14 @@
         (finished ? !timestamp(trial.finishedAt) : trial.finishedAt !== null) || !Array.isArray(trial.attempts)) return false;
     const question = questionFor(trial);
     const help = trial.trigger === 'help';
-    if (!question || Boolean(question.exam) !== (trial.version === examVersion) ||
+    if (!question || Boolean(question.exam) !== isExamTrial(trial) ||
         ![1, 3, version, guidedVersion, examVersion, ...(question.flagGroups ? [2] : []),
       ...(isRectangleQuestion(question) ? [rectangleVersion] : []),
       ...(isAgeQuestion(question) ? [ageVersion] : []),
       ...(isFlagRoadQuestion(question) ? [flagRoadVersion] : []),
       ...(isSegmentCountQuestion(question) ? [segmentCountVersion] : []),
       ...(question.lanternColors ? [lanternVersion] : []),
+      ...(isPaperAngleQuestion(question) ? [paperAngleVersion] : []),
       ...(isDigitCardsQuestion(question) ? [digitCardsVersion, digitColumnsVersion] : []),
       ...(guidance.allocationFor(question) ? [allocationVersion] : []),
       ...(isAnimalQuestion(question) ? [animalVersion] : []), ...(difference.supports(question) ? [difference.version] : [])]
@@ -267,6 +272,13 @@
         !trial.original.every((answer, index) => validValue(question.fields[index], answer) && (help || filled(answer))) ||
         (!help && question.fields.every((field, index) => fieldCorrect(field, trial.original[index])))) return false;
     const replay = { ...startForQuestion(question.id, trial.original, trial.startedAt, trial.trigger), version: trial.version };
+    if (isPaperAngleTrial(trial)) {
+      const length = exam.paperAngleFrames(question).length;
+      const index = trial.walkthrough === undefined ? 0 : trial.walkthrough;
+      if (!Number.isInteger(index) || index < 0 || index > length ||
+          ((trial.current || trial.attempts.length || trial.coaching || finished) && index !== length)) return false;
+      replay.walkthrough = trial.walkthrough;
+    }
     const validAttempt = (attempt, submitted) => {
       if (!exists(attempt) || !select(replay, attempt.stepId, attempt.source)) return false;
       if (attempt.rewindMinutes !== undefined && (submitted || !updateDepartureRewind(replay, attempt.rewindMinutes))) return false;
@@ -277,7 +289,7 @@
     };
     for (const attempt of trial.attempts) if (!validAttempt(attempt, true)) return false;
     const finding = evaluate(replay);
-    if (trial.walkthrough !== undefined) {
+    if (trial.walkthrough !== undefined && !isPaperAngleTrial(trial)) {
       const length = walkthroughFor(trial, question).length;
       if (!length || !finding || trial.current || !Number.isInteger(trial.walkthrough) ||
           trial.walkthrough < 0 || trial.walkthrough > length ||
@@ -327,6 +339,7 @@
   }
   function walkthroughFor(trial, question) {
     if (isAgeTrial(trial)) return [];
+    if (isPaperAngleTrial(trial)) return exam.paperAngleFrames(question);
     if (isDigitCardsTrial(trial)) {
       const counts = digitCardSteps(question).filter(step => step.cards?.tens).map(step => step.cards.eligible.length);
       return [{ title: '把各组合起来', equation: `${counts.join(' ＋ ')} ＝ ${question.fields[0].expected}（个）`,
@@ -342,16 +355,18 @@
 
   function walkthroughFrame(trial) {
     if (trial.current || trial.coaching) return null;
-    const finding = evaluate(trial);
-    if (!finding) return null;
+    const paperAngle = isPaperAngleTrial(trial);
+    const finding = paperAngle ? null : evaluate(trial);
+    if (!paperAngle && !finding) return null;
     const frames = walkthroughFor(trial, questionFor(trial));
     if (!frames.length) return null;
     const start = {
       'age-gap-in-one-year': 1, 'age-extra-parts': 2, 'age-gap-as-parts': 2,
       'age-one-part': 3, 'age-target-quantity': 4, 'age-elapsed-years': 4
     };
-    const shortcut = finding.stepId === 'retry' && trial.attempts.length === 2 && trial.attempts[0].stepId === 'age-target-quantity';
-    const index = trial.walkthrough ?? (shortcut ? 4 : start[finding.stepId] ?? 0);
+    const stepId = finding?.stepId;
+    const shortcut = stepId === 'retry' && trial.attempts.length === 2 && trial.attempts[0].stepId === 'age-target-quantity';
+    const index = trial.walkthrough ?? (shortcut ? 4 : start[stepId] ?? 0);
     const frame = frames[index];
     return frame ? { ...frame, index, count: frames.length } : null;
   }
@@ -376,6 +391,6 @@
 
   return Object.freeze({ empty, questionFor, startForQuestion, stepsFor, evaluate, available, select, update, complete, finish,
     requestContext, validData, coachingFor, diagnosticStep, walkthroughFrame, moveWalkthrough, isAgeTrial, isFlagRoadTrial, isDigitCardsTrial,
-    isDigitColumnsTrial, chooseDigitTens,
+    isDigitColumnsTrial, chooseDigitTens, isPaperAngleTrial,
     updateDepartureRewind, departureRewindLimit, registeredTypes: tree.registeredTypes });
 });

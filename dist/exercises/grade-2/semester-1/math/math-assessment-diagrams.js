@@ -607,6 +607,43 @@
         line(ctx, [x(known), 20], [x(known), 30]);
       }
     },
+    'paper-angle-grid': {
+      label: ({ stage }) => ['方格中的顶点已高亮', '从顶点向右画出的第一条边已高亮',
+        '从同一个顶点画出的第二条边已高亮', '画出的两条边和用虚线标出的直角参考边'][stage] ?? '有一个给定顶点的方格纸',
+      size: [280, 186],
+      paint(ctx, { vertex, secondSide, stage }, style) {
+        const point = ([column, row]) => [16 + column * 31, 16 + row * 31];
+        const [column, row] = vertex;
+        const start = point(vertex);
+        const focus = style.getPropertyValue('--project-focus').trim();
+        const ink = ctx.strokeStyle;
+        ctx.save();
+        ctx.globalAlpha = .38;
+        ctx.strokeStyle = style.getPropertyValue('--project-muted').trim();
+        for (let y = 0; y <= 5; y++) line(ctx, point([0, y]), point([8, y]), 1);
+        for (let x = 0; x <= 8; x++) line(ctx, point([x, 0]), point([x, 5]), 1);
+        ctx.restore();
+        if (stage === 3) {
+          ctx.strokeStyle = style.getPropertyValue('--project-muted').trim();
+          ctx.setLineDash([5, 4]);
+          line(ctx, start, point([column, .35]), 2);
+          ctx.setLineDash([]);
+          const [x, y] = start;
+          line(ctx, [x, y - 13], [x + 13, y - 13], 1.5);
+          line(ctx, [x + 13, y - 13], [x + 13, y], 1.5);
+        }
+        if (stage >= 1) {
+          ctx.strokeStyle = stage === 1 ? focus : ink;
+          line(ctx, start, point([column + 3, row]), 3.5);
+        }
+        if (stage >= 2) {
+          ctx.strokeStyle = focus;
+          line(ctx, start, point([column + secondSide[0], row + secondSide[1]]), 3.5);
+        }
+        ctx.fillStyle = stage === 0 ? focus : ink;
+        circle(ctx, start, stage === 0 ? 6 : 4.5, true);
+      }
+    },
     'review-grid': {
       label({ rows, columns, highlight, markRightAngles }) {
         if (markRightAngles) return `用 ${columns} 个正方形拼成的长方形外框，四个直角已高亮`;
@@ -1569,6 +1606,7 @@
     canvas.className = diagram.kind === 'clock' ? 'diagram face' : 'diagram';
     canvas.classList.toggle('cake-overview', diagram.kind === 'review-cake');
     if (diagram.kind === 'review-clock-reading') canvas.dataset.clockHand = diagram.focus;
+    if (diagram.kind === 'paper-angle-grid') canvas.dataset.paperAngleStage = diagram.stage ?? 'question';
     if (diagram.kind === 'polygon' && diagram.focus) canvas.dataset.segmentFocus = diagram.focus;
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', label);

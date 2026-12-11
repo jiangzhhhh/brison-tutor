@@ -25,6 +25,7 @@ test('六种真题作答形式按各格评分，追问选择可恢复', () => {
     assert.equal(model.grade(question, wrong), 'wrong', id);
     assert.equal(model.grade(question, correct.map((value, index) => index ? value : '')), 'blank', id);
     const trial = review.startForQuestion(id, wrong, '2026-12-11T00:00:00.000Z');
+    while (review.moveWalkthrough(trial, 1)) {}
     const available = review.available(trial);
     assert.deepEqual(available.map(step => step.id), next, id);
     assert.equal(review.select(trial, next[0], 'local'), true, id);
@@ -34,6 +35,27 @@ test('六种真题作答形式按各格评分，追问选择可恢复', () => {
     assert.equal(review.complete(resumed), true, id);
     assert.equal(review.validData({ current: resumed, history: [] }), true, id);
   }
+});
+
+test('画角提示依次给出顶点和两条边，旧版追问仍可恢复', () => {
+  for (const [kind, side] of [[0, [2, -2]], [1, [0, -3]], [2, [-2, -2]]]) {
+    const id = `angle:param-v1:paper-angle:${kind}-1`;
+    const question = bank.getQuestion(id);
+    assert.deepEqual(question.diagram.vertex, [4, 4]);
+    assert.deepEqual(question.diagram.secondSide, side);
+    const trial = review.startForQuestion(id, [''], undefined, 'help');
+    for (const stage of [0, 1, 2]) {
+      assert.deepEqual(review.available(trial), []);
+      assert.equal(review.walkthroughFrame(trial).paperAngleStage, stage);
+      assert.ok(review.validData({ current: JSON.parse(JSON.stringify(trial)), history: [] }));
+      assert.ok(review.moveWalkthrough(trial, 1));
+    }
+    assert.deepEqual(review.available(trial).map(step => step.id), ['paper-angle-aperture']);
+  }
+  const old = { ...review.startForQuestion(examples[5][0], [''], undefined, 'help'), version: 14 };
+  assert.ok(review.select(old, 'paper-angle-aperture', 'local'));
+  assert.ok(review.update(old, 0, '直角里面'));
+  assert.ok(review.validData({ current: old, history: [] }));
 });
 
 test('同一积木立体图的前、左、右视图按观察者视角配对', () => {

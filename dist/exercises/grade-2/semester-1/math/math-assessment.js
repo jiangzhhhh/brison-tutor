@@ -135,7 +135,13 @@
   }
 
   function questionText(question) {
-    const prompt = escape(question.prompt).replace(/[○□]/g, '<span class="question-blank" role="img" aria-label="待填空格"></span>');
+    let prompt = escape(question.prompt).replace(/[○□]/g, '<span class="question-blank" role="img" aria-label="待填空格"></span>');
+    if (question.exam?.kind === 'paper-angle') {
+      question.exam.instructions.forEach((part, index) => {
+        const text = escape(part);
+        prompt = prompt.replace(text, `<span data-paper-angle-order="${index}">${text}</span>`);
+      });
+    }
     return `<p class="question" data-pinyin>${prompt}</p>${question.diagram ? '<div data-diagram></div>' : ''}`;
   }
 
@@ -195,16 +201,7 @@
       <summary data-pinyin>${escape(section.title)}</summary>
       <div class="practice-section-action">${randomLink(section, '本板块随机练')}</div>
       <ul class="rows">${section.types.map(typeRow).join('')}</ul></details>`).join('');
-    const examLinks = [
-      ['carry/written-column', '进位加法竖式'],
-      ['borrow/written-column', '退位减法竖式'],
-      ['array/write-array-expression', '看图列式'],
-      ['view/match-perspectives', '视图配对'],
-      ['ruler/paper-segment', '纸上画线段'],
-      ['angle/paper-angle', '纸上画角']
-    ].map(([id, title]) => link(title, practiceHash(id))).join('');
     mount(card(`${heading('专项练习')}
-      <section class="practice-library"><h3 data-pinyin>真题常见考法</h3><div class="actions">${examLinks}</div></section>
       <section class="practice-library"><h3 data-pinyin>按范围随机练</h3>${library}</section>
       <div class="actions"><a class="primary route-link" href="#">${pinyin('继续综合练习')}</a></div>`), true);
     for (const disclosure of app.querySelectorAll('.practice-library details')) {
@@ -666,7 +663,17 @@
     const frame = protocol.walkthroughFrame?.(trial);
     const showingHint = Boolean(frame || trial.coaching);
     const scene = app.querySelector('.seat-scene');
-    if (showingHint && trial.trigger !== 'help' && !scene.querySelector('.exam-paper-guide')) {
+    const paperAngle = protocol === questionReview && questionReview.isPaperAngleTrial(trial);
+    if (paperAngle) {
+      const stage = frame?.paperAngleStage ?? (active?.id === 'paper-angle-aperture' ? 3 : 2);
+      if (scene.querySelector('canvas')?.dataset.paperAngleStage !== String(stage)) {
+        draw(scene, { diagram: { ...question.diagram, stage } });
+      }
+      for (const part of scene.querySelectorAll('[data-paper-angle-order]')) {
+        part.toggleAttribute('data-highlighted', Number(part.dataset.paperAngleOrder) === Math.min(stage, 2));
+      }
+    }
+    if (!paperAngle && showingHint && trial.trigger !== 'help' && !scene.querySelector('.exam-paper-guide')) {
       const guide = examUI.renderPromptSupport(question);
       if (guide) {
         scene.insertAdjacentHTML('beforeend', guide);
@@ -847,11 +854,11 @@
     const category = protocol === seatReview ? 'seat-review' : 'question-review';
     const reviewLog = entry => logAgent({ question: trial.questionId, reviewMode: adaptive ? 'adaptive' : 'standalone',
       trigger: trial.trigger, ...entry });
+    if (protocol.walkthroughFrame?.(trial)) {
+      renderReview(records, protocol);
+      return;
+    }
     if (protocol.evaluate(trial)) {
-      if (protocol.walkthroughFrame?.(trial)) {
-        renderReview(records, protocol);
-        return;
-      }
       if (!trial.coaching) {
         const next = coaching.start(protocol.coachingFor(trial));
         if (next) {

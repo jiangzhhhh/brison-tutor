@@ -62,16 +62,25 @@
         '线段长度（厘米）', { exam: { kind: 'paper-segment' }, diagram: { kind: 'review-ruler', known: 0, fromRight: false } });
     }, false, '按给定长度在纸上画线段');
 
-    add('angle', 'paper-angle', [range(0, 2), bits], (kind, hasRay) => {
+    add('angle', 'paper-angle', [range(0, 2), bits], (kind, position) => {
       const relation = angleDescriptions[kind];
       const name = angleNames[kind];
-      const instruction = hasRay ? '在纸上先画一个点和一条从这个点出发的边，再添上另一条边，' : '在纸上先点出一个顶点，再从这个顶点画出两条边，';
-      return item(`${instruction}画一个${relation}的角。你要画的是哪种角？`,
+      const instructions = ['以方格里的点为顶点', '先画一条边', `再添一条边，画一个${relation}的角`];
+      return item(`${instructions.join('，')}。你画的是哪种角？`,
         [{ label: '角的种类', expected: name, options: angleNames }],
         `两条边从同一个顶点出发。${name}的张开大小${relation}，可以用三角尺的直角比一比。`,
-        { exam: { kind: 'paper-angle', degrees: [45, 90, 135][kind] },
-          diagram: { kind: 'review-grid', rows: 3, columns: 6 } });
+        { exam: { kind: 'paper-angle', degrees: [45, 90, 135][kind], instructions },
+          diagram: { kind: 'paper-angle-grid', vertex: [3 + position, 4], secondSide: [[2, -2], [0, -3], [-2, -2]][kind] } });
     }, false, '以给出的关系在纸上画角');
+  }
+
+  function paperAngleFrames(question) {
+    const direction = ['斜着向右上方', '竖直向上', '斜着向左上方'][question.parameters[0]];
+    return [
+      { title: '找顶点', why: '方格里的圆点就是顶点，两条边都从这里出发。' },
+      { title: '画第一条边', why: '从这个点向右画一条边。' },
+      { title: '添第二条边', why: `从同一个点${direction}画第二条边。`, nextLabel: '试一试' }
+    ].map((frame, paperAngleStage) => ({ ...frame, paperAngleStage }));
   }
 
   const number = (id, title, prompt, expected, targets, hint, requires) =>
@@ -79,7 +88,7 @@
   const choose = (id, title, prompt, expected, options, targets, hint, requires) =>
     ({ id, title, prompt, fields: [{ label: '选择答案', expected, options }], targets, hint, requires });
 
-  function reviewSteps(question) {
+  function reviewSteps(question, { angleDemonstrated = false } = {}) {
     const { exam, fields, parameters } = question;
     if (exam.kind === 'vertical') {
       const { top, bottom, operator } = exam;
@@ -123,12 +132,14 @@
           exampleLength, [0], '从 0 开始，沿尺数相邻整厘米刻度之间的间隔。', ['paper-segment-operation'])
       ];
     }
-    return [
-      choose('paper-angle-aperture', '用直角判断张开大小', '检查你要画的角。让一条边和三角尺直角的一条边对齐，另一条边会落在哪里？',
-        ['直角里面', '与另一边重合', '直角外面'][parameters[0]], ['直角里面', '与另一边重合', '直角外面'],
-        [0], '先让角的顶点重合，再对齐一条边，只看另一条边的位置。')
-    ];
+    const angle = choose('paper-angle-aperture', '用直角判断张开大小', angleDemonstrated ?
+      '图中的横边和虚线组成一个直角。刚添上的第二条边，在这个直角的里面、外面，还是和虚线重合？' :
+      '检查你要画的角。让一条边和三角尺直角的一条边对齐，另一条边会落在哪里？',
+      ['直角里面', '与另一边重合', '直角外面'][parameters[0]], ['直角里面', '与另一边重合', '直角外面'],
+      [0], '先让角的顶点重合，再对齐一条边，只看另一条边的位置。');
+    if (angleDemonstrated) angle.fields[0].optionLabels = { 与另一边重合: '与虚线重合' };
+    return [angle];
   }
 
-  return Object.freeze({ register, reviewSteps });
+  return Object.freeze({ register, reviewSteps, paperAngleFrames });
 });
