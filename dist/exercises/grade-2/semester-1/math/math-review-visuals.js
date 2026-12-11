@@ -280,7 +280,10 @@
       if (q.form === 'equal-target-around-ten') return pairBars(10, c ? 10 + b : 10 - b, ['先按 10 颗', '每串实际']);
       if (q.form === 'round-to-ten-product') return pairBars(10, a, ['先按 10 颗', '每组实际']);
       if (q.form === 'nearby-product') return grouped(1, a, '一组');
-      return facts(q, ['位置', '读数']);
+      if (q.form === 'reversed-digit-difference') {
+        const [ones, tens, offset] = q.parameters;
+        return table(['十位', '个位'], [tens + offset, ones]);
+      }
     },
     'minimum-needed': (q, capacity, full, remainder, scenario) => {
       if (q.form === 'add-capacity') return addedCapacity(capacity, full, remainder, Boolean(scenario));
@@ -519,9 +522,9 @@
     'select-conditions/table-row': color
   };
 
-  function clockPosition(option) {
+  function clockPosition(option, question) {
     const range = /^(\d+) 到 (\d+) 之间$/.exec(option);
-    if (range) return { kind: 'clock-position', from: Number(range[1]), range: true };
+    if (range) return { kind: 'clock-position', from: Number(range[1]), range: true, minute: question.parameters[1] * 5 };
     const exact = /^(正好)?指 (\d+)$/.exec(option);
     if (exact) return { kind: 'clock-position', from: Number(exact[2]), short: Boolean(exact[1]) };
   }

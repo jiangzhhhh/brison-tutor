@@ -129,23 +129,32 @@
       }
       ctx.stroke();
     },
-    'clock-position'(ctx, { from, range, short }, accent) {
+    'clock-position'(ctx, { from, range, short, minute = 0 }, accent) {
       circle(ctx, optionCentre, 36);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = '11px system-ui, sans-serif';
       for (let hour = 1; hour <= 12; hour++) ctx.fillText(String(hour), ...polar(optionCentre, hour * 30, 29));
-      if (range) {
-        const start = (from * 30 - 90) * Math.PI / 180;
+      const shortHand = range || short;
+      const hourDegrees = from * 30;
+      if (shortHand) {
+        // 刚过整点时，区间和整点的短针很接近，用弧线和圆点区分。
+        ctx.save();
+        ctx.fillStyle = accent;
         ctx.strokeStyle = accent;
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.arc(...optionCentre, 20, start, start + Math.PI / 6);
-        ctx.stroke();
-      } else {
-        circle(ctx, optionCentre, 3, true);
-        arrow(ctx, optionCentre, from * 30, short ? 14 : 22);
+        if (range) {
+          const start = (hourDegrees - 90) * Math.PI / 180;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(...optionCentre, 22, start, start + Math.PI / 6);
+          ctx.stroke();
+        } else {
+          circle(ctx, polar(optionCentre, hourDegrees, 22), 1.8, true);
+        }
+        ctx.restore();
       }
+      line(ctx, optionCentre, polar(optionCentre, hourDegrees + minute * .5, shortHand ? 17 : 23), shortHand ? 4 : 2.5);
+      circle(ctx, optionCentre, 3, true);
     },
     color(ctx, { name }) {
       ctx.fillStyle = { red: '#be4642', yellow: '#e6ba3b', blue: '#3b75b7', green: '#448156' }[name];
@@ -437,12 +446,15 @@
       }
     },
     polygon: {
-      label: ({ sides, diagonals, focus }) => focus === 'outside' ? `图形外轮廓已高亮，从 1 编号到 ${sides}` :
-        focus === 'inside' ? `图形内部线段已高亮，从 1 编号到 ${diagonals}` : '由线段围成的图形',
+      label({ sides, diagonals, focus, showNumbers = true }) {
+        if (focus === 'outside') return showNumbers ? `图形外轮廓已高亮，从 1 编号到 ${sides}` : '图形外轮廓已高亮';
+        if (focus === 'inside') return showNumbers ? `图形内部线段已高亮，从 1 编号到 ${diagonals}` : '图形内部线段已高亮';
+        return '由线段围成的图形';
+      },
       size: [260, 160],
-      paint(ctx, { sides, tilt, diagonals = 0, focus }, style) {
+      paint(ctx, { sides, tilt, diagonals = 0, focus, showNumbers = true }, style) {
         const centre = [130, 78];
-        const vertex = index => polar(centre, tilt * 15 + index * 360 / sides, focus ? 56 : 65);
+        const vertex = index => polar(centre, tilt * 15 + index * 360 / sides, focus && showNumbers ? 56 : 65);
         const inside = Array.from({ length: diagonals }, (_, index) => [vertex(0), vertex(index + 2)]);
         if (focus) {
           const outer = focus === 'outside';
@@ -457,6 +469,7 @@
           const surface = style.getPropertyValue('--project-surface').trim();
           ctx.strokeStyle = accent;
           for (const edge of highlighted) line(ctx, ...edge, 2.7);
+          if (!showNumbers) return;
           ctx.font = '650 11px system-ui, sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
@@ -1437,6 +1450,7 @@
     if (!branches) return figure;
 
     const root = node('p', 'review-label-root', `从 ${sourceBox + 1} 号盒里摸一次`);
+    root.dataset.sourceBox = sourceBox;
     const tree = node('ul', 'review-label-branches');
     const symbols = { 苹果: '🍎', 梨: '🍐', 红球: '●', 蓝球: '◆' };
     function pictures(contents) {

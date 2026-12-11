@@ -121,6 +121,68 @@ test('跳过队列最后一题后仍能保存并补充新题', () => {
   assert.ok(model.validData(restored));
 });
 
+test('做错几道题后连续跳过会轮换题型，重新作答后可继续复测', () => {
+  let state = model.emptyState();
+  const round = state.draft = model.startStream(null, [], options);
+  const wrongIds = ['ruler:param-v1:offset-mark:3-9', 'carry:param-v1:exact-ten:12-18'];
+  const wrongAnswer = field => field.options?.find(option => option !== field.expected) ?? String(Number(field.expected) + 1);
+  round.questionIds = wrongIds.slice();
+  for (const id of wrongIds) {
+    round.answers[id] = bank.getQuestion(id).fields.map(wrongAnswer);
+    assert.ok(model.confirmAdaptive(round));
+    const records = model.pendingReview(round);
+    const trial = records.current;
+    while (!review.evaluate(trial)) {
+      const step = review.available(trial)[0];
+      assert.ok(review.select(trial, step.id, 'local'));
+      step.fields.forEach((field, index) => assert.ok(review.update(trial, index,
+        index === 0 ? wrongAnswer(field) : String(field.expected))));
+      assert.ok(review.complete(trial));
+    }
+    assert.ok(finishAfterGuidance(review, records, end));
+  }
+  assert.ok(model.scheduleReviewRetest(state, round.adaptive.questionReview.history.at(-1), options));
+
+  const advance = () => {
+    const { draft, history } = state;
+    model.refillAdaptive(draft, history, options);
+    const request = model.adaptiveRequest(draft, history, options);
+    model.applyAdaptivePlan(draft, request);
+    return request;
+  };
+  const form = id => {
+    const question = bank.getQuestion(id);
+    return `${question.typeId}:${bank.describeForm(question).form}`;
+  };
+  const shown = [];
+  const recommended = [];
+  advance();
+  for (let index = 0; index < 12; index++) {
+    const draft = state.draft;
+    shown.push(draft.questionIds[draft.current]);
+    assert.ok(model.deferQuestion(draft));
+    state = JSON.parse(JSON.stringify(state));
+    assert.ok(model.validData(state));
+    const request = advance();
+    const skippedForm = form(shown.at(-1));
+    if (wrongIds.some(id => form(id) === skippedForm)) {
+      for (const candidate of request.candidates.filter(item => form(item.id) === skippedForm)) {
+        if (model.applyRecommendation(structuredClone(state.draft), request, candidate.id)) recommended.push(candidate.id);
+      }
+    }
+  }
+
+  const forms = shown.map(form);
+  assert.equal(new Set(forms).size, forms.length, `跳过后重复出了同一问法：${forms.join('、')}`);
+  assert.deepEqual(recommended, [], 'Agent 也不能马上排回被跳过的复测');
+  assert.equal(model.practiceContext(state).total.wrong, wrongIds.length);
+  const next = state.draft.questionIds[state.draft.current];
+  state.draft.answers[next] = correct(next);
+  assert.ok(model.confirmAdaptive(state.draft));
+  const request = model.adaptiveRequest(state.draft, state.history, options);
+  assert.ok(request.candidates.some(item => item.reviewUse === 'same-form' && wrongIds.some(id => form(id) === form(item.id))));
+});
+
 test('回到上一题只撤回最近一次跳过，保留其他记录和已展示的下一题草稿', () => {
   const first = 'order:param-v1:grouped-subtract:7-7-1';
   const second = 'classification:param-v1:choose-rule:0-3-3';

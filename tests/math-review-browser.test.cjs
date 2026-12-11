@@ -32,7 +32,7 @@ async function waitFor(check, message, timeoutMs = 5000) {
   assert.fail(message);
 }
 
-async function startBrowser(t) {
+async function startBrowser(t, { mockAgent = false } = {}) {
   assert.ok(executable && existsSync(executable), '请安装 Chrome 或 Chromium，或将 CHROME_BIN 设为浏览器可执行文件路径。');
 
   const server = createServer(async (request, response) => {
@@ -150,6 +150,7 @@ async function startBrowser(t) {
   await command('Page.enable');
   await command('Runtime.enable');
   await command('Emulation.setEmulatedMedia', { features: [reducedMotion] });
+  if (mockAgent) await command('Page.addScriptToEvaluateOnNewDocument', { source: `(${installMathAgentFixture})()` });
   await load('Page.navigate', { url });
 
   let seededRounds = 0;
@@ -179,6 +180,8 @@ async function startBrowser(t) {
   });
   return {
     seed, evaluate,
+    reduceMotion: enabled => command('Emulation.setEmulatedMedia', { features: enabled ? [reducedMotion] :
+      [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }),
     async movePointer(type, point, touch) {
       const { x, y } = point;
       if (touch) {
@@ -203,6 +206,25 @@ async function startBrowser(t) {
       await waitForProgressSave();
       await load('Page.navigate', { url: new URL(path, url).href });
     }
+  };
+}
+
+function installMathAgentFixture() {
+  const http = window.fetch.bind(window);
+  const pending = window.mathAgentFixture = [];
+  const complete = payload => new Response(JSON.stringify({
+    choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(payload) } }]
+  }));
+  window.fetch = (url, options) => {
+    if (url !== 'https://api.deepseek.com/chat/completions') return http(url, options);
+    const input = JSON.parse(JSON.parse(options.body).messages[1].content);
+    const kind = input.global ? 'recommend' : input.turn ? 'guide' : input.seatDiagnostic !== undefined || input.total ? 'summary' : 'probe';
+    if (kind === 'probe') return Promise.resolve(complete({ stepId: input.candidates[0].id }));
+    if (kind === 'summary') return Promise.resolve(complete({ overview: '这次练了读尺子。', findings: [] }));
+    return new Promise((resolve, reject) => {
+      pending.push({ kind, input, reply: payload => resolve(complete(payload)) });
+      options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+    });
   };
 }
 
@@ -350,6 +372,331 @@ async function tables(browser, width, capacity = 5) {
   await finishReview(browser, id, '2');
 }
 
+test('数学题号旁反映 Agent 状态，本机书架配置可续用', {
+  timeout: 30000,
+  skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
+}, async t => {
+  const browser = await startBrowser(t, { mockAgent: true });
+  const readBadge = () => browser.evaluate(() => {
+    const badge = document.querySelector('.assessment-question-heading [role="img"]');
+    return { label: badge.getAttribute('aria-label'), symbol: getComputedStyle(badge, '::before').content };
+  });
+  const ready = { label: 'Agent 已就绪', symbol: '"✦"' };
+  await t.test('未配置显示本地图标，数学页读到配置后显示星星', async () => {
+    assert.equal((await readBadge()).symbol, '"▤"');
+    await browser.open('?api_key=test-preview-agent');
+    assert.deepEqual(await readBadge(), ready);
+    assert.equal(await browser.evaluate(() => new URL(location.href).searchParams.has('api_key')), false);
+  });
+  await t.test('从本机书架传入密钥，进入数学页和刷新后仍显示星星', async () => {
+    await browser.open('/index.html?api_key=test-shelf-agent');
+    assert.equal(await browser.evaluate(() => new URL(location.href).searchParams.has('api_key')), false);
+    await browser.open('/exercises/grade-2/semester-1/math/math-assessment.html');
+    assert.deepEqual(await readBadge(), ready);
+    await browser.reload();
+    assert.deepEqual(await readBadge(), ready);
+  });
+});
+
+test('综合练习由本地出题，Agent 仍可生成学习总结和追问引导', {
+  timeout: 30000,
+  skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
+}, async t => {
+  const browser = await startBrowser(t, { mockAgent: true });
+  const state = () => browser.evaluate(key => navigator.locks.request(key, { mode: 'shared' }, () =>
+    JSON.parse(localStorage.getItem(key)).data), key);
+  const request = kind => waitFor(() => browser.evaluate(kind => {
+    const requests = window.mathAgentFixture;
+    const index = requests.findIndex(item => item.kind === kind && !item.used);
+    return index === -1 ? null : { index, input: requests[index].input };
+  }, kind), `没有发出 ${kind} 请求`);
+  const reply = (index, payload) => browser.evaluate(({ index, payload }) => {
+    const item = window.mathAgentFixture[index];
+    item.used = true;
+    item.reply(payload);
+  }, { index, payload });
+  const enterStuckReview = async (first, { answers = ['0'], probe = ['0'], width = 320 } = {}) => {
+    await browser.evaluate(() => { if (location.hash) location.hash = ''; });
+    await browser.seed(first, width);
+    await submit(browser, answers, true);
+    await until(browser, item => item.review?.current, '没有显示本地诊断追问');
+    await submit(browser, probe);
+    await until(browser, item => item.walkthrough || item.title === '按提示试一次', '没有显示本地图解');
+    for (let step = 0; (await pageState(browser)).walkthrough; step++) {
+      assert.ok(step < 5);
+      await click(browser, '#seat-confirm');
+    }
+    assert.equal(await browser.evaluate(() => window.mathAgentFixture.some(item => item.kind === 'guide')), false);
+    await submit(browser, answers);
+    return request('guide');
+  };
+  await t.test('配置 Agent 后仍本地出题，跳过、撤销和学习总结可用', async () => {
+    const first = 'ruler:param-v1:offset-mark:3-9';
+    await browser.seed(first, 914);
+    await browser.open('?api_key=math-fixture');
+    const recommendationCount = () => browser.evaluate(() => window.mathAgentFixture.filter(item => item.kind === 'recommend').length);
+    const local = (await state()).draft.questionIds[1];
+    assert.ok(local);
+    assert.equal(await recommendationCount(), 0);
+    await submit(browser, ['6'], true);
+    await until(browser, item => item.id === local && item.original, '没有展示本地题');
+    const fallback = (await state()).draft.questionIds[2];
+    await click(browser, '[data-action="defer-question"]');
+    await until(browser, item => item.id === fallback && item.original, '跳过后没有显示本地题');
+    await click(browser, '[data-action="undo-skip"]');
+    await until(browser, item => item.id === local && item.original, '不能撤销跳过');
+    assert.equal(await recommendationCount(), 0);
+    await click(browser, '#learning-status-link');
+    await waitFor(() => browser.evaluate(() => {
+      const summary = document.querySelector('#practice-summary')?.cloneNode(true);
+      summary?.querySelectorAll('rt, rp').forEach(note => note.remove());
+      return summary?.textContent.includes('这次练了读尺子。');
+    }), '没有显示 Agent 生成的学习总结');
+    await click(browser, '#assessment a.primary.route-link');
+    await until(browser, item => item.id === local && item.original, '没有从学习情况恢复本地题');
+    assert.equal(await recommendationCount(), 0);
+    const events = (await state()).practiceJournal.events;
+    assert.ok(events.some(event => event.action === 'question' && event.question === local && event.details.source === 'local'));
+    assert.ok(events.some(event => event.action === 'answer' && event.question === first && event.details.correct));
+    assert.ok(events.some(event => event.action === 'skip' && event.question === local));
+    assert.ok(events.some(event => event.action === 'undoSkip' && event.question === local));
+  });
+
+  await t.test('二次错答触发 A2UI，刷新保留画面，点击后继续引导并回原问', async () => {
+    const first = 'ruler:param-v1:offset-mark:3-9';
+    const turn1 = await enterStuckReview(first);
+    assert.equal(await browser.evaluate(() => document.querySelector('[data-action="close-agent-guide"]').disabled), true);
+    assert.equal(turn1.input.latestAssisted.correct, false);
+    assert.ok(turn1.input.attempts.some(item => item.correct.includes(false)));
+    assert.equal(turn1.input.scene.figure, true);
+    const styles = () => browser.evaluate(() => {
+      const slider = document.querySelector('#seat-slider');
+      const style = getComputedStyle(slider);
+      return { guide: slider.hasAttribute('data-agent-guide'), animation: style.animationName, border: style.borderColor };
+    });
+    assert.deepEqual(await browser.evaluate(() => document.querySelector('#seat-slider').hasAttribute('data-agent-guide')), true);
+    assert.equal((await styles()).animation, 'none');
+    await browser.reduceMotion(false);
+    assert.equal((await styles()).animation, 'math-guide-glow');
+    await browser.reduceMotion(true);
+    await reply(turn1.index, { components: guideComponents('先沿着尺子从左端向右数小格。', true), frames: [
+      { label: '找铅笔', words: ['这支铅笔', '不存在的词'], areas: [{ shape: 'oval', x: .1, y: .2, width: .25, height: .3, label: '左边' },
+        { shape: 'box', x: .9, y: .1, width: .4, height: .2 }] },
+      { label: '看厘米', words: ['厘米'], tiles: [{ text: '从左端数', emphasized: true }, { text: '数到右端' }, { text: '<img src="bad">' }] }
+    ] });
+    const guide = '.seat-slide:last-child .review-agent-content';
+    const readGuide = () => browser.evaluate(selector => document.querySelector(selector)?.textContent.replace(/\s/g, ''), guide);
+    await waitFor(async () => (await readGuide())?.includes('先沿着尺子'), '没有渲染引导组件');
+    assert.equal(await browser.evaluate(() => document.querySelector('[data-action="close-agent-guide"]').disabled), false);
+    assert.equal((await pageState(browser)).overflow, false);
+    assert.deepEqual(await browser.evaluate(() => {
+      const figure = document.querySelector('.seat-scene canvas.diagram');
+      const labels = document.querySelector('.seat-scene .guide-figure-labels');
+      const overlay = document.querySelector('.guide-figure-overlay');
+      const area = getComputedStyle(overlay.querySelector('.guide-figure-area'));
+      return { clear: !overlay.textContent.trim(), below: Boolean(labels &&
+        labels.getBoundingClientRect().top >= figure.getBoundingClientRect().bottom - .5), outline: area.outlineStyle,
+        highlighted: area.backgroundColor !== 'rgba(0, 0, 0, 0)' };
+    }), { clear: true, below: true, outline: 'none', highlighted: true });
+    const scene = () => browser.evaluate(() => {
+      const root = document.querySelector('.seat-scene');
+      const figure = root.querySelector('canvas.diagram');
+      const overlay = root.querySelector('.guide-figure-overlay');
+      const text = node => {
+        const copy = node.cloneNode(true);
+        copy.querySelectorAll('ruby rt,rp').forEach(child => child.remove());
+        return copy.textContent.replace(/\s/g, '');
+      };
+      return { words: [...root.querySelectorAll('[data-agent-keyword]')].map(text),
+        areas: root.querySelectorAll('.guide-figure-area').length,
+        aligned: overlay ? Math.abs(overlay.getBoundingClientRect().width - figure.getBoundingClientRect().width) < 1 : false,
+        tiles: [...root.querySelectorAll('.guide-scene-tiles li')].map(text) };
+    });
+    assert.deepEqual(await scene(), { words: ['这支铅笔'], areas: 1, aligned: true, tiles: [] });
+    await click(browser, `${guide} .guide-scene-controls button:nth-child(2)`);
+    const secondFrame = { words: ['厘米'], areas: 0, aligned: false, tiles: ['从左端数', '数到右端'] };
+    assert.deepEqual(await scene(), secondFrame);
+    await browser.reload();
+    assert.ok((await readGuide()).includes('先沿着尺子'));
+    assert.deepEqual(await scene(), secondFrame);
+    await click(browser, `${guide} .guide-column button.secondary`);
+    const turn2 = await request('guide');
+    assert.equal(turn2.input.turn, 2);
+    assert.equal(turn2.input.action.action.name, 'more-help');
+    assert.deepEqual(turn2.input.scene.previousFrame.words, ['厘米']);
+    await reply(turn2.index, { components: guideComponents('从找到的起点开始数，起点本身不算一格。') });
+    await waitFor(async () => (await readGuide())?.includes('起点本身'), '第二屏未回应孩子的选择');
+    await click(browser, `${guide} button.primary`);
+    await until(browser, item => item.title === '按提示试一次', '没有回到本地重答');
+    assert.equal((await styles()).guide, false);
+    assert.deepEqual(await scene(), { words: [], areas: 0, aligned: false, tiles: [] });
+    await submit(browser, ['6']);
+    await until(browser, item => item.review?.coaching?.result?.correct, '回到本地后未按原答案判分');
+    await click(browser, '#seat-confirm');
+    const next = await until(browser, item => item.original && item.id !== first, '引导后未进入下一题');
+    assert.ok(next.valid);
+    const saved = await state();
+    assert.deepEqual(saved.practiceJournal.events.filter(event => event.action === 'coachedAnswer')
+      .map(({ details }) => [details.correct, details.afterAgent]), [[false, false], [true, true]]);
+    assert.ok(saved.practiceJournal.events.some(event => event.action === 'guideAction' && event.details.action === 'try-again'));
+    assert.equal(saved.practiceJournal.events.filter(event => event.action === 'guideShown' && event.details.turn === 1).length, 1);
+    await click(browser, '#learning-status-link');
+    await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('[data-action="export-practice-journal"]'))), '没有提供归档导出');
+    const exported = await browser.evaluate(async () => {
+      const create = URL.createObjectURL;
+      let exported;
+      URL.createObjectURL = blob => {
+        exported = blob;
+        return create(blob);
+      };
+      document.querySelector('[data-action="export-practice-journal"]').click();
+      URL.createObjectURL = create;
+      return JSON.parse(await exported.text());
+    });
+    assert.equal(exported.version, 1);
+    assert.equal(exported.totals.agentGuided, 1);
+    assert.equal(exported.totals.assistedWrong, 1);
+    assert.equal(exported.totals.correct, 0);
+  });
+
+  await t.test('数线段的 Agent 引导沿原边着色，切换和刷新不叠提示框', async () => {
+    const turn = await enterStuckReview('segments:param-v1:all-segments:4-0-1');
+    const read = () => browser.evaluate(() => {
+      const scene = document.querySelector('.seat-scene');
+      const canvas = scene.querySelector('canvas');
+      const ctx = canvas.getContext('2d');
+      const opaque = (x, y) => ctx.getImageData(x * 2, y * 2, 1, 1).data[3] > 200;
+      return { focus: canvas.dataset.segmentFocus ?? null, outside: opaque(162.5, 45.5), inside: opaque(130, 78),
+        boxes: scene.querySelectorAll('.guide-figure-area').length, numbered: canvas.ariaLabel.includes('编号') };
+    });
+    const area = { shape: 'box', x: .1, y: .1, width: .8, height: .8 };
+    await reply(turn.index, { components: guideComponents('先看外边，再看里面。'), frames: [
+      { label: '先数外边', words: ['外边'], areas: [area] },
+      { label: '再看里面', targets: ['polygon-inside'], areas: [area] }
+    ] });
+    await waitFor(() => browser.evaluate(() => document.querySelector('.guide-scene-controls')?.children.length === 2),
+      '没有显示线段引导的图例切换按钮');
+    assert.deepEqual(await read(), { focus: 'outside', outside: true, inside: false, boxes: 0, numbered: false });
+    assert.ok(turn.input.scene.targets.includes('polygon-outside'));
+    assert.ok(turn.input.scene.targets.includes('polygon-inside'));
+    await click(browser, '.guide-scene-controls button:nth-child(2)');
+    const inside = { focus: 'inside', outside: false, inside: true, boxes: 0, numbered: false };
+    assert.deepEqual(await read(), inside);
+    await browser.reload();
+    assert.deepEqual(await read(), inside);
+    await click(browser, '[data-action="close-agent-guide"]');
+    await until(browser, item => item.title === '看一看', '没有回到本地解析');
+    assert.deepEqual(await read(), { focus: null, outside: true, inside: true, boxes: 0, numbered: false });
+  });
+
+  await t.test('表格引导突出完整单元格，说明放在读数下方', async () => {
+    const turn = await enterStuckReview('combined-constraints:param-v1:square-in-range:9-1-2', {
+      answers: ['0', '0'], probe: ['比份数多一颗'], width: 914
+    });
+    const area = await browser.evaluate(() => {
+      const table = document.querySelector('.seat-scene table');
+      const bodyRow = table.tBodies[0].rows[0].getBoundingClientRect();
+      const bounds = table.getBoundingClientRect();
+      return { shape: 'box', x: .02, y: (bodyRow.top - bounds.top) / bounds.height,
+        width: .96, height: bodyRow.height / bounds.height, label: '80 到 83 之间' };
+    });
+    await reply(turn.index, { components: guideComponents('从表格里找两个数。'), frames: [{ areas: [area] }] });
+    await waitFor(() => browser.evaluate(() => document.querySelector('.review-agent-content .guide-column')?.textContent.includes('两个数')),
+      '没有渲染表格引导');
+    const read = () => browser.evaluate(() => {
+      const root = document.querySelector('.seat-scene');
+      const table = root.querySelector('table');
+      const labels = root.querySelector('.guide-figure-labels');
+      return { focused: [...table.querySelectorAll('[data-guide-table-focus]')].map(cell => cell.textContent.trim()),
+        overlay: Boolean(root.querySelector('.guide-figure-overlay')),
+        below: Boolean(labels && labels.getBoundingClientRect().top >= table.getBoundingClientRect().bottom - .5),
+        rows: [...table.tBodies[0].rows].map(row => row.cells[1].textContent.trim()) };
+    });
+    const expected = { focused: ['1', '80 颗'], overlay: false, below: true, rows: ['80 颗', '83 颗'] };
+    assert.deepEqual(await read(), expected);
+    await browser.reload();
+    assert.deepEqual(await read(), expected);
+    await click(browser, '[data-action="close-agent-guide"]');
+    assert.deepEqual(await read(), { ...expected, focused: [], below: false });
+    assert.deepEqual(turn.input.learner, { grade: 2, semester: 1 });
+  });
+
+  await t.test('摆数引导可以聚焦左侧已有分组，退出时保留摆好的数字', async () => {
+    await browser.evaluate(() => { if (location.hash) location.hash = ''; });
+    await browser.seed('arrangement:param-v1:two-digit-numbers:0-7-8', 914);
+    await submit(browser, ['3'], true);
+    await click(browser, '.seat-slide:last-child [data-digit-tens="7"]');
+    await click(browser, '.seat-slide:last-child [data-digit-card="0"]');
+    await click(browser, '#seat-confirm');
+    await click(browser, '#seat-confirm');
+    const turn = await request('guide');
+    assert.deepEqual(turn.input.scene.targets, ['tens-7', 'number-70']);
+    await reply(turn.index, { components: guideComponents('看一看十位是 7 的这一组。'), frames: [
+      { label: '找这一组', words: ['两位数'], targets: ['tens-7', 'number-99'] },
+      { label: '看已经摆的数', targets: ['number-70'] }
+    ] });
+    const readBoard = () => browser.evaluate(() => [...document.querySelectorAll('.review-digit-board [data-guide-focus]')]
+      .map(node => node.dataset.agentTarget));
+    await waitFor(async () => (await readBoard()).includes('tens-7'), '未聚焦左侧分组');
+    assert.deepEqual(await readBoard(), ['tens-7']);
+    await click(browser, '.seat-slide:last-child .guide-scene-controls button:nth-child(2)');
+    assert.deepEqual(await readBoard(), ['number-70']);
+    await browser.reload();
+    assert.deepEqual(await readBoard(), ['number-70']);
+    await click(browser, '[data-action="close-agent-guide"]');
+    await until(browser, item => item.title === '摆两位数' && item.review?.current?.stepId === 'digit-card-ones-7', '未回到摆数步骤');
+    assert.deepEqual(await readBoard(), []);
+    assert.equal(await browser.evaluate(() => document.querySelector('[data-agent-target="number-70"]').textContent), '70');
+  });
+
+  await t.test('非法的 A2UI 回到本地讲解，进度仍可保存和校验', async () => {
+    const turn = await enterStuckReview('ruler:param-v1:offset-mark:4-9');
+    await reply(turn.index, { components: guideComponents('<img src="bad">') });
+    await until(browser, item => item.title === '看一看' && item.review?.coaching?.result?.correct === false,
+      '非法组件没有回退到本地结果');
+    const saved = await state();
+    assert.ok(model.validData(saved));
+    assert.ok(saved.practiceJournal.events.some(event => event.action === 'guideResult' && event.details.outcome === 'invalid'));
+  });
+
+  await t.test('Agent 尚在准备时，回到这一步先禁用再开放', async () => {
+    const turn = await enterStuckReview('ruler:param-v1:offset-mark:4-8');
+    const close = '[data-action="close-agent-guide"]';
+    const isDisabled = () => browser.evaluate(selector => document.querySelector(selector)?.disabled, close);
+    assert.equal(await isDisabled(), true);
+    await click(browser, close);
+    assert.equal((await pageState(browser)).review?.agentGuide.stage, 'loading');
+    await waitFor(async () => (await isDisabled()) === false, '等待结束后仍不能返回');
+    assert.equal((await pageState(browser)).review?.agentGuide.stage, 'loading');
+    await click(browser, close);
+    await until(browser, item => item.title === '看一看' && item.review?.agentGuide.stage === 'done', '未返回本地讲解');
+    await reply(turn.index, { components: guideComponents('这条引导来晚了。') });
+    await waitFor(async () => (await state()).practiceJournal.events.some(event => event.action === 'guideResult' &&
+      event.details.outcome === 'stale'), '未丢弃迟到的引导');
+  });
+
+  await t.test('专项练习仍可向 Agent 请求范围内的候选', async () => {
+    const topic = 'ruler/offset-mark';
+    await browser.evaluate(topic => { location.hash = `#practice/${topic}`; }, topic);
+    await untilPractice(browser, topic, item => item.original, '没有进入尺子专项');
+    const { input } = await request('recommend');
+    assert.ok(input.candidates.length > 0);
+    assert.ok(input.candidates.every(({ id }) => id.startsWith('ruler:param-v1:offset-mark:')));
+  });
+});
+
+function guideComponents(text, extra = false) {
+  const items = [
+    { id: 'root', component: 'Column', children: extra ? ['hint', 'try', 'more'] : ['hint', 'try'] },
+    { id: 'hint', component: 'Text', text },
+    { id: 'try', component: 'Button', child: 'try-label', action: { event: { name: 'try-again' } } },
+    { id: 'try-label', component: 'Text', text: '再试一次' }
+  ];
+  if (extra) items.push({ id: 'more', component: 'Button', child: 'more-label', action: { event: { name: 'more-help' } } },
+    { id: 'more-label', component: 'Text', text: '再给一点提示' });
+  return items;
+}
+
 test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   timeout: 45000,
   skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
@@ -366,6 +713,7 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   await t.test('算式选项和数字框同排对齐，窄屏换行', () => alignedMixedFields(browser));
   await t.test('加减法提示用竖式对齐数位并将运算符放在左侧', () => verticalCalculations(browser));
   await t.test('题卡误跳后可以回到上一题，两题草稿都能刷新恢复', () => deferredPractice(browser));
+  await t.test('错题复测后连续跳过，刷新后仍会轮换题型', () => skipReviewRetests(browser));
   await t.test('题名和出处用浮层显示，开关和切题不挤压题卡', () => questionNameTip(browser));
   await t.test('窄屏切蛋糕用三张图区分切法，刷新保留点选并按原值判分', () => cakePictures(browser));
   await t.test('比较角大小显示关系文字，题图保留原来的角', () => angleRelationAnswers(browser));
@@ -374,6 +722,20 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   await t.test('灯笼从少量实物图到两轮排列，续答后回到原题和换题复测', () => lanternPatterns(browser));
   await t.test('两列摆数禁用已用卡、高亮可用卡，刷新续做并换题复测', () => digitCardGroups(browser, 914, '167'));
   await t.test('窄屏摆数区分 0 的数位，能用 0 作个位', () => digitCardGroups(browser, 320, '049'));
+  await t.test('摆偶数仅在追问突出个位条件并保留注音', async () => {
+    await browser.seed('arrangement:param-v1:even-numbers:0-7-8', 320);
+    const expected = ['两位数', '只能用一次', '个位必须是偶数'];
+    assert.deepEqual(await questionKeywords(browser, 'p.question'), []);
+    await click(browser, '[data-action="request-review"]');
+    const scene = '.seat-scene p.question';
+    assert.deepEqual(await questionKeywords(browser, scene), expected);
+    assert.ok(await browser.evaluate(() => [...document.querySelectorAll('.seat-scene .question-keyword rt')]
+      .some(node => node.textContent === 'ǒu')));
+    assert.equal((await pageState(browser)).overflow, false);
+    await click(browser, '[data-action="return-from-help"]');
+    await until(browser, state => state.original, '没有从提示回到正题');
+    assert.deepEqual(await questionKeywords(browser, 'p.question'), []);
+  });
   await t.test('双周期发旗用编号图示范间隔，提示和刷新后画出完整排队图', () => periodFlags(browser));
   await t.test('两端插旗的线在端点处结束，由两段小例子回到原题', () => closedFlagRoad(browser));
   await t.test('珠子移出和移入用两个盒子与方向箭头表示', () => boxTransfer(browser));
@@ -400,6 +762,37 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   await t.test('旧版综合进度备份后按完整题库续练，保留当前题和草稿', () => examMigration(browser));
   await t.test('看图列式完整显示运算符下拉文字并恢复所选符号', () => equationOperator(browser));
 });
+
+async function skipReviewRetests(browser) {
+  const id = 'ruler:param-v1:offset-mark:3-9';
+  await browser.seed(id, 914);
+  await submit(browser, ['0'], true);
+  await until(browser, state => state.review?.current, '没有进入尺子的追问');
+  await submit(browser, ['0']);
+  await until(browser, state => state.walkthrough || state.title === '按提示试一次', '没有显示尺子的提示');
+  while ((await pageState(browser)).walkthrough) await click(browser, '#seat-confirm');
+  await until(browser, state => state.title === '按提示试一次', '没有进入提示重答');
+  await submit(browser, ['6']);
+  await until(browser, state => state.review?.coaching?.result?.correct, '尺子提示重答没有完成');
+  await click(browser, '#seat-confirm');
+  let current = await until(browser, state => state.original && state.title === '换题复测', '没有进入尺子的换题复测');
+  const types = new Set();
+  for (let index = 0; index < 12; index++) {
+    const previous = current.id;
+    types.add(bank.getQuestion(previous).typeId);
+    await click(browser, '[data-action="defer-question"]');
+    current = await until(browser, state => state.original && state.id !== previous && state.deferred?.length === index + 1,
+      '跳过后没有继续出题');
+    assert.equal(current.confirmed, 1);
+    if (index === 5) {
+      await browser.reload();
+      const restored = await until(browser, state => state.original && state.id === current.id, '刷新后没有恢复到跳过后的题');
+      assert.deepEqual(restored.deferred, current.deferred);
+      assert.equal(restored.valid, true);
+    }
+  }
+  assert.ok(types.size >= 9, `连续跳过后只出现 ${types.size} 个题型`);
+}
 
 async function equationOperator(browser) {
   const id = 'array:param-v1:write-array-expression:4-5';
@@ -877,6 +1270,63 @@ async function queueComparison(browser) {
   await until(browser, state => state.review?.coaching?.result?.correct, '刷新后未恢复排队重答结果');
   assert.match((await read()).totals[1], /0 ＋ 1 ＋ 6 ＝ 7/);
 }
+
+test('错标签二叉树从选中的盒子连到两张分支卡片中心', {
+  timeout: 30000,
+  skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
+}, async t => {
+  const browser = await startBrowser(t);
+  for (const [rotation, width] of [[0, 914], [1, 320], [2, 320]]) {
+    await browser.seed(`logic-deduction:param-v1:incorrect-labels:${rotation}-1`, width);
+    await click(browser, '[data-action="request-review"]');
+    await until(browser, state => state.review?.current?.stepId === 'exclude-label', '没有进入排除混合的追问');
+    await submit(browser, ['只有一种']);
+    await until(browser, state => state.review?.current?.stepId === 'single-pick-meaning', '没有出现两条分支');
+    const alignment = () => browser.evaluate(() => {
+      const box = document.querySelector('.review-label-box[data-source]').getBoundingClientRect();
+      const root = document.querySelector('.review-label-root');
+      const tree = document.querySelector('.review-label-branches');
+      const middle = rect => (rect.left + rect.right) / 2;
+      const near = (a, b) => Math.abs(a - b) < .15;
+      const line = (element, pseudo) => {
+        const style = getComputedStyle(element, pseudo);
+        if (style.content === 'none') return;
+        const bounds = element.getBoundingClientRect();
+        const left = bounds.left + parseFloat(style.left);
+        const top = bounds.top + parseFloat(style.top);
+        return { left, top, right: left + parseFloat(style.width), bottom: top + parseFloat(style.height) };
+      };
+      const rootStem = line(root, '::before');
+      const elbow = line(root, '::after');
+      const parent = line(tree, '::before');
+      const fork = line(tree, '::after');
+      const cards = Array.from(tree.querySelectorAll('.review-label-condition'), card => card.getBoundingClientRect());
+      const [left, right] = cards.map(middle);
+      const source = middle(box);
+      const rootBounds = root.getBoundingClientRect();
+      const rootCenter = middle(rootBounds);
+      const captionTop = rootBounds.top + parseFloat(getComputedStyle(root).paddingTop);
+      const boxConnected = rootStem && (elbow ? near(elbow.top, box.bottom) &&
+        near(elbow.left + .5, Math.min(source, rootCenter)) && near(elbow.right - .5, Math.max(source, rootCenter)) &&
+        near(elbow.bottom - 1, rootStem.top) : near(rootStem.top, box.bottom) && near(source, middle(rootStem)));
+      return {
+        boxConnected: Boolean(boxConnected),
+        rootCentered: Boolean(rootStem && rootStem.bottom <= captionTop &&
+          near(middle(rootStem), rootCenter) && near(middle(parent), rootCenter)),
+        forkConnected: Boolean(fork && near(fork.left + .5, left) && near(fork.right - .5, right) && near(parent.bottom, fork.bottom)),
+        branchesConnected: Boolean(fork && Array.from(tree.children).every((branch, index) => {
+          const leg = line(branch, '::after');
+          return near(leg.top, fork.top) && near(leg.bottom, cards[index].top) && near(middle(leg), middle(cards[index]));
+        })),
+        fits: document.documentElement.scrollWidth <= innerWidth + 1
+      };
+    });
+    const expected = { boxConnected: true, rootCentered: true, forkConnected: true, branchesConnected: true, fits: true };
+    assert.deepEqual(await alignment(), expected, `${width}px，选中 ${3 - rotation} 号盒`);
+    await browser.reload();
+    assert.deepEqual(await alignment(), expected);
+  }
+});
 
 async function labelBranches(browser) {
   const id = 'logic-deduction:param-v1:incorrect-labels:1-1';
@@ -1695,6 +2145,50 @@ async function clockPictures(browser) {
     '钟针图示提交后未正常切题');
 }
 
+test('钟针选项从钟心画出指针，短针按分钟走过相应角度', {
+  timeout: 30000,
+  skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
+}, async t => {
+  const browser = await startBrowser(t);
+  for (const { id, width, radius, angles } of [
+    { id: 'clock:param-v1:hand-position:6-8-1', width: 914, radius: 14,
+      angles: { '5 到 6 之间': 170, '6 到 7 之间': 200, '正好指 6': 180 } },
+    { id: 'clock:param-v1:hand-position:1-2-1', width: 320, radius: 14,
+      angles: { '12 到 1 之间': 5, '1 到 2 之间': 35, '正好指 1': 30 } },
+    { id: 'clock:param-v1:hand-position:6-8-0', width: 320, radius: 20,
+      angles: { '指 8': 240, '指 6': 180, '指 12': 0 } }
+  ]) {
+    await browser.seed(id, width);
+    const read = () => browser.evaluate(({ radius, angles }) => {
+      const labels = document.querySelectorAll('#adaptive-answer-form .option-picture');
+      return Object.fromEntries(Array.from(labels, label => {
+        const value = label.querySelector('input').value;
+        const canvas = label.querySelector('canvas');
+        const ctx = canvas.getContext('2d');
+        const opaque = (angle, distance) => {
+          const radians = angle * Math.PI / 180;
+          const x = Math.round(canvas.width / 2 + 2 * distance * Math.sin(radians));
+          const y = Math.round(canvas.height / 2 - 2 * distance * Math.cos(radians));
+          return ctx.getImageData(x, y, 1, 1).data[3] > 200;
+        };
+        return [value, { centre: opaque(0, 0), shaft: opaque(angles[value], 8), tip: opaque(angles[value], radius),
+          opposite: opaque(angles[value] + 180, radius) }];
+      }));
+    }, { radius, angles });
+    const expected = Object.fromEntries(Object.keys(angles).map(value =>
+      [value, { centre: true, shaft: true, tip: true, opposite: false }]));
+    assert.deepEqual(await read(), expected, id);
+    const answer = bank.getQuestion(id).fields[0].expected;
+    await click(browser, `.option-picture:has(input[value="${answer}"]) canvas`);
+    await browser.reload();
+    assert.deepEqual(await read(), expected, '刷新后钟面方向应保持一致');
+    assert.equal(await browser.evaluate(() => document.querySelector('#adaptive-answer-form input:checked')?.value), answer);
+    await click(browser, '#adaptive-answer-form button[type=submit]');
+    await until(browser, state => state.original && state.id !== id && state.currentAnswers[id]?.[0] === answer,
+      '按钟面选中正确答案后没有继续出题');
+  }
+});
+
 async function routeSegmentPictures(browser) {
   for (const [id, width, midpoints] of [
     ['direction:param-v1:route-undo:0-4-2-0', 816, [[73, 43], [60, 17]]],
@@ -1972,6 +2466,35 @@ async function departureClockRewind(browser) {
   }
 }
 
+test('两位数正反相减的追问只对照被减数的十位和个位', {
+  timeout: 30000,
+  skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
+}, async t => {
+  const browser = await startBrowser(t);
+  for (const [parameters, width, digits] of [['2-5-0', 914, ['5', '2']], ['3-6-1', 320, ['7', '3']]]) {
+    await browser.seed(`number-pattern:param-v1:reversed-digit-difference:${parameters}`, width);
+    await click(browser, '[data-action="request-review"]');
+    await until(browser, state => state.review?.current?.stepId === 'place-value-difference', '没有进入数位差追问');
+    const cells = () => browser.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll('.seat-scene [data-diagram] tr'), row =>
+        Array.from(row.cells, cell => {
+          const text = cell.cloneNode(true);
+          text.querySelectorAll('rt, rp').forEach(note => note.remove());
+          return text.textContent.trim();
+        }));
+      return { rows, fits: document.documentElement.scrollWidth <= innerWidth + 1 };
+    });
+    const expected = { rows: [['十位', '个位'], digits], fits: true };
+    assert.deepEqual(await cells(), expected, '应只标出被减数的两个数位');
+    await browser.reload();
+    await until(browser, state => state.review?.current?.stepId === 'place-value-difference', '刷新后没有恢复数位差追问');
+    assert.deepEqual(await cells(), expected);
+    await submit(browser, [String(Number(digits[0]) - Number(digits[1]))]);
+    await until(browser, state => state.review?.attempts.some(attempt => attempt.stepId === 'place-value-difference' &&
+      attempt.correct[0]), '数位差答案没有正确判分');
+  }
+});
+
 async function sequenceNeighborGap(browser) {
   for (const [id, width, points, direction] of [
     ['number-pattern:param-v1:equal-jumps:2-7-1', 816, ['30', '23', '16', '□', '2'], '逐个减小'],
@@ -2008,6 +2531,14 @@ async function sequenceNeighborGap(browser) {
   }
 }
 
+function questionKeywords(browser, selector) {
+  return browser.evaluate(selector => [...document.querySelector(selector).querySelectorAll('.question-keyword')].map(mark => {
+    const text = mark.cloneNode(true);
+    text.querySelectorAll('rt, rp').forEach(node => node.remove());
+    return text.textContent.replace(/\s+/g, '');
+  }), selector);
+}
+
 async function digitCardGroups(browser, width, digits) {
   const id = `arrangement:param-v1:two-digit-numbers:${[...digits].join('-')}`;
   const tensDigits = [...digits].filter(digit => digit !== '0');
@@ -2025,7 +2556,10 @@ async function digitCardGroups(browser, width, digits) {
       pressed: button.getAttribute('aria-pressed') === 'true'
     }))));
   await browser.seed(id, width);
+  const expectedKeywords = ['两位数', '只能用一次'];
+  assert.deepEqual(await questionKeywords(browser, 'p.question'), []);
   await click(browser, '[data-action="request-review"]');
+  assert.deepEqual(await questionKeywords(browser, '.seat-scene p.question'), expectedKeywords);
   const [left, right] = await buttons();
   assert.deepEqual(left.map(item => item.digit), [...digits]);
   assert.deepEqual(right.map(item => item.digit), [...digits]);
@@ -2049,6 +2583,7 @@ async function digitCardGroups(browser, width, digits) {
       assert.ok((await buttons())[0].find(item => item.digit === previous).disabled);
       await browser.reload();
       assert.equal((await waitStep(stepId)).valid, true);
+      assert.deepEqual(await questionKeywords(browser, '.seat-scene p.question'), expectedKeywords);
       assert.deepEqual(await groups(), [...completed(), []]);
     }
     const onesDigits = [...digits].filter(digit => digit !== tens);
@@ -2095,6 +2630,7 @@ async function digitCardGroups(browser, width, digits) {
   await confirm();
   const retest = await until(browser, state => state.original && state.title === '换题复测' && state.id !== id, '没有进入独立复测');
   assert.equal(bank.getQuestion(retest.id).form, 'two-digit-numbers');
+  assert.deepEqual(await questionKeywords(browser, 'p.question'), []);
   assert.equal(retest.history.at(-1)?.questionId, id);
   assert.equal(retest.valid, true);
 }

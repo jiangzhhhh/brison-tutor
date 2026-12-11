@@ -33,7 +33,7 @@
 <script src="catalog.js"></script>
 <script>
 (() => {
-  if (location.protocol === 'https:' && new URLSearchParams(location.search).has('api_key')) {
+  if (new URLSearchParams(location.search).has('api_key')) {
     try {
       window.BrisonGrading.consumeApiKey(location, history);
     } catch {

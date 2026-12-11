@@ -64,12 +64,16 @@ test('无法使用 Cookie 时仍接受本次链接的密钥', () => {
 
 test('本地文件和普通 HTTP 只使用本次传入的查询参数', () => {
   const history = { replaceState() {} };
-  const document = { cookie: 'brison_tutor_api_key=saved' };
-  for (const page of ['file:///math.html', 'http://127.0.0.1:8765/math.html', 'http://example.com/math.html']) {
+  let sessionAccesses = 0;
+  const document = { cookie: 'brison_tutor_api_key=saved', defaultView: {
+    get sessionStorage() { sessionAccesses++; }
+  } };
+  for (const page of ['file:///math.html', 'http://example.com/math.html']) {
     assert.equal(consumeApiKey({ href: `${page}?api_key=fake` }, history, document), 'fake');
     assert.equal(consumeApiKey({ href: page }, history, document), '');
     assert.equal(document.cookie, 'brison_tutor_api_key=saved');
   }
+  assert.equal(sessionAccesses, 0);
 });
 
 test('密钥日志区分查询参数、Cookie 和缺失，记录只含状态', () => {
@@ -217,4 +221,21 @@ test('Agent 请求与响应可关联，授权拒绝和追问建议都有脱敏�
   assert.notEqual(events[0].requestId, events[5].requestId);
   assert.ok(!JSON.stringify(events).includes(apiKey));
   assert.ok(!JSON.stringify(events).includes(context.answer));
+});
+
+test('数学引导的学习年级来自调用方配置', async () => {
+  const requests = [];
+  const fetchImpl = async (_, { body }) => {
+    requests.push(JSON.parse(body).messages);
+    return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: {
+      content: JSON.stringify({ components: [] })
+    } }] }));
+  };
+  for (const learner of [{ grade: 2, semester: 1 }, { grade: 5, semester: 2 }, undefined]) {
+    const client = createClient({ apiKey: 'fake', learner, fetchImpl });
+    await client.guideMathReview({ turn: 1 });
+    const [system, input] = requests.at(-1);
+    assert.doesNotMatch(system.content, /二年级/);
+    assert.deepEqual(JSON.parse(input.content), learner ? { turn: 1, learner } : { turn: 1 });
+  }
 });

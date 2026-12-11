@@ -1,12 +1,13 @@
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) {
     module.exports = factory(require('./math-assessment-bank.js'), require('./math-seat-review.js'),
-      require('./math-question-review.js'), require('./math-difference-review.js'), require('./math-assessment-sources.js'));
+      require('./math-question-review.js'), require('./math-difference-review.js'), require('./math-assessment-sources.js'),
+      require('./math-practice-journal.js'));
   } else {
     root.MathAssessment = factory(root.MathAssessmentBank, root.MathSeatReview, root.MathQuestionReview,
-      root.MathDifferenceReview, root.MathAssessmentSources);
+      root.MathDifferenceReview, root.MathAssessmentSources, root.MathPracticeJournal);
   }
-})(globalThis, (bank, seatReview, questionReview, difference, sources) => {
+})(globalThis, (bank, seatReview, questionReview, difference, sources, journal) => {
   'use strict';
 
   const modes = Object.freeze({ full: '完整摸底', review: '重点复测 · 少出已掌握题', focus: '重点复测 · 跳过已掌握题', adaptive: '智能测验' });
@@ -431,12 +432,13 @@
     return counts;
   }
 
-  function streamChoices(type, { counts, practiceVisits, retests, seen, exclude, diagnostic, random, purposes, topic }) {
+  function streamChoices(type, { counts, practiceVisits, skippedForms, retests, seen, exclude, diagnostic, random, purposes, topic }) {
     const choices = [];
     const forms = shuffle(bank.formsFor(type.id).filter(variant => allowedForm(topic, variant.form)), random);
     const visits = variant => {
       const key = `${type.id}:${variant.form}`;
-      return (practiceVisits ? practiceVisits.get(key) : counts.get(key)?.total) ?? 0;
+      if (practiceVisits) return practiceVisits.get(key) ?? 0;
+      return (counts.get(key)?.total ?? 0) + (skippedForms.get(key) ?? 0);
     };
     const previousFor = variant => retests.get(`${type.id}:${variant.form}`)?.question;
     forms.sort((a, b) => Number(Boolean(previousFor(b))) - Number(Boolean(previousFor(a))) || visits(a) - visits(b));
@@ -534,17 +536,29 @@
     const forms = streaming ? confirmedForms(history, evidence) : null;
     const shown = streaming ? round.questionIds.map(bank.getQuestion) : null;
     const deferred = round.deferred?.map(bank.getQuestion) ?? [];
+    // 连续跳过时按已展示的题轮换，答题统计仍只使用提交记录。
+    const skipped = round.adaptive.undoSkip ? deferred : [];
+    const skippedTypes = adaptiveTypeCounts(skipped.map(question => question.id));
+    const skippedForms = new Map();
+    for (const question of skipped) {
+      const key = reviewFormKey(question);
+      skippedForms.set(key, (skippedForms.get(key) ?? 0) + 1);
+    }
     const practiceQuestions = topic && [
       ...history.filter(batch => batch.adaptive?.topic === topic.id)
         .flatMap(batch => batch.questionIds.slice(0, batch.current).map(bank.getQuestion)),
       ...shown.slice(0, fixed)
     ];
     const practiceVisits = topic && new Map();
-    for (const question of practiceQuestions || []) {
+    for (const question of practiceQuestions ? [...practiceQuestions, ...skipped] : []) {
       const key = reviewFormKey(question);
       practiceVisits.set(key, (practiceVisits.get(key) ?? 0) + 1);
     }
     const retests = streaming ? pendingStreamRetests(round, history) : new Map();
+    for (const question of skipped) {
+      const key = reviewFormKey(question);
+      if (isRetestVariant(retests.get(key)?.question, question)) retests.delete(key);
+    }
     for (const question of shown?.slice(round.current, fixed) ?? []) {
       const key = reviewFormKey(question);
       if (isRetestVariant(retests.get(key)?.question, question)) retests.delete(key);
@@ -575,7 +589,7 @@
     const choices = examIds ?? types.filter(type => eligible(type.id)).flatMap(type => {
       if (streaming) {
         const excluded = topic && !shown.length && previous ? [previous, ...deferred] : [...shown, ...deferred];
-        return streamChoices(type, { counts: forms, practiceVisits, retests, topic,
+        return streamChoices(type, { counts: forms, practiceVisits, skippedForms, retests, topic,
           seen: [...byType[type.id].lastSeen.keys()].map(bank.getQuestion),
           exclude: excluded.filter(question => question.typeId === type.id), diagnostic, random, purposes });
       }
@@ -610,7 +624,10 @@
       for (const candidate of candidates) {
         const question = bank.getQuestion(candidate.id);
         const variant = bank.describeForm(question);
-        const counts = variant && forms.get(`${question.typeId}:${variant.form}`);
+        const key = variant && `${question.typeId}:${variant.form}`;
+        const counts = forms.get(key);
+        candidate.skippedType = skippedTypes.get(question.typeId) ?? 0;
+        candidate.skippedForm = skippedForms.get(key) ?? 0;
         candidate.coverage = !covered(question.typeId);
         candidate.formCoverage = Boolean(variant && !counts);
         candidate.formAttempts = counts?.total ?? 0;
@@ -618,9 +635,9 @@
           candidate.formWrong = counts.wrong;
           candidate.formLatest = counts.latest;
         }
-        const pending = retests.get(reviewFormKey(question));
+        const pending = retests.get(key);
         if (topic) {
-          candidate.practiceForm = reviewFormKey(question);
+          candidate.practiceForm = key;
           candidate.practiceVisits = practiceVisits.get(candidate.practiceForm) ?? 0;
         }
         if (isRetestVariant(pending?.question, question)) {
@@ -637,6 +654,7 @@
         }
       }
     }
+    if (skipped.length) candidates.sort((a, b) => a.skippedType - b.skippedType || a.skippedForm - b.skippedForm);
     const typeSpacing = streaming ? {
       window: streamTypeWindow, maxPerType: practiceTypeLimit(topic),
       recentTypes: practiceQuestions ? practiceQuestions.slice(1 - streamTypeWindow).map(question => typesById.get(question.typeId).title) :
@@ -650,6 +668,7 @@
       ...(examIds ? { examIds } : {}),
       randomPractice: Boolean(topic),
       streaming: streaming || undefined,
+      afterSkip: Boolean(skipped.length),
       recentAnswers, typeSpacing,
       coverageRemaining: streaming ? eligibleTypes.filter(type => !covered(type.id)).length : protectedCoverage ? uncovered : undefined,
       coverageSlots: protectedCoverage ? Math.min(bank.types.length - locked.size, slots, Math.max(1, slots - 1)) : undefined,
@@ -670,17 +689,32 @@
     const recent = [...recentTypes];
     const selected = [];
     const scheduled = new Set();
+    const queuedTypes = new Map();
+    if (request.afterSkip && request.current) {
+      queuedTypes.set(typesById.get(bank.getQuestion(request.current).typeId).title, 1);
+    }
     const fits = id => recent.filter(type => type === candidates.get(id).type).length < maxPerType;
+    const compareSkips = (id, other) => {
+      const first = candidates.get(id);
+      const second = candidates.get(other);
+      const visits = item => item.skippedType + (queuedTypes.get(item.type) ?? 0);
+      return visits(first) - visits(second) || first.skippedForm - second.skippedForm;
+    };
     while (selected.length < request.slots) {
       const retestIndex = queue.findIndex(id => {
         const { deferredRetestOf } = candidates.get(id);
         return deferredRetestOf && !scheduled.has(deferredRetestOf) && fits(id);
       });
-      const index = retestIndex < 0 ? queue.findIndex(fits) : retestIndex;
+      let index = retestIndex;
+      if (index < 0) {
+        index = request.afterSkip ? queue.reduce((best, id, index) =>
+          fits(id) && (best < 0 || compareSkips(id, queue[best]) < 0) ? index : best, -1) : queue.findIndex(fits);
+      }
       if (index < 0) break;
       const [id] = queue.splice(index, 1);
       const { deferredRetestOf, type } = candidates.get(id);
       if (deferredRetestOf) scheduled.add(deferredRetestOf);
+      if (request.afterSkip) queuedTypes.set(type, (queuedTypes.get(type) ?? 0) + 1);
       selected.push(id);
       recent.push(type);
       if (recent.length >= window) recent.shift();
@@ -851,6 +885,8 @@
       ...(round.adaptive.undoSkip ? { undoSkip: true } : {}),
       ...(topicFor(round) ? { topic: round.adaptive.topic } : {})
     }, round.deferred);
+    const recommendation = round.adaptive.recommendation;
+    if (queued.includes(recommendation?.id)) state.draft.adaptive.recommendation = recommendation;
     return true;
   }
 
@@ -1056,6 +1092,24 @@
       progress.advice = result.action === 'pause' ? (reason || '下次可以从当前题接着做。') : undefined;
     }
     if (!accepted) onRejected?.(rejections);
+    return true;
+  }
+
+  function applyRecommendation(round, request, id) {
+    if (!isStream(round) || isExamStream(round) || pendingReview(round) || round.current !== request.answers.length ||
+        round.questionIds[round.current] !== request.current || !request.slots) return false;
+    const candidate = request.candidates.find(item => item.id === id);
+    const fixed = adaptiveFixedLength(round);
+    if (fixed !== round.current + 1 || !candidate || (round.questionIds.includes(id) && round.questionIds.indexOf(id) < fixed) ||
+        round.deferred?.includes(id) || round.questionIds.slice(fixed).some(queued => Object.hasOwn(round.answers, queued))) return false;
+    if (candidate.reviewUse !== 'same-form') {
+      if (!candidate.coverage && request.candidates.some(item => item.coverage)) return false;
+      if (!candidate.coverage && !candidate.formCoverage && request.candidates.some(item => item.formCoverage)) return false;
+    }
+    const next = spaceStreamQuestions(request, [id, ...round.questionIds.slice(fixed)]);
+    if (next[0] !== id) return false;
+    round.questionIds.splice(fixed, Infinity, ...next);
+    round.adaptive.source = 'agent';
     return true;
   }
 
@@ -1346,6 +1400,7 @@
         Object.entries(state.practiceDrafts).every(([key, draft]) =>
           validRound(draft, false) && key === draftKey(draft) && key !== draftKey(state.draft)))) &&
       (state.seatReview === undefined || seatReview.validData(state.seatReview)) &&
+      (state.practiceJournal === undefined || journal.valid(state.practiceJournal)) &&
       (state.streamSummary === undefined || validStreamSummary(state.streamSummary));
   }
 
@@ -1358,7 +1413,7 @@
 
   return Object.freeze({ modes, labels, minimumMastery, adaptiveLimit, emptyState, emptyAnswers, grade, summarize,
     profile, plan, seatDiagnostic, startRound, promoteDraft, submit, validData, validTimestamp, validAnswer, recordActivity, recordProbe, probeStatus,
-    adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, refreshBuffer, refillAdaptive, confirmAdaptive, finishAdaptive,
+    adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, applyRecommendation, refreshBuffer, refillAdaptive, confirmAdaptive, finishAdaptive,
     isStream, isExamStream, startStream, startExamStream, switchPractice, practiceCatalog, practiceSections, practiceTopic, topicFor,
     archiveStream, practiceContext,
     pendingReview, requestReview, returnFromHelp, deferQuestion, canUndoSkip, undoSkip,

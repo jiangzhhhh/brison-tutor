@@ -12,6 +12,8 @@
   const examUI = window.MathAssessmentExamUI;
   const examSources = window.MathAssessmentSources;
   const coaching = window.ReviewCoaching;
+  const journal = window.MathPracticeJournal;
+  const a2ui = window.MathReviewA2UI;
   const { bankVersion } = bank;
 
   function validRecord(raw, version = bankVersion) {
@@ -46,14 +48,15 @@
   const button = (action, label, style = 'secondary', extra = '') =>
     `<button type="button" class="${style}" data-action="${action}" ${extra}>${pinyin(label)}</button>`;
   const heading = text => `<h2 tabindex="-1" data-pinyin>${escape(text)}</h2>`;
-  const sourceLabels = { agent: 'Agent 出题', local: '本地出题' };
+  const agentStatusLabels = { ready: 'Agent 已就绪', local: '本地出题 · Agent 未配置' };
   const keyStatusLabels = {
     key_missing: 'API Key 未配置', key: 'API Key 无效', authorization: 'API Key 授权失败', balance: 'API Key 不可用（余额不足）'
   };
-  const sourceLabel = source => source === 'unavailable' ? keyStatusLabels[adaptiveUnavailable] ?? 'API Key 不可用' : sourceLabels[source];
-  function practiceHeading(text, source, action = '', { name, references } = {}) {
-    const title = source ? `<h2 class="assessment-question-heading" tabindex="-1"><span data-question-source="${source}" role="img"
-      aria-label="${sourceLabel(source)}" title="${sourceLabel(source)}"></span>${pinyin(text)}</h2>` : heading(text);
+  const agentStatus = () => adaptiveClient ? 'ready' : adaptiveUnavailable === 'key_missing' ? 'local' : 'unavailable';
+  const agentStatusLabel = status => agentStatusLabels[status] ?? keyStatusLabels[adaptiveUnavailable] ?? 'API Key 不可用';
+  function practiceHeading(text, status, action = '', { name, references } = {}) {
+    const title = status ? `<h2 class="assessment-question-heading" tabindex="-1"><span data-agent-status="${status}" role="img"
+      aria-label="${agentStatusLabel(status)}" title="${agentStatusLabel(status)}"></span>${pinyin(text)}</h2>` : heading(text);
     const namedTitle = name || references ? `<div class="assessment-question-title">${title}
       <button type="button" class="question-name-trigger" data-action="toggle-question-name"
         aria-label="${references ? '查看题目名称和出处' : '查看题目名称'}"
@@ -80,6 +83,24 @@
   let adaptiveRetryAt = 0;
   let adaptiveUnavailable = 'key_missing';
   let repairSavedBuffer = true;
+  const recommendComprehensiveQuestions = false;
+  const session = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  let presentation;
+  let probePresentation;
+  let recommendation;
+  const guideRequests = new WeakSet();
+  const firstGuideReturnDelayMs = 3000;
+  let guideOverlay;
+
+  function record(action, details, { round = state.draft, question = round?.questionIds[round.current] ?? null,
+    scope = model.topicFor(round)?.id ?? 'comprehensive' } = {}) {
+    if (bridge.invalidated) return;
+    return journal.append(state, { session, scope, batch: round?.startedAt ?? null, question }, action, details);
+  }
+
+  function elapsedSince(start) {
+    return start === undefined ? {} : { elapsedMs: Math.max(0, Math.round(performance.now() - start)) };
+  }
 
   function storageError(message) {
     notice.hidden = false;
@@ -135,21 +156,40 @@
   }
 
   function mount(html, focus) {
+    guideOverlay?.disconnect();
+    guideOverlay = undefined;
     app.innerHTML = html;
     window.PinyinAid.annotate(document);
     drawOptions(app);
     if (focus) app.querySelector('h2')?.focus();
   }
 
-  function questionText(question) {
-    let prompt = escape(question.prompt).replace(/[○□]/g, '<span class="question-blank" role="img" aria-label="待填空格"></span>');
+  function questionPrompt(question, { showKeywords = false, words = [] } = {}) {
+    const keywords = showKeywords && (question.form === 'two-digit-numbers' || question.form === 'even-numbers') ?
+      ['两位数', '只能用一次', '个位必须是偶数'] : [];
+    const emphasis = [...new Set([...words, ...keywords])].sort((a, b) => b.length - a.length);
+    const pattern = emphasis.length && new RegExp(`(${emphasis.map(word => word.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&')).join('|')})`, 'g');
+    const render = text => (pattern ? text.split(pattern) : [text]).map(part => {
+      const content = escape(part).replace(/[○□]/g, '<span class="question-blank" role="img" aria-label="待填空格"></span>');
+      if (words.includes(part)) return `<mark class="question-keyword" data-agent-keyword>${content}</mark>`;
+      return keywords.includes(part) ? `<mark class="question-keyword">${content}</mark>` : content;
+    }).join('');
     if (question.exam?.kind === 'paper-angle') {
+      let prompt = '';
+      let offset = 0;
       question.exam.instructions.forEach((part, index) => {
-        const text = escape(part);
-        prompt = prompt.replace(text, `<span data-paper-angle-order="${index}">${text}</span>`);
+        const start = question.prompt.indexOf(part, offset);
+        if (start < 0) return;
+        prompt += `${render(question.prompt.slice(offset, start))}<span data-paper-angle-order="${index}">${render(part)}</span>`;
+        offset = start + part.length;
       });
+      return prompt + render(question.prompt.slice(offset));
     }
-    return `<p class="question" data-pinyin>${prompt}</p>${question.diagram ? '<div data-diagram></div>' : ''}`;
+    return render(question.prompt);
+  }
+
+  function questionText(question, options) {
+    return `<p class="question" data-pinyin>${questionPrompt(question, options)}</p>${question.diagram ? '<div data-diagram></div>' : ''}`;
   }
 
   function questionSource(question) {
@@ -230,6 +270,12 @@
   }
 
   function renderRoute() {
+    const route = location.hash.slice(1) || 'comprehensive';
+    if (route === 'comprehensive' || route === 'practice' || route.startsWith('practice/') ||
+        route === 'learning-status' || route === 'seat-review' || /^history(?:\/\d+)?$/.test(route)) {
+      record('scope', { route });
+      save();
+    }
     const practicing = location.hash === '#practice' || location.hash.startsWith(practicePrefix);
     if (practicing) practiceLink.setAttribute('aria-current', 'page');
     else practiceLink.removeAttribute('aria-current');
@@ -318,13 +364,24 @@
     const questionName = question.form === 'seating-compare' ? '看图判断座位够不够' :
       bank.describeForm(question)?.label ?? bank.streamTypes.find(type => type.id === question.typeId)?.title;
     const details = { name: questionName, references: questionSource(question) };
-    mount(card(`${practiceHeading(title, 'local', navigation, details)}${scope}${questionText(question)}
+    mount(card(`${practiceHeading(title, agentStatus(), navigation, details)}${scope}${questionText(question)}
       <form id="adaptive-answer-form">${answerFields(question, round.answers[question.id] ?? model.emptyAnswers(question))}
       <p class="feedback" id="adaptive-answer-notice" role="alert" data-pinyin></p>
       <div class="actions"><button type="submit" class="primary" data-pinyin>确认答案</button>
       ${button('request-review', '提示')}</div></form>`), true);
     draw(app, question);
     logAdaptive(round, 'question-shown', { type: question.typeId, form: question.form, transfer: Boolean(question.transfer) });
+    if (presentation?.round !== round || presentation?.id !== question.id) {
+      const scopeId = topic?.id ?? 'comprehensive';
+      const shown = state.practiceJournal?.events.findLast(event => event.scope === scopeId &&
+        event.batch === round.startedAt && event.action === 'question' && event.question === question.id);
+      const selected = round.adaptive.recommendation?.id === question.id ? round.adaptive.recommendation.requested : undefined;
+      const source = shown?.details.source ?? (selected ? 'agent' : 'local');
+      presentation = { round, id: question.id, at: performance.now() };
+      record('question', { type: question.typeId, form: question.form, transfer: Boolean(question.transfer), source, retest,
+        ...(selected ? { recommendedBy: selected } : {}) }, { round, question: question.id });
+      save();
+    }
     updateAdvice(round.adaptive.advice);
   }
 
@@ -371,6 +428,12 @@
       if (code === 'authorization' || code === 'balance') {
         adaptiveClient = null;
         adaptiveUnavailable = code;
+        const indicator = app.querySelector('[data-agent-status]');
+        if (indicator) {
+          indicator.dataset.agentStatus = agentStatus();
+          indicator.title = agentStatusLabel(indicator.dataset.agentStatus);
+          indicator.setAttribute('aria-label', indicator.title);
+        }
         logAgent({ action: 'agent-disabled', operation, error: code });
       } else if (code === 'rate_limit') {
         adaptiveRetryAt = Date.now() + 10_000;
@@ -387,8 +450,37 @@
     if (!request.slots && round.deferred?.length) return;
     if (!model.applyAdaptivePlan(round, request)) return;
     logAdaptive(round, 'plan-local', { remaining: request.coverageRemaining });
+    if (request.slots) record('recommend', { outcome: 'local', slots: request.slots });
     save();
     if (view === 'adaptive' && request.current === null) renderAdaptive();
+    const recommend = recommendComprehensiveQuestions || model.topicFor(round);
+    if (recommend && request.current && request.slots && adaptiveClient) void recommendNext(round, request);
+  }
+
+  async function recommendNext(round, request) {
+    const { distribution, forms, total, recent } = model.practiceContext(state);
+    const candidates = request.candidates.slice(0, 48).map(({ id, type, formLabel, coverage, formCoverage, reviewUse, retestFinding }) =>
+      ({ id, type, form: formLabel, coverage, formCoverage, reviewUse, retestFinding }));
+    const context = { global: { total, interaction: journal.totals(state.practiceJournal),
+      types: bank.streamTypes.map(({ id, title }) => ({ id, title, ...distribution[id],
+        untestedForms: forms[id].filter(form => !form.counts.total).length,
+        testedForms: forms[id].filter(form => form.counts.total).map(({ form, transfer, counts }) => ({ form, transfer, ...counts })) })) },
+      recentAnswers: recent, recentActions: state.practiceJournal?.events.slice(-12).map(({ action, question, scope, details }) =>
+        ({ action, question, scope, correct: details.correct, outcome: details.outcome, finding: details.finding })), candidates };
+    const attempt = recommendation = { round, current: request.current };
+    const requested = record('recommend', { outcome: 'requested', candidates: candidates.length }, { round, question: request.current });
+    save();
+    const started = performance.now();
+    const { value, error } = await requestAdaptive('recommendation', client => client.recommendMathQuestion(context));
+    if (bridge.invalidated) return;
+    const stale = attempt !== recommendation || round !== state.draft || request.current !== round.questionIds[round.current] ||
+      model.pendingReview(round);
+    const accepted = !stale && value && model.applyRecommendation(round, request, value.questionId);
+    if (accepted) round.adaptive.recommendation = { id: value.questionId, requested };
+    const outcome = stale ? 'stale' : accepted ? 'accepted' : error ?? 'rejected';
+    record('recommend', { requested, outcome, ...elapsedSince(started), ...(value ? { id: value.questionId } : {}),
+      ...(value?.reason ? { reason: value.reason.slice(0, 240) } : {}) }, { round, question: request.current });
+    save();
   }
 
   function changeAdaptiveAnswer(index, value) {
@@ -410,6 +502,7 @@
     }
     const refreshed = model.refreshBuffer(state.draft);
     const archived = model.archiveStream(state);
+    if (archived) record('archive', { answered: state.history.at(-1).current }, { round: state.history.at(-1) });
     const round = state.draft;
     const records = model.pendingReview(round);
     if (records) {
@@ -431,7 +524,7 @@
     mount(card(`${practiceHeading(protocol === seatReview ? '座位够不够' : '再想一步')}
       <form id="seat-trial-form">
         <div class="seat-layout">
-          <div class="seat-scene">${questionText(scene)}${ageDiagram ? ageDiagramFigure(ageDiagram, true) : ''}
+          <div class="seat-scene">${questionText(scene, { showKeywords: true })}${ageDiagram ? ageDiagramFigure(ageDiagram, true) : ''}
             ${digitCards ? '<div class="review-digit-board" role="region" aria-label="按十位分组" hidden></div>' : ''}</div>
           <div class="seat-slider" id="seat-slider"></div>
         </div>
@@ -532,8 +625,8 @@
       const { tens, eligible } = step.cards;
       const selected = editing ? trial.current.answers[0] : attempt.answers[0];
       const numbers = eligible.filter(digit => selected.includes(digit)).map(digit => tens + digit);
-      const cards = numbers.map(number => `<li>${escape(number)}</li>`).join('');
-      return `<div class="review-digit-group"${editing ? ' data-editing' : ''}>
+      const cards = numbers.map(number => `<li data-agent-target="number-${escape(number)}">${escape(number)}</li>`).join('');
+      return `<div class="review-digit-group" data-agent-target="tens-${escape(tens)}"${editing ? ' data-editing' : ''}>
         <p data-pinyin>十位是 <strong>${escape(tens)}</strong></p>
         <ul aria-label="摆出的数">${cards || '<li class="review-digit-placeholder" aria-hidden="true">□</li>'}</ul>
       </div>`;
@@ -609,7 +702,17 @@
     const steps = trial.current || digitCards ? protocol.stepsFor(trial) : [];
     const active = steps.find(item => item.id === trial.current?.stepId);
     if (entering) mountReview(question, protocol, age?.diagram, digitCards);
+    const confirm = app.querySelector('#seat-confirm');
+    confirm.hidden = false;
     if (digitCards) renderDigitBoard(trial, steps);
+    const guide = trial.agentGuide;
+    if (guide?.stage === 'loading' || guide?.stage === 'shown') {
+      if (renderAgentGuide(records, protocol, guide)) return;
+      guide.stage = 'done';
+      save();
+    }
+    app.querySelector('#seat-slider').removeAttribute('data-agent-guide');
+    if (app.querySelector('.seat-scene[data-agent-scene]')) applyAgentScene(question);
     const returnButton = app.querySelector('[data-action="return-from-help"]');
     returnButton.hidden = trial.trigger !== 'help';
     if (!returnButton.hidden) window.PinyinAid.annotate(returnButton);
@@ -740,6 +843,7 @@
       return;
     }
 
+    if (trial.current || trial.coaching && !trial.coaching.result) noteProbe(trial);
     if (trial.coaching && !trial.coaching.done) {
       const plan = protocol.coachingFor(trial);
       const result = trial.coaching.result;
@@ -752,7 +856,7 @@
         `<p class="review-guidance" role="status" data-pinyin>${result.correct ? '这一步答对了。' : `这一步的答案是 ${escape(plan.expected)}。`}</p>
          <p data-pinyin>${escape(plan.explanation)}</p>` :
         `${trial.walkthrough === undefined ? `<p class="review-guidance" data-pinyin>${escape(plan.hint)}</p>` : ''}
-         ${questionText(replay)}${answerFields(plan.step, trial.coaching.draft, 'seat-coaching', question)}`;
+         ${questionText(replay, { showKeywords: true })}${answerFields(plan.step, trial.coaching.draft, 'seat-coaching', question)}`;
       showSeatSlide(result ? '看一看' : '按提示试一次', content, result ? undefined : replay.diagram);
       const button = app.querySelector('#seat-confirm');
       button.textContent = result ? '继续练习' : '确认答案';
@@ -781,11 +885,327 @@
       const fields = step.cards ? digitCardChoices(step, trial) :
         answerFields(step, trial.current.answers, `seat-${step.id}`, question);
       showSeatSlide(age || flagRoad || digitCards ? step.title : protocol === seatReview ? `${title} · ${step.title}` : title,
-        `${questionText(step)}${hint}${fields}`, step.diagram);
+        `${questionText(step, { showKeywords: true })}${hint}${fields}`, step.diagram);
       showSeatWaiting(false);
     } else {
       showSeatWaiting(true);
     }
+  }
+
+  function recordReview(trial, action, details = {}, round = state.draft) {
+    const standalone = state.seatReview?.current === trial || state.seatReview?.history.includes(trial);
+    return record(action, { review: trial.startedAt, ...details }, { round: standalone ? null : round,
+      ...(standalone ? { scope: 'seat-review' } : {}), question: trial.questionId });
+  }
+
+  function noteProbe(trial) {
+    const step = trial.current?.stepId ?? 'assisted';
+    const key = `${trial.startedAt}:${trial.attempts.length}:${step}:${trial.agentGuide?.stage ?? ''}`;
+    if (probePresentation?.key === key) return;
+    probePresentation = { key, at: performance.now() };
+    recordReview(trial, 'probe', { step, source: trial.current?.source ?? 'local' });
+    save();
+  }
+
+  function guideFigure(scene) {
+    const diagram = scene.querySelector('[data-diagram]');
+    return scene.querySelector('.review-digit-board:not([hidden])') ??
+      diagram?.querySelector('canvas.diagram') ?? diagram?.firstElementChild ?? scene.querySelector('figure');
+  }
+
+  function polygonGuideTargets(question) {
+    if (question.typeId !== 'segments' || question.diagram?.kind !== 'polygon') return [];
+    return question.diagram.diagonals ? ['polygon-outside', 'polygon-inside'] : ['polygon-outside'];
+  }
+
+  function guidePolygonFocus(question, frame) {
+    const supported = polygonGuideTargets(question);
+    if (!frame || !supported.length) return;
+    const targets = supported.filter(target => frame.targets.includes(target));
+    if (targets.length) return targets.length === 1 ? targets[0].slice('polygon-'.length) : undefined;
+    // 兼容只保存了关键词和坐标区域的旧引导。
+    const text = [frame.label, ...frame.words].join(' ');
+    const outside = /外边|外面|外侧|外轮廓/u.test(text);
+    const inside = /里面|内部|内线/u.test(text);
+    if (outside && !inside) return 'outside';
+    if (inside && !outside && supported.includes('polygon-inside')) return 'inside';
+  }
+
+  function drawGuideAreas(scene, figure, areas) {
+    const anchor = figure.closest('[data-diagram]') ?? scene;
+    const overlay = document.createElement('div');
+    overlay.className = 'guide-figure-overlay';
+    overlay.setAttribute('aria-hidden', 'true');
+    overlay.toggleAttribute('data-canvas', figure.matches('canvas'));
+    for (const area of areas) {
+      const outline = document.createElement('div');
+      outline.className = 'guide-figure-area';
+      outline.dataset.shape = area.shape;
+      Object.assign(outline.style, { left: `${area.x * 100}%`, top: `${area.y * 100}%`,
+        width: `${area.width * 100}%`, height: `${area.height * 100}%` });
+      overlay.append(outline);
+    }
+    anchor.append(overlay);
+    const align = () => {
+      const bounds = figure.getBoundingClientRect();
+      const container = anchor.getBoundingClientRect();
+      Object.assign(overlay.style, { left: `${bounds.left - container.left}px`, top: `${bounds.top - container.top}px`,
+        width: `${bounds.width}px`, height: `${bounds.height}px` });
+    };
+    align();
+    if (typeof ResizeObserver === 'function') {
+      guideOverlay = new ResizeObserver(align);
+      guideOverlay.observe(figure);
+      guideOverlay.observe(anchor);
+    }
+  }
+
+  function highlightGuideCells(figure, table, areas) {
+    const bounds = figure.getBoundingClientRect();
+    const cells = [...table.querySelectorAll('th, td')].map(cell => [cell, cell.getBoundingClientRect()]);
+    for (const area of areas) {
+      const left = bounds.left + area.x * bounds.width;
+      const top = bounds.top + area.y * bounds.height;
+      const right = left + area.width * bounds.width;
+      const bottom = top + area.height * bounds.height;
+      const selected = cells.filter(([, rect]) => {
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        return x >= left && x <= right && y >= top && y <= bottom;
+      });
+      if (!selected.length) {
+        const x = (left + right) / 2;
+        const y = (top + bottom) / 2;
+        const containing = cells.find(([, rect]) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
+        if (containing) selected.push(containing);
+      }
+      for (const [cell] of selected) cell.setAttribute('data-guide-table-focus', '');
+    }
+  }
+
+  function appendGuideLabels(scene, areas) {
+    const labels = areas.flatMap(area => area.label ? [area.label] : []);
+    if (!labels.length) return;
+    const list = document.createElement('ul');
+    list.className = 'guide-figure-labels';
+    list.setAttribute('aria-label', '图例标注');
+    for (const label of labels) {
+      const item = document.createElement('li');
+      item.dataset.pinyin = '';
+      item.textContent = label;
+      list.append(item);
+    }
+    scene.append(list);
+    window.PinyinAid.annotate(list);
+  }
+
+  function applyAgentScene(question, frame) {
+    const scene = app.querySelector('.seat-scene');
+    const prompt = scene.querySelector('p.question');
+    const hasHighlights = prompt.querySelector('[data-agent-keyword]');
+    guideOverlay?.disconnect();
+    guideOverlay = undefined;
+    scene.querySelector('.guide-figure-overlay')?.remove();
+    scene.querySelector('.guide-figure-labels')?.remove();
+    scene.querySelector('.guide-scene-tiles')?.remove();
+    for (const cell of scene.querySelectorAll('[data-guide-table-focus]')) cell.removeAttribute('data-guide-table-focus');
+    scene.toggleAttribute('data-agent-scene', Boolean(frame));
+    const polygonFocus = guidePolygonFocus(question, frame);
+    if (polygonFocus !== scene.dataset.guidePolygonFocus) {
+      draw(scene, { diagram: polygonFocus ? { ...question.diagram, focus: polygonFocus, showNumbers: false } : question.diagram });
+      if (polygonFocus) scene.dataset.guidePolygonFocus = polygonFocus;
+      else delete scene.dataset.guidePolygonFocus;
+    }
+    if (hasHighlights || frame?.words.length) {
+      prompt.innerHTML = questionPrompt(question, { showKeywords: true, words: frame?.words });
+      window.PinyinAid.annotate(prompt);
+    }
+    for (const target of scene.querySelectorAll('[data-agent-target]')) {
+      target.toggleAttribute('data-guide-focus', Boolean(frame?.targets.includes(target.dataset.agentTarget)));
+    }
+    if (!frame) return;
+    const figure = guideFigure(scene);
+    if (figure && frame.areas.length) {
+      const table = figure.matches('table') ? figure : figure.querySelector('table');
+      if (table) highlightGuideCells(figure, table, frame.areas);
+      else if (!polygonFocus) drawGuideAreas(scene, figure, frame.areas);
+      appendGuideLabels(scene, frame.areas);
+    }
+    if (frame.tiles.length) {
+      const row = document.createElement('ul');
+      row.className = 'guide-scene-tiles';
+      row.setAttribute('aria-label', '图例演示');
+      for (const tile of frame.tiles) {
+        const item = document.createElement('li');
+        item.dataset.pinyin = '';
+        item.toggleAttribute('data-guide-focus', tile.emphasized);
+        item.textContent = tile.text;
+        row.append(item);
+      }
+      scene.append(row);
+      window.PinyinAid.annotate(row);
+    }
+  }
+
+  function renderGuideControls(trial, guide, question, frames, panel) {
+    const index = frames[guide.frame] ? guide.frame : 0;
+    applyAgentScene(question, frames[index]);
+    if (frames.length < 2) return;
+    const controls = document.createElement('div');
+    controls.className = 'guide-scene-controls';
+    controls.setAttribute('role', 'group');
+    controls.setAttribute('aria-label', '切换图例');
+    for (const [i, frame] of frames.entries()) {
+      const step = document.createElement('button');
+      step.type = 'button';
+      step.className = 'secondary';
+      step.textContent = frame.label;
+      step.dataset.pinyin = '';
+      step.setAttribute('aria-pressed', String(i === index));
+      step.addEventListener('click', () => {
+        if (guide.stage !== 'shown' || step.getAttribute('aria-pressed') === 'true') return;
+        controls.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false');
+        step.setAttribute('aria-pressed', 'true');
+        guide.frame = i;
+        applyAgentScene(question, frame);
+        recordReview(trial, 'guideAction', { turn: guide.turn, action: 'scene', component: `scene-${i + 1}` });
+        save();
+      });
+      controls.append(step);
+    }
+    panel.prepend(controls);
+  }
+
+  function renderAgentGuide(records, protocol, guide) {
+    const trial = records.current;
+    const question = protocol.questionFor(trial);
+    const surface = guide.stage === 'shown' && a2ui.render(guide.messages, document,
+      message => handleGuideAction(records, protocol, guide, message), guide.turn);
+    if (guide.stage === 'shown' && !surface) return false;
+    const initialWait = guide.stage === 'loading' && guide.turn === 1;
+    const now = Date.now();
+    if (initialWait) guide.returnAvailableAt ??= now + firstGuideReturnDelayMs;
+    const returnDelay = initialWait ? Math.max(0, guide.returnAvailableAt - now) : 0;
+    app.querySelector('#seat-slider').setAttribute('data-agent-guide', '');
+    showSeatSlide('换个办法想', `<div class="review-agent-content"${surface ? '' : ' role="status"'}>
+      ${surface ? '' : '<p data-pinyin>正在准备另一种提示。</p>'}</div>
+      ${button('close-agent-guide', '回到这一步', 'secondary', returnDelay > 0 ? 'disabled' : '')}`);
+    const slide = app.querySelector('.seat-slide:last-child');
+    if (returnDelay > 0) {
+      const back = slide.querySelector('[data-action="close-agent-guide"]');
+      setTimeout(() => { if (back.isConnected) back.disabled = false; }, returnDelay);
+    }
+    const panel = slide.querySelector('.review-agent-content');
+    if (surface) {
+      panel.append(surface);
+      const frames = a2ui.sceneFrames(guide.frames, question.prompt);
+      renderGuideControls(trial, guide, question, frames, panel);
+      window.PinyinAid.annotate(panel);
+      if (guide.shown !== guide.turn) {
+        guide.shown = guide.turn;
+        recordReview(trial, 'guideShown', { turn: guide.turn });
+        save();
+      }
+    } else applyAgentScene(question);
+    slide.querySelector('h3').focus({ preventScroll: true });
+    showSeatWaiting(false);
+    app.querySelector('#seat-confirm').hidden = true;
+    return records.current === trial;
+  }
+
+  function handleGuideAction(records, protocol, guide, message) {
+    const trial = records.current;
+    const action = message.action;
+    if (!guide || trial?.agentGuide !== guide || guide.stage === 'done' || (guide.stage === 'loading' && action.name !== 'close')) return;
+    recordReview(trial, 'guideAction', { turn: guide.turn, action: action.name, component: action.sourceComponentId });
+    if (action.name === 'try-again' || action.name === 'close' || guide.turn >= 2) {
+      guide.stage = 'done';
+      delete guide.messages;
+      delete guide.action;
+      delete guide.frames;
+      delete guide.frame;
+      delete guide.returnAvailableAt;
+      if (action.name === 'try-again' && trial.coaching?.result?.correct === false) {
+        trial.coaching = coaching.start(protocol.coachingFor(trial));
+      }
+    } else {
+      guide.action = message;
+      guide.turn++;
+      guide.stage = 'loading';
+    }
+    save();
+    void continueReview(records, protocol);
+  }
+
+  async function requestGuide(records, protocol, round, guide) {
+    const trial = records.current;
+    if (guideRequests.has(trial)) return;
+    guideRequests.add(trial);
+    const turn = guide.turn;
+    const plan = protocol.coachingFor(trial);
+    const step = plan?.step ?? protocol.stepsFor(trial).find(item => item.id === trial.attempts.at(-1)?.stepId);
+    const question = protocol.questionFor(trial);
+    const scene = app.querySelector('.seat-scene');
+    const figure = guideFigure(scene);
+    const bounds = figure?.getBoundingClientRect();
+    const targets = Array.from(scene.querySelectorAll('[data-agent-target]'), node => node.dataset.agentTarget);
+    targets.push(...polygonGuideTargets(question));
+    const context = { ...protocol.requestContext(trial, []),
+      attempts: trial.attempts.slice(-6).map(({ stepId, answers, correct }) => ({ stepId, answers, correct })),
+      step: step && { id: step.id, prompt: step.prompt, hint: plan?.hint ?? step.hint, diagram: step.diagram,
+        fields: step.fields.map(({ label, expected, options }) => ({ label, expected, options })) },
+      latestAssisted: trial.coaching?.result, previous: guide.messages, action: guide.action, turn,
+      scene: { figure: Boolean(figure), kind: figure?.tagName === 'CANVAS' ? 'canvas' :
+        figure?.matches('table') || figure?.querySelector('table') ? 'table' : figure && 'html',
+        size: bounds && { width: Math.round(bounds.width), height: Math.round(bounds.height) },
+        targets,
+        previousFrame: guide.frames?.[guide.frame ?? 0] } };
+    recordReview(trial, 'guideRequest', { turn }, round);
+    save();
+    const started = performance.now();
+    const { value, error } = await requestAdaptive('guide', client => client.guideMathReview(context));
+    guideRequests.delete(trial);
+    if (bridge.invalidated) return;
+    const stale = records.current !== trial || guide.stage !== 'loading' || guide.turn !== turn;
+    const messages = value && a2ui.messagesFor(value.components);
+    const accepted = !stale && Boolean(a2ui.parse(messages));
+    recordReview(trial, 'guideResult', { turn, outcome: stale ? 'stale' : accepted ? 'accepted' : error ?? 'invalid',
+      ...elapsedSince(started) }, round);
+    if (!stale) {
+      guide.stage = accepted ? 'shown' : 'done';
+      delete guide.returnAvailableAt;
+      if (accepted) {
+        guide.messages = messages;
+        guide.frames = a2ui.sceneFrames(value.frames, question.prompt);
+        guide.frame = 0;
+      } else {
+        delete guide.messages;
+        delete guide.frames;
+        delete guide.frame;
+      }
+      delete guide.action;
+    }
+    save();
+    if (!stale && state.draft === round && view === 'seat-trial' && visibleReview?.records === records) {
+      void continueReview(records, protocol);
+    }
+  }
+
+  function maybeGuide(records, protocol, round) {
+    const trial = records.current;
+    if (!trial.agentGuide && adaptiveClient) {
+      let misses = Number(trial.coaching?.result?.correct === false);
+      for (let index = trial.attempts.length - 1; index >= 0 && misses < 2; index--) {
+        if (trial.attempts[index].correct.every(Boolean)) break;
+        misses++;
+      }
+      if (misses >= 2) trial.agentGuide = { stage: 'loading', turn: 1 };
+    }
+    const guide = trial.agentGuide;
+    if (!guide || guide.stage === 'done') return false;
+    renderReview(records, protocol);
+    if (guide.stage === 'loading') void requestGuide(records, protocol, round, guide);
+    return guide.stage !== 'done';
   }
 
   function renderSeatComplete(trial) {
@@ -807,6 +1227,12 @@
     const category = protocol === seatReview ? 'seat-review' : 'question-review';
     const reviewLog = entry => logAgent({ question: trial.questionId, reviewMode: adaptive ? 'adaptive' : 'standalone',
       trigger: trial.trigger, ...entry });
+    if (!trial.journalStarted) {
+      trial.journalStarted = true;
+      recordReview(trial, 'reviewStart', { trigger: trial.trigger ?? 'wrong' });
+      save();
+    }
+    if (adaptive && maybeGuide(records, protocol, round)) return;
     if (protocol.walkthroughFrame?.(trial)) {
       renderReview(records, protocol);
       return;
@@ -826,10 +1252,14 @@
       protocol.finish(records);
       if (records.current) return;
       if (adaptive) {
-        model.scheduleReviewRetest(state, trial);
+        const scheduled = model.scheduleReviewRetest(state, trial);
+        recordReview(trial, 'retest', { stage: 'scheduled', immediate: scheduled,
+          ...(scheduled ? { id: round.questionIds[round.current] } : {}) });
         delete state.streamSummary;
         reviewRevision++;
       }
+      recordReview(trial, 'reviewFinish', { finding: trial.finding.code, attempts: trial.attempts.length,
+        ...(trial.coaching?.result ? { assistedCorrect: trial.coaching.result.correct } : {}) });
       reviewLog({ action: `${category}-completed`, finding: trial.finding.code, status: trial.finding.status,
         attempts: trial.attempts.length, original: trial.original, evidence: trial.attempts,
         assisted: trial.coaching?.result });
@@ -920,7 +1350,9 @@
   function submitSeatAnswer() {
     const { records, protocol } = visibleReview;
     const trial = records.current;
+    if (['shown', 'loading'].includes(trial.agentGuide?.stage)) return;
     if (protocol.moveWalkthrough?.(trial, 1)) {
+      recordReview(trial, 'walkthrough', { direction: 1 });
       save();
       void continueReview(records, protocol);
       return;
@@ -933,6 +1365,9 @@
         notice.textContent = '请完成这一问。';
         window.PinyinAid.annotate(notice);
         return;
+      } else {
+        recordReview(trial, 'coachedAnswer', { correct: trial.coaching.result.correct, afterAgent: trial.agentGuide?.stage === 'done',
+          ...elapsedSince(probePresentation?.at) });
       }
     } else if (trial.original === null) {
       if (!trial.draft.trim()) {
@@ -941,11 +1376,18 @@
         return;
       }
       trial.original = trial.draft;
+      recordReview(trial, 'answer', { correct: model.grade(protocol.questionFor(trial), [trial.original]) === 'correct',
+        standalone: true });
     } else if (!protocol.complete(trial)) {
       notice.textContent = '请完成这一问。';
       window.PinyinAid.annotate(notice);
       return;
+    } else {
+      const last = trial.attempts.at(-1);
+      recordReview(trial, 'probeAnswer', { step: last.stepId, source: last.source, correct: last.correct.every(Boolean),
+        fields: last.correct, ...elapsedSince(probePresentation?.at) });
     }
+    probePresentation = null;
     if (protocol === questionReview && questionReview.isDigitColumnsTrial(trial)) {
       const last = trial.attempts.at(-1);
       const step = protocol.stepsFor(trial).find(candidate => candidate.id === last.stepId);
@@ -1010,6 +1452,7 @@
       `<li><h3 data-pinyin>${item.title}</h3><small data-pinyin>${item.status}${item.correct + item.wrong ?
         ` · 答对 ${item.correct} · 答错 ${item.wrong}` : ''}</small></li>`).join('')}</ul>`) : '';
     const cached = state.streamSummary?.count === total.total ? state.streamSummary : null;
+    const activity = journal.totals(state.practiceJournal);
     const recentReviews = recent.filter(item => item.review).slice(-5).reverse();
     const remaining = rows.filter(row => !row.counts.total).length;
     mount([
@@ -1021,6 +1464,10 @@
             '正在整理学习情况。' : '下方是作答记录。'}</p>`}</div>
         <div class="actions"><a class="primary route-link" href="${topic ? practiceHash(topic.id) : '#'}">${pinyin('继续练习')}</a></div>`),
       renderPerformanceChart(rows),
+      activity.shown ? card(`${heading('练习记录')}
+        <p data-pinyin>提交 ${activity.submitted} 次 · 跳过 ${activity.skipped} 次 · 求助 ${activity.help} 次</p>
+        <p data-pinyin>Agent 推荐后展示 ${activity.agentShown} 题 · 引导 ${activity.agentGuided} 次 · 独立复测 ${activity.retests} 次</p>
+        <div class="actions">${button('export-practice-journal', '导出练习记录')}</div>`) : '',
       seatSection,
       recentReviews.length ? card(`${heading('最近追问')}<ul class="rows">${recentReviews.map(item =>
         `<li><h3 data-pinyin>${escape(item.formLabel ?? item.type)}</h3>
@@ -1047,22 +1494,29 @@
     const key = `${count}:${revision}`;
     if (pendingSummary === key) return;
     pendingSummary = key;
+    const requested = record('summaryRequest', { answers: recent.length, total: count });
+    save();
+    const started = performance.now();
     try {
-      const { value } = await requestAdaptive('summary', client => client.summarizeAssessment({
+      const { value, error } = await requestAdaptive('summary', client => client.summarizeAssessment({
         streaming: true, answers: recent, total, seatDiagnostic: seat,
         history: rows.map(({ title, counts, forms }) => ({ type: title, correct: counts.correct, wrong: counts.wrong,
           untestedForms: forms.filter(form => !form.counts.total).length,
           forms: forms.filter(form => form.counts.total).map(form => ({ name: form.label, transfer: Boolean(form.transfer),
             correct: form.counts.correct, wrong: form.counts.wrong })) }))
       }));
-      if (bridge.invalidated || reviewRevision !== revision || model.practiceContext(state).total.total !== count) return;
       const text = (value, limit) => typeof value === 'string' && Boolean(value.trim()) && value.length <= limit;
-      if (text(value?.overview, 500)) {
+      if (bridge.invalidated) return;
+      const stale = reviewRevision !== revision || model.practiceContext(state).total.total !== count;
+      const accepted = text(value?.overview, 500);
+      record('summaryResult', { requested, outcome: stale ? 'stale' : accepted ? 'accepted' : error ?? 'invalid', ...elapsedSince(started) });
+      if (!stale && accepted) {
         const findings = Array.isArray(value.findings) ? value.findings.filter(item =>
           text(item?.observation, 120) && text(item?.practice, 120)).slice(0, 3) : [];
         state.streamSummary = { count, overview: value.overview, findings: findings.map(({ observation, practice }) => ({ observation, practice })) };
-        save();
       }
+      save();
+      if (stale) return;
       const panel = app.querySelector('#practice-summary');
       if (!panel) return;
       panel.innerHTML = state.streamSummary?.count === count ? summaryText(state.streamSummary) :
@@ -1071,6 +1525,17 @@
     } finally {
       if (pendingSummary === key) pendingSummary = undefined;
     }
+  }
+
+  function exportPracticeJournal() {
+    const events = state.practiceJournal;
+    const report = { ...events, totals: journal.totals(events) };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
+    const download = document.createElement('a');
+    download.href = url;
+    download.download = 'math-practice-journal.json';
+    download.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   app.addEventListener('input', event => {
@@ -1092,8 +1557,14 @@
       if (view !== 'adaptive') return;
       const round = state.draft;
       const question = getCurrent();
+      const retest = question && model.isReviewRetest(state, question);
       if (model.confirmAdaptive(round)) {
+        recommendation = null;
         const status = model.grade(question, round.answers[question.id]);
+        const details = { correct: status === 'correct', type: question.typeId, form: question.form,
+          ...elapsedSince(presentation?.id === question.id ? presentation.at : undefined) };
+        record('answer', details, { round, question: question.id });
+        if (retest) record('retest', { stage: 'answer', correct: details.correct }, { round, question: question.id });
         logAdaptive(round, 'answer-confirmed', { answered: question.id, status, reviewPending: Boolean(model.pendingReview(round)) });
         save();
         const guide = status === 'correct' && examUI.renderPromptSupport(question);
@@ -1148,6 +1619,17 @@
 
   app.addEventListener('click', event => {
     const option = event.target;
+    if (option.closest('[data-action="export-practice-journal"]')) {
+      exportPracticeJournal();
+      return;
+    }
+    const closeGuide = option.closest('[data-action="close-agent-guide"]');
+    if (view === 'seat-trial' && closeGuide) {
+      if (closeGuide.disabled || closeGuide.closest('[inert]')) return;
+      const { records, protocol } = visibleReview;
+      handleGuideAction(records, protocol, records.current.agentGuide, { action: { name: 'close', sourceComponentId: 'local' } });
+      return;
+    }
     const nameTrigger = option.closest('[data-action="toggle-question-name"]');
     if (nameTrigger) {
       toggleQuestionName(nameTrigger);
@@ -1159,6 +1641,7 @@
       const trial = records.current;
       const result = protocol.chooseDigitTens(trial, digitTens.dataset.digitTens);
       if (result === 'selected') {
+        noteProbe(trial);
         save();
         app.querySelector('#seat-answer-notice').textContent = '';
         const steps = protocol.stepsFor(trial);
@@ -1177,13 +1660,20 @@
       return;
     }
     if (view === 'paper-result' && option.closest('[data-action="continue-after-paper"]')) {
+      record('paperChecked', {}, { question: presentation?.id ?? null });
+      save();
       resumeAdaptive();
       return;
     }
     const skipAction = option.closest('[data-action="defer-question"], [data-action="undo-skip"]')?.dataset.action;
     if (view === 'adaptive' && skipAction) {
       const updateOrder = skipAction === 'undo-skip' ? model.undoSkip : model.deferQuestion;
+      const previousId = getCurrent()?.id;
       if (updateOrder(state.draft)) {
+        recommendation = null;
+        const question = skipAction === 'undo-skip' ? getCurrent()?.id : previousId;
+        record(skipAction === 'undo-skip' ? 'undoSkip' : 'skip', elapsedSince(presentation?.at), { question });
+        presentation = null;
         save();
         resumeAdaptive();
       }
@@ -1193,6 +1683,9 @@
       const round = state.draft;
       const question = getCurrent();
       if (model.requestReview(round)) {
+        recommendation = null;
+        record('help', elapsedSince(presentation?.at), { round, question: question.id });
+        presentation = null;
         logAdaptive(round, 'review-requested', { question: question.id, trigger: 'help' });
         save();
         resumeAdaptive();
@@ -1201,7 +1694,9 @@
     }
     if (view === 'seat-trial' && option.closest('[data-action="return-from-help"]')) {
       const round = state.draft;
+      const trial = visibleReview.records.current;
       if (visibleReview.records === model.pendingReview(round) && model.returnFromHelp(round)) {
+        recordReview(trial, 'return', {}, round);
         visibleReview = null;
         save();
         renderAdaptive();
@@ -1211,6 +1706,7 @@
     }
     if (view === 'seat-trial' && option.closest('#walkthrough-back') &&
         visibleReview.protocol.moveWalkthrough?.(visibleReview.records.current, -1)) {
+      recordReview(visibleReview.records.current, 'walkthrough', { direction: -1 });
       save();
       renderReview(visibleReview.records, visibleReview.protocol);
       return;
@@ -1225,8 +1721,9 @@
   try {
     const apiKey = window.BrisonGrading.consumeApiKey(location, history, document, logAgent);
     if (apiKey) {
-      seatClient = window.BrisonGrading.createClient({ apiKey, timeoutMs: 8000, onTrace: logAgent });
-      adaptiveClient = window.BrisonGrading.createClient({ apiKey, timeoutMs: 18_000, onTrace: logAgent });
+      const learner = { grade: exercise.grade, semester: exercise.semester };
+      seatClient = window.BrisonGrading.createClient({ apiKey, learner, timeoutMs: 8000, onTrace: logAgent });
+      adaptiveClient = window.BrisonGrading.createClient({ apiKey, learner, timeoutMs: 18_000, onTrace: logAgent });
       adaptiveUnavailable = null;
     }
   } catch (error) {
@@ -1236,6 +1733,7 @@
   logAgent({ action: 'agent-ready', enabled: Boolean(adaptiveClient), streaming: true });
 
   load();
+  record('open', { agent: Boolean(adaptiveClient) });
   if (adaptiveClient && model.isStream(state.draft)) state.draft.adaptive.reviewed = -1;
   window.addEventListener('hashchange', renderRoute);
   renderRoute();
