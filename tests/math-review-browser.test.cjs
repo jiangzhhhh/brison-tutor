@@ -365,6 +365,7 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   await t.test('算式选项和数字框同排对齐，窄屏换行', () => alignedMixedFields(browser));
   await t.test('加减法提示用竖式对齐数位并将运算符放在左侧', () => verticalCalculations(browser));
   await t.test('题卡误跳后可以回到上一题，两题草稿都能刷新恢复', () => deferredPractice(browser));
+  await t.test('题号旁可开关题目名称，切题时只显示当前题的问法', () => questionNameTip(browser));
   await t.test('窄屏切蛋糕用三张图区分切法，刷新保留点选并按原值判分', () => cakePictures(browser));
   await t.test('比较角大小显示关系文字，题图保留原来的角', () => angleRelationAnswers(browser));
   await t.test('纸上画角给出顶点，提示逐步添边并高亮题干顺序', () => paperAngleGuide(browser));
@@ -577,6 +578,45 @@ async function alignedMixedFields(browser) {
   await browser.seed(subtraction, 320);
   const narrow = await read();
   assert.ok(narrow.fits && !narrow.sameRow && narrow.bottomGap < 0, '窄屏的数字框应完整换到下一行');
+}
+
+async function questionNameTip(browser) {
+  const seats = 'enough:seat-v1:compare:6-2-5-0-9';
+  const angle = 'angle/paper-angle';
+  const trigger = '.question-name-trigger';
+  const read = () => browser.evaluate(() => {
+    const button = document.querySelector('.question-name-trigger');
+    const tip = document.getElementById(button.getAttribute('aria-controls'));
+    const label = tip.cloneNode(true);
+    label.querySelectorAll('rt,rp').forEach(item => item.remove());
+    const position = button.getBoundingClientRect();
+    return { hidden: tip.hidden, expanded: button.getAttribute('aria-expanded'), name: label.textContent,
+      placement: position.right <= tip.getBoundingClientRect().left + 1, fits: document.documentElement.scrollWidth <= innerWidth + 1 };
+  });
+  await browser.seed(seats, 320);
+  assert.equal((await read()).hidden, true);
+  await browser.evaluate(selector => document.querySelector(selector).focus(), trigger);
+  await browser.press('Enter', 'Enter', 13);
+  assert.deepEqual(await read(), { hidden: false, expanded: 'true', name: '看图判断座位够不够', placement: true, fits: true });
+  await browser.press('Escape', 'Escape', 27);
+  assert.equal((await read()).hidden, true);
+  await click(browser, trigger);
+  await click(browser, '#practice-link');
+  await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '未打开专项菜单');
+  await expandPracticeType(browser, '测量与图形', 'angle');
+  await click(browser, `[href="#practice/${angle}"]`);
+  const next = await untilPractice(browser, angle, state => state.original, '没有进入画角专项');
+  assert.equal((await read()).hidden, true);
+  await click(browser, trigger);
+  assert.deepEqual(await read(), { hidden: false, expanded: 'true', name: '以给出的关系在纸上画角', placement: true, fits: true });
+  await browser.reload();
+  const restored = await untilPractice(browser, angle, state => state.original && state.id === next.id, '没有恢复当前题');
+  assert.equal(restored.valid, true);
+  assert.equal((await read()).hidden, true);
+  await click(browser, '#practice-link');
+  await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '未返回专项菜单');
+  await click(browser, '.practice-library + .actions > a');
+  await until(browser, state => state.original && state.id === seats, '未返回原来的座位题');
 }
 
 async function deferredPractice(browser) {

@@ -51,9 +51,16 @@
     key_missing: 'API Key 未配置', key: 'API Key 无效', authorization: 'API Key 授权失败', balance: 'API Key 不可用（余额不足）'
   };
   const sourceLabel = source => source === 'unavailable' ? keyStatusLabels[adaptiveUnavailable] ?? 'API Key 不可用' : sourceLabels[source];
-  const practiceHeading = (text, source, action = '') => `<div class="assessment-view-header">${source ?
-    `<h2 class="assessment-question-heading" tabindex="-1"><span data-question-source="${source}" role="img"
-      aria-label="${sourceLabel(source)}" title="${sourceLabel(source)}"></span>${pinyin(text)}</h2>` : heading(text)}${action}</div>`;
+  function practiceHeading(text, source, action = '', questionName) {
+    const title = source ? `<h2 class="assessment-question-heading" tabindex="-1"><span data-question-source="${source}" role="img"
+      aria-label="${sourceLabel(source)}" title="${sourceLabel(source)}"></span>${pinyin(text)}</h2>` : heading(text);
+    const namedTitle = questionName ? `<div class="assessment-question-title">${title}
+      <button type="button" class="question-name-trigger" data-action="toggle-question-name"
+        aria-label="查看题目名称" aria-expanded="false" aria-controls="question-name-tip"><span aria-hidden="true">?</span></button>
+      <span id="question-name-tip" class="question-name-tip" hidden>${pinyin(questionName)}</span>
+    </div>` : title;
+    return `<div class="assessment-view-header">${namedTitle}${action}</div>`;
+  }
   const card = content => `<section class="card">${content}</section>`;
   let state = model.emptyState();
   let lastSaved = null;
@@ -307,7 +314,10 @@
     const topic = model.topicFor(round);
     const scope = topic ? `<p class="muted practice-scope" data-pinyin>${escape(topic.title)}</p>` : '';
     const navigation = `<div class="assessment-question-actions">${previous}${button('defer-question', '暂时跳过')}</div>`;
-    mount(card(`${practiceHeading(title, adaptiveQuestionSource(round), navigation)}${scope}${questionText(question)}
+    // 座位比较的专项名称包含作答结果，题目名只显示统一的问法。
+    const questionName = question.form === 'seating-compare' ? '看图判断座位够不够' :
+      bank.describeForm(question)?.label ?? bank.streamTypes.find(type => type.id === question.typeId)?.title;
+    mount(card(`${practiceHeading(title, adaptiveQuestionSource(round), navigation, questionName)}${scope}${questionText(question)}
       <form id="adaptive-answer-form">${answerFields(question, round.answers[question.id] ?? model.emptyAnswers(question))}
       <p class="feedback" id="adaptive-answer-notice" role="alert" data-pinyin></p>
       <div class="actions"><button type="submit" class="primary" data-pinyin>确认答案</button>
@@ -1176,8 +1186,18 @@
     return true;
   }
 
+  function toggleQuestionName(trigger) {
+    const tip = app.querySelector('#question-name-tip');
+    tip.hidden = !tip.hidden;
+    trigger.setAttribute('aria-expanded', String(!tip.hidden));
+  }
+
   app.addEventListener('keydown', event => {
     const option = event.target;
+    if (event.key === 'Escape' && option.matches('.question-name-trigger[aria-expanded="true"]')) {
+      toggleQuestionName(option);
+      return;
+    }
     if (!['seat-trial', 'adaptive'].includes(view) || option.closest('[inert]') || option.type !== 'radio' ||
         option.dataset.answer === undefined || event.key !== ' ') return;
     if (event.repeat || cancelSelectedChoice(option)) event.preventDefault();
@@ -1185,6 +1205,11 @@
 
   app.addEventListener('click', event => {
     const option = event.target;
+    const nameTrigger = option.closest('[data-action="toggle-question-name"]');
+    if (nameTrigger) {
+      toggleQuestionName(nameTrigger);
+      return;
+    }
     const digitTens = option.closest('[data-digit-tens]');
     if (view === 'seat-trial' && digitTens && !digitTens.disabled && !digitTens.closest('[inert]')) {
       const { records, protocol } = visibleReview;

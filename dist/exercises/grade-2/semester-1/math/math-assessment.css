@@ -246,6 +246,43 @@
 .assessment .assessment-question-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-inline-start: auto; }
 .assessment .assessment-question-actions button { min-block-size: 44px; padding-inline: 10px; font-size: 14px; }
 .assessment .assessment-question-heading { display: flex; align-items: center; gap: 6px; }
+.assessment .assessment-question-title { display: flex; align-items: center; max-inline-size: 100%; }
+.assessment .assessment-question-title h2 { flex: none; }
+.assessment .question-name-trigger {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--project-primary);
+  cursor: pointer;
+}
+.assessment .question-name-trigger span {
+  display: grid;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border: 1px solid var(--project-border);
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 650;
+}
+.assessment .question-name-trigger:is(:hover, [aria-expanded="true"]) span {
+  border-color: var(--project-primary);
+  background: var(--project-soft);
+}
+.assessment .question-name-tip {
+  min-inline-size: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--project-border);
+  border-radius: 8px;
+  background: var(--project-soft);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
 .assessment [data-question-source] {
   position: relative;
   display: inline-grid;
