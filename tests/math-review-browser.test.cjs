@@ -198,7 +198,8 @@ async function startBrowser(t, { mockAgent = false } = {}) {
         const touchType = { mousePressed: 'touchStart', mouseMoved: 'touchMove', mouseReleased: 'touchEnd' }[type];
         await command('Input.dispatchTouchEvent', { type: touchType, touchPoints: touchType === 'touchEnd' ? [] : [{ x, y }] });
       } else {
-        await command('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left',
+        // 整段拖动保持同一个按钮，避免 Headless Chrome 中途释放指针捕获。
+        await command('Input.dispatchMouseEvent', { type, x, y, button: 'left',
           buttons: type === 'mouseReleased' ? 0 : 1, clickCount: type === 'mouseMoved' ? 0 : 1 });
       }
     },
