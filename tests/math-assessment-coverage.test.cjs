@@ -161,6 +161,47 @@ test('全板块混练限定题型并恢复独立草稿，兼容原应用题选�
   assert.equal(model.validData(invalid), false);
 });
 
+test('板块和题型随机练会轮遍各自的问法，并为同一问法生成新题', () => {
+  const key = question => `${question.typeId}/${bank.describeForm(question).form}`;
+  const run = (topic, expected, initialSeed) => {
+    let seed = initialSeed;
+    const options = { now, random: () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296 };
+    const state = model.emptyState();
+    assert.ok(model.switchPractice(state, topic.id, options));
+    const first = new Map();
+    const second = new Set();
+    for (let index = 0; index < expected.length * 2; index++) {
+      const { draft } = state;
+      const question = bank.getQuestion(draft.questionIds[draft.current]);
+      const form = key(question);
+      assert.ok(expected.includes(form), `${topic.id} 抽到了范围外的 ${form}`);
+      if (index < expected.length) {
+        assert.ok(!first.has(form), `${topic.id} 第一遍重复了 ${form}`);
+        first.set(form, question);
+      } else {
+        assert.ok(!second.has(form), `${topic.id} 第二遍重复了 ${form}`);
+        assert.notDeepEqual([question.prompt, question.diagram], [first.get(form).prompt, first.get(form).diagram], form);
+        second.add(form);
+      }
+      draft.answers[question.id] = correct(question);
+      assert.ok(model.confirmAdaptive(draft));
+      model.archiveStream(state, now, options);
+      model.refillAdaptive(state.draft, state.history, options);
+      assert.ok(model.applyAdaptivePlan(state.draft, model.adaptiveRequest(state.draft, state.history, options)));
+    }
+    assert.ok(model.validData(JSON.parse(JSON.stringify(state))), topic.id);
+    return [...first.keys()];
+  };
+  for (const section of model.practiceSections) {
+    run(section, section.types.flatMap(type => type.variants.map(variant => variant.id)), 721);
+  }
+  const type = model.practiceTopic('sum-and-difference');
+  const forms = type.variants.map(variant => variant.id);
+  assert.notDeepEqual(run(type, forms, 721), run(type, forms, 4027));
+  const age = model.practiceTopic('sum-and-difference/age-difference');
+  run(age, [age.id], 721);
+});
+
 test('50 类和 218 种问法都可定向续练，小题池也能进入下一批', () => {
   let seed = 721;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;

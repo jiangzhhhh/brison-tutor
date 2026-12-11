@@ -540,6 +540,7 @@ async function focusedCatalog(browser) {
   ]), [7, 50, 218]);
   await click(browser, `${section} > summary`);
   assert.equal(await browser.evaluate(selector => document.querySelector(selector).getClientRects().length, sectionLink), 1);
+  assert.equal(await browser.evaluate(selector => document.querySelector(selector).ariaLabel, sectionLink), '本板块随机练：认识时间');
   await click(browser, sectionLink);
   let next = await untilPractice(browser, 'group/time', state => state.original,
     '认识时间板块未出题');
@@ -560,6 +561,9 @@ async function focusedCatalog(browser) {
     const form = document.querySelector(selector);
     return form.getClientRects().length === 1 && document.documentElement.scrollWidth <= innerWidth + 1;
   }, formLink), true);
+  assert.equal(await browser.evaluate(selector => document.querySelector(selector).ariaLabel, `${topic} [href="#practice/clock"]`),
+    '本题型随机练：读钟面时刻');
+  assert.match(await browser.evaluate(selector => document.querySelector(selector).ariaLabel, formLink), /^随机练这个问法：/);
   await click(browser, `${topic} [href="#practice/clock"]`);
   const type = await untilPractice(browser, 'clock', state => state.original && bank.getQuestion(state.id)?.typeId === 'clock', '读钟面题型未出题');
   await click(browser, '#practice-link');

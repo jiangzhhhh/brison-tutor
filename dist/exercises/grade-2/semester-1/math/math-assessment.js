@@ -158,26 +158,29 @@
 
   function renderPracticeMenu() {
     view = 'practice';
-    const link = (title, href) => `<a class="secondary route-link" href="${escape(href)}">${pinyin(title)}</a>`;
+    const link = (title, href, label = title) =>
+      `<a class="secondary route-link" href="${escape(href)}" aria-label="${escape(label)}">${pinyin(title)}</a>`;
+    const randomLink = (topic, title) => `<a class="primary route-link" href="${practiceHash(topic.id)}"
+      aria-label="${escape(`${title}：${topic.title}`)}">${pinyin(title)}</a>`;
     const typeRow = type => {
       const lesson = practiceLessons.get(type.id);
       return `<li><details data-practice-type="${type.id}"><summary data-pinyin>${escape(type.title)}</summary>
         <div class="practice-type-options">
           <div class="practice-type-actions">
-            <a class="primary route-link" href="${practiceHash(type.id)}" aria-label="练这一类：${escape(type.title)}">${pinyin('练这一类')}</a>
+            ${randomLink(type, '本题型随机练')}
             ${lesson ? link(lesson.title, lesson.href) : ''}
           </div>
-          <ul class="practice-forms">${type.variants.map(variant => `<li>${link(variant.title, practiceHash(variant.id))}</li>`).join('')}</ul>
+          <ul class="practice-forms">${type.variants.map(variant =>
+            `<li>${link(variant.title, practiceHash(variant.id), `随机练这个问法：${variant.title}`)}</li>`).join('')}</ul>
         </div>
       </details></li>`;
     };
-    const library = model.practiceSections.map(({ id, title, types }) => `<details data-group="${escape(title)}">
-      <summary data-pinyin>${escape(title)}</summary>
-      <div class="practice-section-action"><a class="primary route-link" href="${practiceHash(id)}"
-        aria-label="练习${escape(title)}大类">${pinyin('练这一大类')}</a></div>
-      <ul class="rows">${types.map(typeRow).join('')}</ul></details>`).join('');
+    const library = model.practiceSections.map(section => `<details data-group="${escape(section.title)}">
+      <summary data-pinyin>${escape(section.title)}</summary>
+      <div class="practice-section-action">${randomLink(section, '本板块随机练')}</div>
+      <ul class="rows">${section.types.map(typeRow).join('')}</ul></details>`).join('');
     mount(card(`${heading('专项练习')}
-      <section class="practice-library"><h3 data-pinyin>按题型选练</h3>${library}</section>
+      <section class="practice-library"><h3 data-pinyin>按范围随机练</h3>${library}</section>
       <div class="actions"><a class="primary route-link" href="#">${pinyin('继续综合练习')}</a></div>`), true);
     for (const disclosure of app.querySelectorAll('.practice-library details')) {
       const id = disclosure.dataset.group ?? disclosure.dataset.practiceType;
@@ -250,7 +253,9 @@
     const number = state.history.filter(model.isStream).reduce((count, item) => count + item.current, round.current + 1);
     const retest = model.isReviewRetest(state, question);
     const title = retest ? '换题复测' : `第 ${number} 题`;
-    mount(card(`${practiceHeading(title, adaptiveQuestionSource(round))}${questionText(question)}
+    const topic = model.topicFor(round);
+    const scope = topic ? `<p class="muted practice-scope" data-pinyin>${escape(topic.title)}</p>` : '';
+    mount(card(`${practiceHeading(title, adaptiveQuestionSource(round))}${scope}${questionText(question)}
       <form id="adaptive-answer-form">${answerFields(question, round.answers[question.id] ?? model.emptyAnswers(question))}
       <p class="feedback" id="adaptive-answer-notice" role="alert" data-pinyin></p>
       <div class="actions"><button type="submit" class="primary" data-pinyin>确认答案</button>

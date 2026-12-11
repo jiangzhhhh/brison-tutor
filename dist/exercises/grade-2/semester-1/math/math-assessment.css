@@ -11,6 +11,7 @@
 .practice-type-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .practice-forms { display: grid; gap: 6px; padding: 0; margin: 10px 0 0; list-style: none; }
 .practice-library .practice-forms > li { padding: 0; border: 0; }
+.assessment .practice-scope { margin: 4px 0 0; font-size: .875rem; overflow-wrap: anywhere; }
 .assessment .diagram { display: block; width: min(100%, 360px); height: auto; margin: 12px 0 16px; color: var(--project-ink); }
 .assessment .diagram.face { width: min(100%, 240px); }
 .assessment .diagram.objects { font-size: 2rem; letter-spacing: .48em; padding-inline-start: .32em; }
