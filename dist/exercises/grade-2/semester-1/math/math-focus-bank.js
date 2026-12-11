@@ -1,6 +1,9 @@
-(function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory();else root.MathFocusBank=factory();})(typeof window!=='undefined'?window:globalThis,function(){
+(function(root,factory){
+  if(typeof module==='object'&&module.exports)module.exports=factory(require('./math-practice-constraints.js'));
+  else root.MathFocusBank=factory(root.MathPracticeConstraints);
+})(typeof window!=='undefined'?window:globalThis,function(constraints){
   'use strict';
-  return {
+  const bank = {
   "version": "2026-11-21.1",
   "rounds": [
     {
@@ -1584,4 +1587,6 @@
     }
   ]
 };
+  constraints.assertQuestions(bank.questions);
+  return bank;
 });

@@ -618,11 +618,11 @@
         const color = e ? '红色' : '蓝色';
         return [
           choose('first-filter', '先按颜色挑选', '第二次分类之前，要先只留下哪种颜色的积木？', color,
-            ['红色', '蓝色', '两种颜色都留下'], '按题目指定的颜色把另一种颜色划掉。', { targets: [0, 1, 2] }),
-          numeric('triangle-category', '在所选颜色里读三角形数量', `只看${color}三角形，表中有几块？`, e ? a : c,
-            '找同时写着指定颜色和“三角形”的那一行。', { targets: [0, 2], requires: ['first-filter'] }),
-          numeric('round-category', '在所选颜色里读圆形数量', `只看${color}圆形，表中有几块？`, e ? b : d,
-            '找同时写着指定颜色和“圆形”的那一行。', { targets: [1, 2], requires: ['first-filter'] })
+            ['红色', '蓝色', '两种颜色都留下'], '找到题目指定颜色的那一组，再按形状分。', { targets: [0, 1, 2] }),
+          numeric('triangle-category', '在所选颜色里读三角形数量', `只看${color}三角形，图中有几块？`, e ? a : c,
+            '找到按形状分出的三角形那一组，一个一个数。', { targets: [0, 2], requires: ['first-filter'] }),
+          numeric('round-category', '在所选颜色里读圆形数量', `只看${color}圆形，图中有几块？`, e ? b : d,
+            '找到按形状分出的圆形那一组，一个一个数。', { targets: [1, 2], requires: ['first-filter'] })
         ];
       }
     }

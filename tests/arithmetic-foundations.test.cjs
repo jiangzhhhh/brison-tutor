@@ -6,7 +6,8 @@ const vm = require('node:vm');
 const folder = 'dist/exercises/grade-2/semester-1/math/';
 function load() {
   const window = {};
-  const files = ['dist/catalog.js', 'dist/progress-store.js', folder + 'arithmetic-bank.js', folder + 'arithmetic-training.js'];
+  const files = ['dist/catalog.js', 'dist/progress-store.js', folder + 'math-practice-constraints.js',
+    folder + 'arithmetic-bank.js', folder + 'arithmetic-training.js'];
   for (const file of files) {
     assert(fs.existsSync(file), `练习缺少 ${file}`);
     vm.runInNewContext(fs.readFileSync(file, 'utf8'), { window, TextEncoder });
@@ -123,6 +124,30 @@ test('顺序、中间值和最终结果分别判分，替换只移除先算的�
     assert.deepEqual(copy(training.grade(q, answer)), { correct: true, fields: { first: true, intermediate: true, result: true } });
     const other = first === 'left' ? 'right' : 'left';
     assert.deepEqual(copy(training.grade(q, { ...answer, first: [other] })), { correct: false, fields: { first: false, intermediate: true, result: true } });
+  }
+});
+
+test('除法旧题按原题号保留作答，空白草稿改用表内变式并备份', () => {
+  const { bank, training, window } = load();
+  const exerciseId = 'arithmetic-foundations-classified';
+  const { currentKey, schemaVersion, bankVersion } = window.EXERCISES.find(item => item.id === exerciseId).storage;
+  for (const id of ['mul-div-order-3', 'mul-div-order-4']) {
+    const question = training.current({ questionId: id });
+    assert.equal(window.MathPracticeConstraints.allowsQuestion(question), false);
+    assert.ok(bank.questions.some(item => item.id === id + '-table'));
+    for (const started of [true, false]) {
+      const data = training.emptyClassifiedData();
+      assert.ok(training.openClassifiedQuestion(data, id));
+      if (started) data.practice.questions[id].draft = { first: ['left'] };
+      const old = JSON.stringify({ exerciseId, schemaVersion, bankVersion: '1.1', data });
+      const values = new Map([[currentKey, old]]);
+      page(values, exerciseId);
+      const restored = JSON.parse(values.get(currentKey));
+      assert.equal(values.get(currentKey + ':backup:1.1'), old);
+      assert.equal(restored.bankVersion, bankVersion);
+      assert.equal(restored.data.practice.questionId, started ? id : id + '-table');
+      assert.deepEqual(restored.data.practice.questions[id], copy(data.practice.questions[id]));
+    }
   }
 });
 

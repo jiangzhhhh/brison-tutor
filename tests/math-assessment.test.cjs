@@ -64,7 +64,60 @@ test('连续练习越过旧题数上限，暂停建议也保留后续题目', ()
   assert.ok(state.draft.questionIds[state.draft.current]);
 });
 
-test('点我不会保留未提交草稿，从年龄差开始并单独记录复测证据', () => {
+test('暂时跳过的题与草稿跨专项和归档后仍然保存', () => {
+  const first = 'order:param-v1:grouped-subtract:7-7-1';
+  const second = 'classification:param-v1:choose-rule:0-3-3';
+  const active = 'optimization:param-v1:queue-order:1-5-10-2';
+  const state = model.emptyState();
+  const round = state.draft = model.startStream(null, [], options);
+  round.questionIds = [first, second, active];
+  round.answers[first] = [correct(first)[0], ''];
+  round.answers[second] = correct(second);
+  assert.ok(model.deferQuestion(round));
+  assert.ok(model.deferQuestion(round));
+  assert.equal(round.current, 0);
+  assert.deepEqual(round.deferred, [first, second]);
+  assert.equal(model.practiceContext(state).total.total, 0);
+  assert.ok(model.adaptiveRequest(round, [], options).candidates.every(({ id }) => !round.deferred.includes(id)));
+  assert.ok(model.switchPractice(state, 'classification/choose-rule', options));
+  assert.equal(state.draft.deferred, undefined);
+  assert.ok(model.switchPractice(state, null, options));
+
+  const confirmed = bank.types.flatMap(type => type.ids).slice(0, 24);
+  round.questionIds.unshift(...confirmed);
+  round.current = confirmed.length;
+  for (const id of confirmed) round.answers[id] = correct(id);
+  round.answers[active] = ['5'];
+  assert.ok(model.archiveStream(state, end));
+  const restored = JSON.parse(JSON.stringify(state));
+  assert.ok(model.validData(restored));
+  assert.equal(restored.history[0].deferred, undefined);
+  assert.equal(model.practiceContext(restored).total.total, 24);
+
+  const draft = restored.draft;
+  assert.deepEqual(draft.questionIds, [active]);
+  assert.deepEqual(draft.answers[first], [correct(first)[0], '']);
+  assert.deepEqual(draft.answers[active], ['5']);
+  assert.deepEqual(draft.deferred, [first, second]);
+});
+
+test('跳过队列最后一题后仍能保存并补充新题', () => {
+  const state = model.emptyState();
+  const round = state.draft = model.startStream(null, [], options);
+  const id = round.questionIds[0];
+  round.questionIds = [id];
+  assert.ok(model.deferQuestion(round));
+  assert.deepEqual(round.questionIds, []);
+  const restored = JSON.parse(JSON.stringify(state));
+  assert.ok(model.validData(restored));
+  assert.ok(model.refillAdaptive(restored.draft, restored.history, options));
+  assert.ok(restored.draft.questionIds.length > 0);
+  assert.ok(!restored.draft.questionIds.includes(id));
+  assert.deepEqual(restored.draft.deferred, [id]);
+  assert.ok(model.validData(restored));
+});
+
+test('点提示保留未提交草稿，从年龄差开始并单独记录复测证据', () => {
   const id = 'sum-and-difference:param-v1:age-difference:8-4-4';
   const state = model.emptyState();
   const round = state.draft = model.startStream(null, [], options);
@@ -122,6 +175,13 @@ test('座位题可以在未填写时求助，刷新后保留可用桌数追问',
   const restored = JSON.parse(JSON.stringify(state));
   assert.ok(model.validData(restored));
   assert.equal(model.pendingReview(restored.draft).current.current.answers[0], '1');
+  const returned = JSON.parse(JSON.stringify(restored));
+  assert.equal(model.returnFromHelp(returned.draft), true);
+  assert.equal(returned.draft.questionIds[returned.draft.current], question.id);
+  assert.deepEqual(returned.draft.answers[question.id], ['']);
+  assert.deepEqual(model.adaptiveEvidence(returned.draft), []);
+  assert.equal(model.pendingReview(returned.draft), undefined);
+  assert.ok(model.validData(returned));
   restored.draft.adaptive.seatReview.current.trigger = undefined;
   assert.equal(model.validData(restored), false);
 });

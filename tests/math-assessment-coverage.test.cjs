@@ -3,12 +3,66 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { finishAfterGuidance } = require('./math-guidance-helpers.cjs');
 const bank = require('../dist/exercises/grade-2/semester-1/math/math-assessment-bank.js');
+const constraints = require('../dist/exercises/grade-2/semester-1/math/math-practice-constraints.js');
 const model = require('../dist/exercises/grade-2/semester-1/math/math-assessment-model.js');
 const review = require('../dist/exercises/grade-2/semester-1/math/math-question-review.js');
 
 const now = '2026-12-09T00:00:00Z';
 const correct = question => question.fields.map(field => String(field.expected));
 const lookup = (type, form, params) => bank.getQuestion(`${type}:param-v1:${form}:${params.join('-')}`);
+
+test('二上公共约束拦截两位数商、两位数除数和应用题中的隐含除法', () => {
+  assert.ok(constraints.allowsQuestion({ prompt: '24 ÷ 6 = □' }));
+  assert.equal(constraints.allowsQuestion({ prompt: '45 除以 3 等于几？' }), false);
+  assert.equal(constraints.allowsQuestion({ explanation: '90 ÷ 10 ＝ 9。' }), false);
+  assert.equal(constraints.allowsQuestion({ divisionSteps: [[3, 15], [4, 2]] }), false);
+  assert.equal(constraints.allowsQuestion({
+    steps: [{ expression: '（34－6）÷2＝□（个）', answers: [14] }]
+  }), false);
+
+  for (const [type, form, oldParams, validParams] of [
+    ['sum-and-difference', 'age-difference', [8, 4, 7], [5, 4, 4]],
+    ['sum-and-difference', 'given-sum-and-gap', [10, 2], [9, 2]],
+    ['sum-and-difference', 'transfer-to-equal', [5, 10], [5, 9]],
+    ['length-convert', 'fold-in-equal-parts', [2, 10, 0], [2, 9, 0]],
+    ['length-convert', 'overlap-at-many-joins', [3, 10, 1, 2], [3, 9, 1, 2]],
+    ['nested-groups', 'reverse-per-level', [2, 3, 4], [2, 3, 3]],
+    ['intervals', 'flags-from-distance', [10, 3], [9, 3]]
+  ]) {
+    const old = lookup(type, form, oldParams);
+    const safe = lookup(type, form, validParams);
+    assert.ok(old && safe, form);
+    assert.equal(constraints.allowsQuestion(old), false, old.id);
+    assert.ok(constraints.allowsQuestion(safe), safe.id);
+    assert.equal(bank.variants.generate(type, { form, accept: question => question.id === old.id }), undefined, old.id);
+    assert.equal(bank.variants.generate(type, { form, accept: question => question.id === safe.id })?.id, safe.id);
+  }
+  assert.ok(constraints.allowsQuestion(lookup('length-convert', 'fold-in-equal-parts', [2, 12, 1])),
+    '已知每层长度求展开长度时只需要乘法');
+});
+
+test('综合练习和专项过滤旧候选，同时还能恢复已填的除法草稿', () => {
+  const state = model.emptyState();
+  const type = 'sum-and-difference';
+  const form = 'age-difference';
+  const old = lookup(type, form, [8, 4, 7]);
+  const otherOld = lookup(type, form, [8, 3, 6]);
+  const safe = lookup(type, form, [5, 4, 4]);
+  assert.ok(model.switchPractice(state, `${type}/${form}`, { now }));
+  const { draft } = state;
+  draft.bankVersion = '1.2';
+  draft.questionIds = [old.id, otherOld.id, safe.id];
+  draft.answers = { [old.id]: ['3'] };
+  assert.ok(model.validData(state));
+  assert.ok(model.refreshBuffer(draft));
+  assert.deepEqual(draft.questionIds, [old.id, safe.id]);
+  assert.deepEqual(draft.answers[old.id], ['3']);
+  draft.answers[old.id] = [''];
+  assert.ok(model.refreshBuffer(draft));
+  assert.deepEqual(draft.questionIds, [safe.id]);
+  assert.ok(model.validData(state));
+  assert.ok(model.adaptiveRequest(draft, state.history).candidates.every(({ id }) => bank.allowsQuestion(bank.getQuestion(id))));
+});
 
 test('数学追问的脚本共用版本化地址，避免浏览器混用新旧接口', () => {
   const page = readFileSync(require.resolve('../dist/exercises/grade-2/semester-1/math/math-assessment.html'), 'utf8');

@@ -19,17 +19,20 @@
     ) && validSteps(work.wrongSteps, Math.min(work.confirmed + 1, steps.length));
   }
 
-  function createStreak(groups) {
+  function createStreak(groups, previousGroups = []) {
     const target = 2;
+    const slot = question => question.previousId ?? question.id;
+    const earlier = new Map(previousGroups.map(group => [group.id, group.questions]));
     const categories = groups.map(group => ({
       id: group.id, questions: group.questions.filter(question => !question.original)
     }));
-    const items = new Map(categories.flatMap(category => category.questions.map(question => [question.id, { question, category }])));
+    const items = new Map(categories.flatMap(category => [...(earlier.get(category.id) ?? []).filter(question => !question.original),
+      ...category.questions].map(question => [question.id, { question, category }])));
 
     function available(category, progress) {
       if (progress.correct === target) return [];
-      const remaining = category.questions.filter(question => question.id !== progress.lastId);
-      const unseen = remaining.filter(question => !progress.seen.has(question.id));
+      const remaining = category.questions.filter(question => slot(question) !== progress.lastId);
+      const unseen = remaining.filter(question => !progress.seen.has(slot(question)));
       return unseen.length ? unseen : remaining;
     }
 
@@ -41,10 +44,10 @@
         if (!entry || !validSteps(result.wrongSteps, entry.question.steps.length) ||
             !validTime(result.submittedAt) || result.submittedAt < timestamp) return null;
         const record = progress.get(entry.category.id);
-        if (!available(entry.category, record).includes(entry.question)) return null;
+        if (!available(entry.category, record).some(question => slot(question) === slot(entry.question))) return null;
         record.correct = result.wrongSteps.length ? 0 : record.correct + 1;
-        record.lastId = result.questionId;
-        record.seen.add(result.questionId);
+        record.lastId = slot(entry.question);
+        record.seen.add(record.lastId);
         timestamp = result.submittedAt;
       }
       return progress;
@@ -103,7 +106,7 @@
           round.completedAt === (allMastered ? last.submittedAt : null);
       }
       return round.completedAt === null && !allMastered &&
-        available(entry.category, progress.get(entry.category.id)).includes(entry.question);
+        available(entry.category, progress.get(entry.category.id)).some(question => slot(question) === slot(entry.question));
     }
 
     function validData(data) {
@@ -115,11 +118,14 @@
     return { target, start, commit, advance, validRound, validData, countMastered: round => mastered(replay(round)) };
   }
 
-  function createUpgradedStreak(groups, previousGroups, bankVersion) {
-    const current = createStreak(groups);
-    const previous = createStreak(previousGroups);
+  function createUpgradedStreak(groups, previousGroups, bankVersion, { previousBankVersion, expandedGroups } = {}) {
+    const current = createStreak(groups, expandedGroups);
+    const replacements = new Map(groups.flatMap(group => group.questions.filter(question => question.previousId)
+      .map(question => [question.previousId, question])));
+    const previous = createStreak(previousGroups.map(group => ({ ...group, questions: group.questions.map(question =>
+      replacements.get(question.id) ?? question) })), previousGroups);
     const engine = round => round?.bankVersion === undefined ? previous :
-      round.bankVersion === bankVersion ? current : null;
+      [bankVersion, previousBankVersion].includes(round.bankVersion) ? current : null;
     const validRound = round => engine(round)?.validRound(round) === true;
 
     return {

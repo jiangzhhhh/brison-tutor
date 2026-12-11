@@ -151,12 +151,12 @@ async function startBrowser(t) {
   await command('Emulation.setEmulatedMedia', { features: [reducedMotion] });
   await load('Page.navigate', { url });
 
-  async function seed(id, width) {
+  async function seed(id, width, queued = []) {
     errors.length = 0;
     await command('Emulation.setDeviceMetricsOverride', { width, height: 820, deviceScaleFactor: 1, mobile: width < 600 });
     const data = model.emptyState();
     data.draft = model.startStream(null, [], { now, random: () => .61 });
-    data.draft.questionIds = [id];
+    data.draft.questionIds = [id, ...queued];
     assert.ok(model.validData(data));
     const record = { exerciseId: 'math-assessment', schemaVersion: 1, bankVersion: bank.bankVersion, updatedAt: now, data };
     await evaluate(({ key, record }) => navigator.locks.request(key, () => {
@@ -170,6 +170,12 @@ async function startBrowser(t) {
   });
   return {
     seed, evaluate,
+    async press(key, code, windowsVirtualKeyCode) {
+      await command('Input.dispatchKeyEvent', {
+        type: 'keyDown', key, code, windowsVirtualKeyCode, text: key === 'Enter' ? '\r' : undefined
+      });
+      await command('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
+    },
     async reload() {
       await waitForProgressSave();
       await load('Page.reload');
@@ -216,6 +222,8 @@ async function pageState(browser) {
       })),
       original: Boolean(original),
       valid: window.MathAssessment.validData(data),
+      deferred: draft.deferred,
+      confirmed: draft.current,
       currentAnswers: draft.answers
     };
   }), key);
@@ -334,13 +342,556 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   await t.test('320px 每桌 9 个座位', () => tables(browser, 320, 9));
   await t.test('年龄倍数错答后直接用固定线段完成三步和换题复测', () => guidedAge(browser, false));
   await t.test('320px 年龄倍数主动求助后可刷新并续做同一张图', () => guidedAge(browser, true));
+  await t.test('分类题求助后可按键返回原题，恢复已选答案并正常提交', () => returnFromHelp(browser));
+  await t.test('算式选项和数字框同排对齐，窄屏换行', () => alignedMixedFields(browser));
+  await t.test('题卡暂时跳过后继续出题，刷新保留草稿且不显示补做按钮', () => deferredPractice(browser));
+  await t.test('窄屏切蛋糕用三张图区分切法，刷新保留点选并按原值判分', () => cakePictures(browser));
+  await t.test('两步分类展示同一批积木的三种状态，追问按步骤公开细分', () => blockClassification(browser));
+  await t.test('双周期发旗用编号图示范间隔，提示和刷新后画出完整排队图', () => periodFlags(browser));
+  await t.test('两端插旗的线在端点处结束，由两段小例子回到原题', () => closedFlagRoad(browser));
+  await t.test('装盒追问给每一整份染色，余下的球另画虚线框', () => coloredPortions(browser));
+  await t.test('取石子提示才圈整组，刷新和结果页保留组外石子', () => stoneGroups(browser));
+  await t.test('排队图标出每段分钟数和累计时间，可用按钮和键盘翻遍六种排法', () => queueComparison(browser));
+  await t.test('错标签先展示盒子，再分两支，提示后才显示实际内容', () => labelBranches(browser));
+  await t.test('钟针原题直接选钟面图并按原值判分', () => clockPictures(browser));
   await t.test('数学书架和长度专项保留独立草稿、追问和换题复测', () => focusedLength(browser));
   await t.test('窄屏可按板块混练、按具体问法续答', () => focusedCatalog(browser));
   await t.test('专项菜单下能编除法题、分步做算式、继续数位练习', () => focusedSkills(browser));
 });
 
+async function alignedMixedFields(browser) {
+  const read = () => browser.evaluate(() => {
+    const fields = document.querySelector('#adaptive-answer-form > .fields');
+    const { top: optionTop, bottom: optionBottom } = fields.querySelector('.option').getBoundingClientRect();
+    const { top: inputTop, bottom: inputBottom } = fields.querySelector('.numeric input').getBoundingClientRect();
+    return {
+      topGap: optionTop - inputTop,
+      bottomGap: optionBottom - inputBottom,
+      sameRow: fields.querySelector('.numeric').getBoundingClientRect().left > fields.querySelector('fieldset').getBoundingClientRect().left,
+      fits: document.documentElement.scrollWidth <= innerWidth + 1
+    };
+  });
+  const subtraction = 'order:param-v1:grouped-subtract:7-7-1';
+  for (const id of [subtraction, 'order:param-v1:grouped-add:5-4-2']) {
+    await browser.seed(id, 816);
+    const row = await read();
+    assert.ok(row.sameRow && row.fits, '桌面端应并排显示算式选项和数字框');
+    assert.ok(Math.abs(row.topGap) <= 1 && Math.abs(row.bottomGap) <= 1,
+      `同一行的控件边缘应对齐，实际相差 ${row.topGap}px 和 ${row.bottomGap}px`);
+  }
+  await browser.seed(subtraction, 320);
+  const narrow = await read();
+  assert.ok(narrow.fits && !narrow.sameRow && narrow.bottomGap < 0, '窄屏的数字框应完整换到下一行');
+}
+
+async function deferredPractice(browser) {
+  const first = 'order:param-v1:grouped-subtract:7-7-1';
+  const next = 'optimization:param-v1:queue-order:1-5-10-2';
+  const answer = String(bank.getQuestion(first).fields[0].expected);
+  const skip = '[data-action="defer-question"]';
+  await browser.seed(first, 320, [next]);
+  await browser.evaluate(value => {
+    const choice = [...document.querySelectorAll('#adaptive-answer-form input[type="radio"]')].find(input => input.value === value);
+    choice.click();
+  }, answer);
+  const buttonAtTop = await browser.evaluate(selector => {
+    const button = document.querySelector(selector);
+    const title = button.closest('.assessment-view-header').querySelector('h2');
+    button.focus();
+    return button.getBoundingClientRect().left > title.getBoundingClientRect().right;
+  }, skip);
+  assert.ok(buttonAtTop);
+  await browser.press('Enter', 'Enter', 13);
+  const skipped = await until(browser, state => state.id === next && state.deferred?.length === 1, '跳过后未进入下一题');
+  assert.equal(skipped.confirmed, 0);
+  assert.deepEqual(skipped.currentAnswers[first], [answer, '']);
+  assert.equal(skipped.overflow, false);
+  await browser.evaluate(() => {
+    const input = document.querySelector('#adaptive-answer-form input');
+    input.value = '5';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await browser.reload();
+  const restored = await until(browser, state => state.id === next && state.deferred?.[0] === first, '刷新后跳过记录丢失');
+  assert.equal(restored.confirmed, 0);
+  assert.equal(restored.valid, true);
+  assert.deepEqual(restored.currentAnswers[first], [answer, '']);
+  const card = await browser.evaluate(selector => ({
+    canSkip: Boolean(document.querySelector(selector)),
+    answer: document.querySelector('#adaptive-answer-form input').value,
+    actions: [...document.querySelectorAll('#adaptive-answer-form .actions button')].map(button => button.type)
+  }), skip);
+  assert.deepEqual(card, { canSkip: true, answer: '5', actions: ['submit', 'button'] });
+}
+
+async function returnFromHelp(browser) {
+  const id = 'classification:param-v1:choose-rule:0-3-3';
+  const back = '[data-action="return-from-help"]';
+  await browser.seed(id, 320);
+  await click(browser, '#adaptive-answer-form input[value="形状"]');
+  await click(browser, '[data-action="request-review"]');
+  await until(browser, state => state.review?.trigger === 'help' && state.review.current, '没有进入主动求助追问');
+  await browser.reload();
+  await until(browser, state => state.review?.current, '刷新后未恢复追问');
+  assert.equal(await browser.evaluate(selector => {
+    const button = document.querySelector(selector);
+    const confirm = document.querySelector('#seat-confirm').getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    button.focus();
+    return !button.hidden && rect.left >= confirm.right && rect.top === confirm.top && rect.right <= innerWidth;
+  }, back), true);
+  await browser.press('Enter', 'Enter', 13);
+  const returned = await until(browser, state => state.original && state.id === id, '没有回到原题');
+  assert.deepEqual(returned.currentAnswers[id], ['形状']);
+  assert.equal(returned.review, null);
+  assert.deepEqual(returned.history, []);
+  assert.equal(returned.valid, true);
+  await browser.reload();
+  assert.equal(await browser.evaluate(() => document.querySelector('#adaptive-answer-form input:checked')?.value), '形状');
+  await submit(browser, ['颜色'], true);
+  await until(browser, state => state.original && state.id !== id, '提交正确答案后没有继续练习');
+  await browser.seed(id, 814);
+  await submit(browser, ['形状'], true);
+  await until(browser, state => state.review?.current, '没有进入错答追问');
+  assert.equal(await browser.evaluate(selector => document.querySelector(selector).hidden, back), true);
+}
+
+async function queueComparison(browser) {
+  const id = 'optimization:param-v1:queue-order:1-5-10-2';
+  const previous = '.review-queue-pager button:first-child';
+  const next = '.review-queue-pager button:last-child';
+  const read = () => browser.evaluate(() => {
+    const diagram = document.querySelector('.review-queue');
+    const charts = [...diagram.querySelectorAll('.review-queue-chart')];
+    return {
+      hasDropdown: Boolean(diagram.querySelector('select')),
+      position: diagram.querySelector('.review-queue-position').textContent,
+      sequences: charts.map(chart => chart.querySelector('.review-queue-sequence').innerText),
+      rows: charts.map(chart => [...chart.querySelectorAll('.review-queue-track')].map(track =>
+        [...track.children].map(segment => segment.dataset.phase))),
+      segments: charts.map(chart => [...chart.querySelectorAll('.review-queue-track')].map(track =>
+        [...track.children].map(segment => Number(segment.textContent)))),
+      finishes: charts.map(chart => [...chart.querySelectorAll('.review-queue-finish')].map(value => Number(value.textContent))),
+      aligned: charts.every(chart => {
+        const origins = [...chart.querySelectorAll('.review-queue-track')].map(track => track.getBoundingClientRect().left);
+        return Math.max(...origins) - Math.min(...origins) <= 1;
+      }),
+      totals: charts.map(chart => chart.querySelector('.review-queue-total').innerText),
+      visible: charts.some(chart => chart.querySelector('.review-queue-total').getClientRects().length),
+      fits: diagram.scrollWidth <= diagram.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1
+    };
+  });
+  await browser.seed(id, 320);
+  await submit(browser, ['1'], true);
+  await until(browser, state => state.review?.current?.stepId === 'short-first', '没有进入排队追问');
+  assert.equal(await browser.evaluate(() => Boolean(document.querySelector('.review-queue'))), false);
+  await submit(browser, ['第二位']);
+  await until(browser, state => state.walkthrough, '排队答错后没有进入图解');
+  const comparison = await read();
+  assert.equal(comparison.hasDropdown, false);
+  assert.equal(comparison.position, '4 / 6');
+  assert.deepEqual(comparison.sequences, ['10 → 1 → 5 分钟', '1 → 5 → 10 分钟']);
+  assert.deepEqual(comparison.segments[0], [[10], [10, 1], [10, 1, 5]]);
+  assert.deepEqual(comparison.finishes[0], [10, 11, 16]);
+  assert.equal(comparison.aligned, true);
+  assert.deepEqual(comparison.rows, [
+    [['working'], ['waiting', 'working'], ['waiting', 'waiting', 'working']],
+    [['working'], ['waiting', 'working'], ['waiting', 'waiting', 'working']]
+  ]);
+  assert.equal(comparison.visible, false);
+  assert.equal(comparison.fits, true);
+  const orders = new Set();
+  for (const page of [5, 6, 1, 2, 3, 4]) {
+    await click(browser, next);
+    const { position, sequences, segments, finishes } = await read();
+    assert.equal(position, `${page} / 6`);
+    assert.equal(sequences[0], comparison.sequences[0]);
+    const durations = sequences[1].match(/\d+/g).map(Number);
+    assert.deepEqual(segments[1], durations.map((_, index) => durations.slice(0, index + 1)));
+    assert.deepEqual(finishes[1], segments[1].map(parts => parts.reduce((sum, part) => sum + part, 0)));
+    orders.add(sequences[1]);
+  }
+  assert.equal(orders.size, 6);
+  await click(browser, previous);
+  assert.equal((await read()).position, '3 / 6');
+  for (let index = 0; (await pageState(browser)).walkthrough; index++) {
+    assert.ok(index < 3, '排队图解没有进入提示重答');
+    await click(browser, '#seat-confirm');
+  }
+  await until(browser, state => state.title === '按提示试一次', '排队提示重答未显示');
+  await browser.evaluate(selector => document.querySelector(selector).focus(), next);
+  await browser.press('ArrowLeft', 'ArrowLeft', 37);
+  assert.equal((await read()).position, '2 / 6');
+  await browser.press('Enter', 'Enter', 13);
+  assert.equal((await read()).position, '3 / 6');
+  assert.equal(await browser.evaluate(selector => document.activeElement.matches(selector), next), true);
+  assert.equal((await pageState(browser)).title, '按提示试一次');
+  for (let index = 0; index < 3; index++) await click(browser, next);
+  assert.equal((await read()).position, '6 / 6');
+  await submit(browser, ['7']);
+  await until(browser, state => state.review?.coaching?.result?.correct, '排队题的正确等待总数没有通过');
+  const result = await read();
+  assert.equal(result.visible, true);
+  assert.match(result.totals[0], /0 ＋ 10 ＋ 11 ＝ 21/);
+  assert.match(result.totals[1], /0 ＋ 5 ＋ 6 ＝ 11/);
+  await click(browser, next);
+  await click(browser, previous);
+  assert.equal((await read()).position, '6 / 6');
+  await browser.reload();
+  await until(browser, state => state.review?.coaching?.result?.correct, '刷新后未恢复排队重答结果');
+  assert.match((await read()).totals[1], /0 ＋ 1 ＋ 6 ＝ 7/);
+}
+
+async function labelBranches(browser) {
+  const id = 'logic-deduction:param-v1:incorrect-labels:1-1';
+  const read = () => browser.evaluate(() => {
+    const boxes = document.querySelector('.review-label-boxes');
+    const plain = element => {
+      const copy = element.cloneNode(true);
+      copy.querySelectorAll('rt,rp').forEach(node => node.remove());
+      return copy.textContent.trim();
+    };
+    return {
+      stage: boxes.dataset.labelStage,
+      labels: [...boxes.querySelectorAll('.review-label-tag')].map(plain),
+      branches: [...boxes.querySelectorAll('.review-label-condition > span:last-child')].map(plain),
+      results: [...boxes.querySelectorAll('.review-label-result')].map(list => [...list.querySelectorAll('li > span:last-child')].map(plain)),
+      fits: boxes.scrollWidth <= boxes.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1
+    };
+  });
+  await browser.seed(id, 320);
+  assert.deepEqual(await read(), { stage: 'labels', labels: ['梨', '混合', '苹果'], branches: [], results: [], fits: true });
+  await submit(browser, ['1 号盒'], true);
+  await until(browser, state => state.review?.current?.stepId === 'exclude-label', '没有进入排除混合的追问');
+  assert.equal((await read()).stage, 'labels');
+  await submit(browser, ['只有一种']);
+  await until(browser, state => state.review?.current?.stepId === 'single-pick-meaning', '未进入摸出一种物品的追问');
+  assert.deepEqual(await read(), { stage: 'outcomes', labels: ['梨', '混合', '苹果'],
+    branches: ['摸到苹果', '摸到梨'], results: [], fits: true });
+  await submit(browser, ['全是梨']);
+  await until(browser, state => state.walkthrough, '错标签错答后没有提示图解');
+  const explained = { stage: 'explained', labels: ['梨', '混合', '苹果'], branches: ['摸到苹果', '摸到梨'],
+    results: [['混合', '全是苹果', '全是梨'], ['全是苹果', '全是梨', '混合']], fits: true };
+  assert.deepEqual(await read(), explained);
+  await browser.reload();
+  await until(browser, state => state.walkthrough, '刷新后未恢复错标签推理');
+  assert.deepEqual(await read(), explained);
+}
+
+async function blockClassification(browser) {
+  const read = () => browser.evaluate(() => {
+    const figure = document.querySelector('.block-classification');
+    return {
+      stages: [...figure.querySelectorAll('[data-classification-stage]:not([hidden])')].map(section => ({
+        stage: section.dataset.classificationStage,
+        groups: [...section.querySelectorAll('.classification-tray')].map(tray =>
+          [...tray.children].map(block => `${block.dataset.color}-${block.dataset.shape}`)),
+        top: section.getBoundingClientRect().top
+      })),
+      fits: figure.scrollWidth <= figure.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1
+    };
+  });
+  const red = 'red';
+  const blue = 'blue';
+  const blocks = (color, triangles, circles) => [
+    ...Array(triangles).fill(`${color}-triangle`), ...Array(circles).fill(`${color}-circle`)
+  ];
+  const expectStages = (diagram, a, b, c, d, target) => {
+    assert.ok(diagram.fits);
+    const [mixed, colors, shapes] = diagram.stages;
+    assert.deepEqual(diagram.stages.map(state => state.stage), ['mixed', 'color', 'shape']);
+    assert.deepEqual(mixed.groups[0].toSorted(), [...blocks(red, a, b), ...blocks(blue, c, d)].toSorted());
+    assert.notDeepEqual(mixed.groups[0], colors.groups.flat());
+    assert.deepEqual(colors.groups.map(group => group.toSorted()), [blocks(red, a, b).sort(), blocks(blue, c, d).sort()]);
+    assert.deepEqual(shapes.groups, target === red ? [blocks(red, a, 0), blocks(red, 0, b)] :
+      [blocks(blue, c, 0), blocks(blue, 0, d)]);
+  };
+
+  const blueQuestion = 'classification:param-v1:classify-by-two-steps:5-3-7-7-0';
+  await browser.seed(blueQuestion, 816);
+  const initial = await read();
+  expectStages(initial, 5, 3, 7, 7, blue);
+  assert.equal(new Set(initial.stages.map(stage => stage.top)).size, 1, '宽屏并排展示三步');
+  await browser.reload();
+  assert.deepEqual((await read()).stages[0].groups, initial.stages[0].groups);
+  await submit(browser, ['5', '3', '8'], true);
+  await until(browser, state => state.review?.current?.stepId === 'first-filter', '未进入选择颜色的追问');
+  assert.deepEqual((await read()).stages.map(state => state.stage), ['mixed', 'color']);
+  await submit(browser, ['蓝色']);
+  await until(browser, state => ['triangle-category', 'round-category'].includes(state.review?.current?.stepId), '未进入数形状的追问');
+  expectStages(await read(), 5, 3, 7, 7, blue);
+
+  const redQuestion = 'classification:param-v1:classify-by-two-steps:8-7-6-5-1';
+  await browser.seed(redQuestion, 320);
+  const narrow = await read();
+  expectStages(narrow, 8, 7, 6, 5, red);
+  assert.equal(new Set(narrow.stages.map(stage => stage.top)).size, 3, '窄屏依次展示三步');
+  await submit(browser, ['8', '7', '15'], true);
+  await until(browser, state => state.original && state.id !== redQuestion && state.confirmed === 1, '未按原题数量判分并继续');
+}
+
+async function periodFlags(browser) {
+  const id = 'cycle-position:param-v1:meet-two-periods:4-5-36';
+  const read = () => browser.evaluate(() => {
+    const scene = document.querySelector('.seat-scene');
+    const figure = scene.querySelector('.review-period-flags');
+    const positions = [...figure.querySelectorAll('.review-flag-position')];
+    const numbers = nodes => nodes.map(node => Number(node.querySelector('.review-flag-number').textContent));
+    return {
+      complete: figure.hasAttribute('data-complete'),
+      hasTable: Boolean(scene.querySelector('table')),
+      count: positions.length,
+      red: numbers(positions.filter(position => position.querySelector('[data-color="red"]'))),
+      blue: numbers(positions.filter(position => position.querySelector('[data-color="blue"]'))),
+      both: numbers(positions.filter(position => position.querySelectorAll('.review-period-flag').length === 2)),
+      fits: figure.scrollWidth <= figure.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1
+    };
+  });
+  await browser.seed(id, 320);
+  await click(browser, '[data-action="request-review"]');
+  await until(browser, state => state.review?.current?.stepId === 'simultaneous-patterns', '没有进入发旗追问');
+  assert.deepEqual(await read(), {
+    complete: false, hasTable: false, count: 36, red: [1, 5], blue: [1, 6], both: [1], fits: true
+  });
+  await submit(browser, ['能']);
+  await until(browser, state => state.walkthrough, '没有进入发旗图解');
+  const explained = {
+    complete: true, hasTable: false, count: 36, red: [1, 5, 9, 13, 17, 21, 25, 29, 33],
+    blue: [1, 6, 11, 16, 21, 26, 31, 36], both: [1, 21], fits: true
+  };
+  assert.deepEqual(await read(), explained);
+  await browser.reload();
+  await until(browser, state => state.walkthrough, '刷新后未恢复发旗图解');
+  assert.deepEqual(await read(), explained);
+  for (let index = 0; (await pageState(browser)).walkthrough; index++) {
+    assert.ok(index < 3, '发旗图解没有进入提示重答');
+    await click(browser, '#seat-confirm');
+  }
+  await until(browser, state => state.title === '按提示试一次', '没有进入发旗题重答');
+  await submit(browser, ['21', '2']);
+  await until(browser, state => state.review?.coaching?.result?.correct, '没有按原题答案判分');
+  assert.deepEqual(await read(), explained);
+  await click(browser, '#seat-confirm');
+  const retest = await until(browser, state => state.title === '换题复测' && state.id !== id, '没有进入发旗题换数字复测');
+  assert.equal(bank.getQuestion(retest.id).form, 'meet-two-periods');
+}
+
+async function closedFlagRoad(browser) {
+  const id = 'intervals:param-v1:flags-from-distance:7-9';
+  const read = () => browser.evaluate(() => {
+    const scene = document.querySelector('.seat-scene');
+    const example = scene.querySelector('.flag-road-example');
+    const original = scene.querySelector('.flag-road-actual');
+    const diagram = node => {
+      if (!node) return null;
+      const lineElement = node.querySelector('.flag-road-line');
+      const line = lineElement.getBoundingClientRect();
+      const points = [...node.querySelectorAll('.flag-road-point')];
+      const center = point => {
+        const box = point.getBoundingClientRect();
+        return (box.left + box.right) / 2;
+      };
+      const omitted = node.querySelector('.flag-road-omitted');
+      const gap = omitted?.getBoundingClientRect();
+      const left = omitted?.previousElementSibling?.getBoundingClientRect();
+      const right = omitted?.nextElementSibling?.getBoundingClientRect();
+      return {
+        ends: [center(points[0]) - line.left, line.right - center(points.at(-1))],
+        marks: points.length,
+        segments: node.querySelectorAll('.flag-road-segment').length,
+        labels: [...node.querySelectorAll('.flag-road-distance')].map(item => item.textContent),
+        numbered: node.querySelectorAll('.flag-road-segment-label').length,
+        highlighted: node.querySelectorAll('.flag-road-point[data-highlight]').length,
+        omission: omitted && {
+          text: omitted.textContent,
+          open: Boolean(left && right &&
+            getComputedStyle(lineElement).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+            left.left === line.left && right.right === line.right &&
+            right.left - left.right >= 20 && left.right <= gap.left && gap.right <= right.left &&
+            Math.abs((gap.top + gap.bottom) / 2 - (line.top + line.bottom) / 2) <= 4)
+        }
+      };
+    };
+    return { example: diagram(example), original: diagram(original), hint: Boolean(example?.querySelector('[role="status"]')),
+      fits: document.documentElement.scrollWidth <= innerWidth + 1 };
+  });
+  await browser.seed(id, 320);
+  await click(browser, '[data-action="request-review"]');
+  await until(browser, state => state.review?.current?.stepId === 'flag-example-segments', '未从小例子开始求段数');
+  const initial = await read();
+  assert.equal(initial.original, null);
+  assert.equal(initial.hint, false);
+  assert.ok(initial.fits);
+  assert.deepEqual(initial.example, {
+    ends: [0, 0], marks: 3, segments: 2, labels: ['0', '1', '2 米'], numbered: 0, highlighted: 0, omission: null
+  });
+  await submit(browser, ['3']);
+  await until(browser, state => state.review?.current?.stepId === 'flag-example-segments' && state.review.attempts.length === 1,
+    '小例子段数答错后应留在这一问');
+  assert.equal((await read()).hint, true);
+  await browser.reload();
+  await until(browser, state => state.review?.current?.stepId === 'flag-example-segments', '刷新后未恢复小例子');
+  assert.equal((await read()).hint, true);
+  await submit(browser, ['2']);
+  await until(browser, state => state.review?.current?.stepId === 'flag-example-flags', '未进入数旗位');
+  const flags = await read();
+  assert.deepEqual(flags.example, { ...initial.example, numbered: 2, highlighted: 3 });
+  assert.equal(flags.original, null);
+  await submit(browser, ['2']);
+  await until(browser, state => state.review?.current?.stepId === 'flag-example-flags' && state.review.attempts.length === 3,
+    '旗数答错后应留在小例子');
+  assert.equal((await read()).hint, true);
+  await submit(browser, ['3']);
+  await until(browser, state => state.review?.current?.stepId === 'interval-count', '小例子答对后未换回原路段');
+  const before = await read();
+  assert.equal(before.example, null);
+  assert.deepEqual(before.original.ends, [0, 0]);
+  assert.deepEqual(before.original.labels, ['0', '9', '63 米']);
+  assert.equal(before.original.marks, 3);
+  assert.deepEqual(before.original.omission, { text: '…', open: true }, '省略号应在两端对齐的线段断口中间');
+
+  await submit(browser, ['7']);
+  await until(browser, state => state.review?.current?.stepId === 'count-ends', '未从原题段数进入端点追问');
+  const expanded = await read();
+  assert.equal(expanded.original.marks, 8);
+  assert.equal(expanded.original.segments, 7);
+  assert.equal(expanded.original.highlighted, 2);
+  assert.equal(expanded.original.omission, null);
+  assert.deepEqual(expanded.original.ends, [0, 0]);
+  await browser.reload();
+  await until(browser, state => state.review?.current?.stepId === 'count-ends', '刷新后未恢复原题端点追问');
+  assert.deepEqual(await read(), expanded);
+  await submit(browser, ['2']);
+  await until(browser, state => state.review?.current?.stepId === 'retry', '未进入原题重答');
+  assert.equal((await read()).original.highlighted, 0);
+  await submit(browser, ['8']);
+  const retest = await until(browser, state => state.title === '换题复测' && state.id !== id, '未进入两端插旗的换数字复测');
+  assert.equal(bank.getQuestion(retest.id).form, 'flags-from-distance');
+}
+
+async function coloredPortions(browser) {
+  const read = () => browser.evaluate(() => {
+    const figure = document.querySelector('.seat-scene .review-groups');
+    const full = [...figure.querySelectorAll('[data-tone="complete"] .review-dot-set')];
+    const remainder = figure.querySelector('[data-tone="remainder"] .review-dot-set');
+    return {
+      sizes: full.map(group => group.children.length),
+      colors: full.map(group => getComputedStyle(group.firstElementChild).backgroundColor),
+      remainder: remainder?.children.length ?? 0,
+      dashed: Boolean(remainder && getComputedStyle(remainder).borderStyle === 'dashed'),
+      fits: figure.scrollWidth <= figure.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1
+    };
+  });
+  await browser.seed('minimum-needed:param-v1:all-exact:5-6-0-0', 816);
+  await click(browser, '[data-action="request-review"]');
+  await until(browser, state => state.review?.current?.stepId === 'round-up', '未进入恰好装完的追问');
+  const exact = await read();
+  assert.deepEqual(exact.sizes, [5, 5, 5, 5, 5, 5]);
+  assert.equal(exact.remainder, 0);
+  assert.ok(exact.fits && exact.colors.every((color, index) => index === 0 || color !== exact.colors[index - 1]));
+
+  await browser.seed('minimum-needed:param-v1:all-with-extra:8-7-6-0', 320);
+  await submit(browser, ['7'], true);
+  await until(browser, state => state.review?.current?.stepId === 'round-up', '未进入还有球没装进去的追问');
+  const extra = await read();
+  assert.deepEqual(extra.sizes, [8, 8, 8, 8, 8, 8, 8]);
+  assert.ok(extra.fits && extra.dashed);
+  assert.equal(extra.remainder, 6);
+  await browser.reload();
+  await until(browser, state => state.review?.current?.stepId === 'round-up', '未恢复装盒追问');
+  assert.deepEqual(await read(), extra);
+}
+
+async function stoneGroups(browser) {
+  const id = 'optimization:param-v1:take-stones:2-4-1';
+  const figure = () => browser.evaluate(() => {
+    const scene = document.querySelector('.seat-scene');
+    const full = [...scene.querySelectorAll('[data-tone="complete"] .review-dot-set')];
+    const rest = scene.querySelector('[data-tone="remainder"]');
+    return { groups: full.map(row => row.children.length), rest: rest?.querySelectorAll('i').length ?? 0,
+      dots: scene.querySelectorAll('.review-dot-set > i').length,
+      fills: new Set(full.map(row => getComputedStyle(row).backgroundColor)).size,
+      outline: rest && getComputedStyle(rest.querySelector('.review-dot-set')).borderStyle,
+      fits: document.documentElement.scrollWidth <= innerWidth + 1 };
+  });
+  await browser.seed(id, 320);
+  await submit(browser, ['0'], true);
+  await until(browser, state => state.review?.current?.stepId === 'pair-total', '未进入取石子追问');
+  await submit(browser, ['3']);
+  await until(browser, state => state.review?.current?.stepId === 'leave-a-complete-group', '未进入整组追问');
+  await submit(browser, ['刚好分成若干整组']);
+  await until(browser, state => state.review?.current?.stepId === 'stones-remainder', '未进入余数追问');
+  assert.deepEqual(await figure(), { groups: [], rest: 0, dots: 13, fills: 0, outline: null, fits: true });
+  await submit(browser, ['2']);
+  await until(browser, state => state.walkthrough, '答错余数后没有图解');
+  const grouped = { groups: [3, 3, 3, 3], rest: 1, dots: 13, fills: 2, outline: 'dashed', fits: true };
+  assert.deepEqual(await figure(), grouped);
+  await browser.reload();
+  await until(browser, state => state.walkthrough, '刷新后未恢复取石子图解');
+  assert.deepEqual(await figure(), grouped);
+  for (let step = 0; (await pageState(browser)).walkthrough; step++) {
+    assert.ok(step < 3, '取石子图解没有结束');
+    await click(browser, '#seat-confirm');
+  }
+  await until(browser, state => state.title === '按提示试一次', '图解后未进入重答');
+  await submit(browser, ['1']);
+  await until(browser, state => state.title === '看一看' && state.review?.coaching?.result?.correct, '余数重答未正确判分');
+  assert.deepEqual(await figure(), grouped);
+  await click(browser, '#seat-confirm');
+  await until(browser, state => state.title === '换题复测' && state.id !== id, '取石子提示后没有换题复测');
+  assert.equal(await browser.evaluate(() => Boolean(document.querySelector('[data-tone="remainder"]'))), false);
+}
+
+async function cakePictures(browser) {
+  const id = 'optimization:param-v1:cake-cuts:4';
+  const correctOption = '与第一刀的切线相交';
+  await browser.seed(id, 320);
+  await submit(browser, ['0'], true);
+  await until(browser, state => state.review?.current?.stepId === 'cut-intersections', '切蛋糕追问未显示');
+  const view = await browser.evaluate(() => {
+    const slide = document.querySelector('.seat-slide:last-child');
+    const pictures = [...slide.querySelectorAll('label.option-picture')];
+    return {
+      count: pictures.length,
+      drawn: new Set(pictures.map(label => label.querySelector('canvas').toDataURL())).size,
+      text: pictures.map(label => label.textContent.trim()),
+      names: pictures.map(label => label.querySelector('input').ariaLabel),
+      fits: slide.scrollWidth <= slide.clientWidth + 1,
+      height: Math.min(...pictures.map(label => label.getBoundingClientRect().height))
+    };
+  });
+  assert.deepEqual({ count: view.count, drawn: view.drawn, text: view.text, fits: view.fits },
+    { count: 3, drawn: 3, text: ['', '', ''], fits: true });
+  assert.equal(new Set(view.names).size, 3);
+  assert.ok(view.names.includes(correctOption));
+  assert.ok(view.height >= 44);
+  await browser.evaluate(value => {
+    const input = [...document.querySelectorAll('.seat-slide:last-child input')].find(item => item.value === value);
+    input.closest('label').querySelector('canvas').click();
+  }, correctOption);
+  await until(browser, state => state.review?.current?.answers[0] === correctOption, '点图后未保存选项');
+  await browser.reload();
+  assert.equal(await browser.evaluate(() => document.querySelector('.seat-slide:last-child input:checked')?.value), correctOption);
+  await click(browser, '#seat-confirm');
+  const result = await until(browser, state => state.review?.attempts.length === 1, '图示选择未提交');
+  assert.deepEqual(result.review.attempts[0].correct, [true]);
+}
+
+async function clockPictures(browser) {
+  const id = 'clock:param-v1:hand-position:1-2-1';
+  const question = bank.getQuestion(id);
+  await browser.seed(id, 814);
+  const pictures = await browser.evaluate(() => [...document.querySelectorAll('#adaptive-answer-form .option-picture')].map(label => ({
+    text: label.textContent.trim(), alt: label.querySelector('input').ariaLabel, kind: JSON.parse(label.querySelector('canvas').dataset.optionFigure).kind
+  })));
+  assert.deepEqual(pictures, question.fields[0].options.map(alt => ({ text: '', alt, kind: 'clock-position' })));
+  await submit(browser, [question.fields[0].expected], true);
+  await until(browser, state => state.original && state.id !== id && state.currentAnswers[id]?.[0] === question.fields[0].expected,
+    '钟针图示提交后未正常切题');
+}
+
 async function guidedAge(browser, help) {
-  const id = 'sum-and-difference:param-v1:age-difference:8-4-4';
+  const id = 'sum-and-difference:param-v1:age-difference:5-4-4';
   await browser.seed(id, help ? 320 : 814);
   if (help) await click(browser, '[data-action="request-review"]');
   else await submit(browser, ['12'], true);
@@ -350,20 +901,20 @@ async function guidedAge(browser, help) {
     const parts = [...figure.querySelectorAll('.age-track')].map(track => track.children.length);
     const width = figure.querySelector('.age-bracket').getBoundingClientRect().width;
     return { parts, width, full: figure.querySelector('.age-track').getBoundingClientRect().width,
-      brace: Boolean(figure.querySelector('.age-brace path')), hiddenAnswer: !figure.textContent.includes('36') };
+      brace: Boolean(figure.querySelector('.age-brace path')), hiddenAnswer: !figure.textContent.includes('27') };
   });
   assert.deepEqual(diagram.parts, [1, 4]);
   assert.ok(diagram.brace && diagram.hiddenAnswer);
   assert.ok(Math.abs(diagram.width - diagram.full * .75) < 1, '大括号只括住多出的三份');
   await submit(browser, ['30']);
-  await waitFor(() => browser.evaluate(() => document.querySelector('.seat-slide:last-child .review-guidance')?.textContent.includes('44 − 8')),
+  await waitFor(() => browser.evaluate(() => document.querySelector('.seat-slide:last-child .review-guidance')?.textContent.includes('32 − 5')),
     '第一步填错没有给出年龄差的提示');
   assert.equal(await browser.evaluate(() => document.querySelector('.age-practice-diagram') === window.testAgeFigure), true);
-  await submit(browser, ['36']);
+  await submit(browser, ['27']);
   await until(browser, state => state.review?.current?.stepId === 'age-bar-unit' && state.title === '再算一份是多少岁', '填对年龄差后未到第二步');
   assert.equal(await browser.evaluate(() => {
     const figure = document.querySelector('.age-practice-diagram');
-    return figure === window.testAgeFigure && figure.querySelector('.age-bracket').textContent.includes('36');
+    return figure === window.testAgeFigure && figure.querySelector('.age-bracket').textContent.includes('27');
   }), true);
   if (help) {
     await browser.evaluate(() => {
@@ -374,19 +925,20 @@ async function guidedAge(browser, help) {
     await until(browser, state => state.review?.current?.answers[0] === '1', '第二步草稿未保存');
     await browser.reload();
     await until(browser, state => state.review?.current?.stepId === 'age-bar-unit' && state.review.current.answers[0] === '1', '刷新后未恢复第二步');
-    assert.equal(await browser.evaluate(() => document.querySelector('.age-practice-diagram .age-bracket').textContent.includes('36')), true);
+    assert.equal(await browser.evaluate(() => document.querySelector('.age-practice-diagram .age-bracket').textContent.includes('27')), true);
   }
-  await submit(browser, ['9']);
-  await waitFor(() => browser.evaluate(() => document.querySelector('.seat-slide:last-child .review-guidance')?.textContent.includes('36 ÷ 3')),
+  await submit(browser, ['8']);
+  await waitFor(() => browser.evaluate(() => document.querySelector('.seat-slide:last-child .review-guidance')?.textContent.includes('27 ÷ 3')),
     '每份年龄算错后没有提示用年龄差除以多出来的三份');
-  await submit(browser, ['12']);
+  await submit(browser, ['9']);
   const finalStep = await until(browser, state => state.review?.current?.stepId === 'retry' && state.title === '最后算还要几年', '没进入最后一步');
   assert.equal(finalStep.overflow, false);
-  assert.match(await browser.evaluate(() => document.querySelector('.seat-slide:last-child .question').textContent), /12.*8|8.*12/s);
+  assert.match(await browser.evaluate(() => document.querySelector('.seat-slide:last-child .question').textContent), /9.*5|5.*9/s);
   await submit(browser, ['4']);
   const retest = await until(browser, state => state.original && state.title === '换题复测' && state.id !== id &&
     state.history.at(-1)?.questionId === id, '没有保存年龄题复盘并切到换数字复测');
   assert.equal(bank.getQuestion(retest.id).form, 'age-difference');
+  assert.ok(bank.allowsQuestion(bank.getQuestion(retest.id)));
   assert.deepEqual(retest.history.at(-1).attempts.map(attempt => attempt.stepId), ['age-bar-gap', 'age-bar-gap', 'age-bar-unit', 'age-bar-unit', 'retry']);
   assert.equal(retest.history.at(-1).trigger, help ? 'help' : undefined);
   assert.equal(retest.valid, true);

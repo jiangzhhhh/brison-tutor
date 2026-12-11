@@ -130,6 +130,25 @@
     return frames;
   }
 
+  function flagRoadExampleSteps() {
+    const length = 2;
+    const gap = 1;
+    const segments = length / gap;
+    return [
+      { id: 'flag-example-segments', title: '小例子 · 数线段',
+        prompt: '看两种颜色的路段。这条小路分成了几段？',
+        fields: [{ label: '段数', expected: segments }],
+        flagRoadExample: { length, gap, stage: 'segments' },
+        hint: '手指从起点出发，每走到下一个点，才数一段。' },
+      { id: 'flag-example-flags', title: '小例子 · 数旗位',
+        prompt: '起点和终点各插一面旗，两段相接的地方也插一面。一共插几面？',
+        fields: [{ label: '旗数', expected: segments + 1 }],
+        requires: ['flag-example-segments'],
+        flagRoadExample: { length, gap, stage: 'flags' },
+        hint: '起点先插一面，再从起点沿着小路走。每走完一段，就在到达的地方插一面。' }
+    ];
+  }
+
   const allocationContexts = {
     table: { unit: '张桌', per: '每桌', item: '人', waiting: '没坐下', seats: true },
     boat: { unit: '条船', per: '每船', item: '人', waiting: '没上船', seats: true },
@@ -332,6 +351,6 @@
     ];
   }
 
-  return Object.freeze({ plan, stepWalkthrough, allocationFor, allocationWalkthrough, rectangleWalkthrough, agePractice, ageWalkthrough,
+  return Object.freeze({ plan, stepWalkthrough, flagRoadExampleSteps, allocationFor, allocationWalkthrough, rectangleWalkthrough, agePractice, ageWalkthrough,
     animalWalkthrough, hints: byType });
 });

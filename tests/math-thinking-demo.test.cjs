@@ -6,6 +6,7 @@ const { runInNewContext } = require('node:vm');
 const folder = 'dist/exercises/grade-2/semester-1/math/';
 const model = require('../' + folder + 'math-thinking-demo-model.js');
 const window = {};
+runInNewContext(readFileSync(folder + 'math-practice-constraints.js', 'utf8'), { window });
 runInNewContext(readFileSync(folder + 'math-thinking-bank.js', 'utf8'), { window });
 const groups = window.MathThinkingBank;
 const questions = new Map(groups.flatMap(group => group.questions.map(question => [question.id, { group, question }])));
@@ -393,8 +394,8 @@ test('几类例题的演示计算与题目解析一致', () => {
   for (const [id, pattern] of [
     ['rectangles-three-square', /36 个/], ['weighing-nine', /2 次/], ['stones-seven', /3 颗/],
     ['cake-three', /7 块/], ['flags-thirty', /1、13、25/], ['queue-clinic', /9 分钟/],
-    ['animals-ten', /鸡有 6 只，兔有 4 只/], ['age-father', /6 年后/], ['spacing-seven', /30 米/],
-    ['balance-candies', /6 颗/], ['sum-gap-candies', /21＋6＝27/], ['linked-cards', /50 张/],
+    ['animals-ten', /鸡有 6 只，兔有 4 只/], ['age-father-table', /2 年后/], ['spacing-seven', /30 米/],
+    ['balance-candies', /6 颗/], ['sum-gap-candies-table', /8＋6＝14/], ['linked-cards', /50 张/],
   ]) {
     const { defaults, build } = demo(id);
     assert.match(build(defaults).at(-1).detail, pattern, id);

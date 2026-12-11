@@ -8,11 +8,15 @@
   const demoModel = window.MathThinkingDemoModel;
   const { createUpgradedStreak, emptyWork, isObject, validSteps, validWork } = window.MathThinkingModel;
   const earlierThinking = window.MathThinkingBankV1;
-  const streak = exercise.parentId ? createUpgradedStreak(groups, earlierThinking, bankVersion) : null;
-  const previousVersion = '1.0';
-  const previousIds = new Set(earlierThinking.flatMap(group => group.questions.map(question => question.id)));
-  const backupKey = `${currentKey}:backup:${previousVersion}`;
-  const questions = new Map(groups.flatMap(group => group.questions.map(question => [question.id, { question, group }])));
+  const expandedGroups = window.MathThinkingBankV2;
+  const streak = exercise.parentId ?
+    createUpgradedStreak(groups, earlierThinking, bankVersion, { previousBankVersion: '1.1', expandedGroups }) : null;
+  const previousVersions = ['1.1', '1.0'];
+  const previousIds = new Map([['1.0', earlierThinking], ['1.1', expandedGroups]].map(([version, list]) =>
+    [version, new Set(list.flatMap(group => group.questions.map(question => question.id)))]));
+  const previousByGroup = new Map(expandedGroups.map(group => [group.id, group.questions]));
+  const questions = new Map(groups.flatMap(group => [...previousByGroup.get(group.id), ...group.questions]
+    .map(question => [question.id, { question, group }])));
   const isDate = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
   function validRecord(raw, expectedBankVersion = bankVersion) {
@@ -21,7 +25,7 @@
       if (envelope.exerciseId !== exercise.id || envelope.schemaVersion !== schemaVersion ||
           envelope.bankVersion !== expectedBankVersion || !isDate(envelope.updatedAt)) return false;
       const data = envelope.data;
-      if (streak) return expectedBankVersion === previousVersion ? streak.validPrevious(data) : streak.validData(data);
+      if (streak) return expectedBankVersion === '1.0' ? streak.validPrevious(data) : streak.validData(data);
       if (!isObject(data) || !isObject(data.records) ||
           (data.currentQuestionId !== null && (!questions.has(data.currentQuestionId) ||
             !Object.hasOwn(data.records, data.currentQuestionId)))) return false;
@@ -31,7 +35,7 @@
       }))) return false;
       return Object.entries(data.records).every(([id, record]) => {
         const entry = questions.get(id);
-        if (!entry || (expectedBankVersion === previousVersion && !previousIds.has(id))) return false;
+        if (!entry || previousIds.get(expectedBankVersion)?.has(id) === false) return false;
         const { steps } = entry.question;
         return validWork(record, steps) && Array.isArray(record.attempts) && record.attempts.every(attempt =>
           isObject(attempt) && isDate(attempt.submittedAt) && validSteps(attempt.wrongSteps, steps.length)
@@ -60,9 +64,24 @@
   });
   let lastRaw = null;
   let blocked = false;
-  let pendingUpgrade = false;
+  let pendingUpgrade;
   const currentId = () => streak ? state.round?.questionId : state.currentQuestionId;
   const currentWork = () => streak ? state.round.work : state.records[currentId()];
+
+  function refreshUnanswered() {
+    const id = currentId();
+    const replacement = questions.get(id)?.group.questions.find(question => question.previousId === id);
+    if (!replacement) return false;
+    const work = currentWork();
+    if (work.confirmed || work.wrongSteps.length || Object.keys(work.draft).length) return false;
+    if (streak) {
+      state.round.questionId = replacement.id;
+    } else {
+      state.records[replacement.id] ??= { ...emptyWork(), attempts: [] };
+      state.currentQuestionId = replacement.id;
+    }
+    return true;
+  }
 
   function storageError(message) {
     $('storage-message').textContent = message;
@@ -74,13 +93,12 @@
       lastRaw = localStorage.getItem(currentKey);
       if (lastRaw === null) {
         const otherRecords = window.ProgressStore.list(localStorage, exercise);
-        if (!otherRecords.some(row => row.key !== backupKey)) return;
+        if (!otherRecords.some(row => !previousVersions.some(version => row.key === `${currentKey}:backup:${version}`))) return;
       } else if (validRecord(lastRaw)) {
         state = JSON.parse(lastRaw).data;
         return;
-      } else if (validRecord(lastRaw, previousVersion)) {
+      } else if ((pendingUpgrade = previousVersions.find(version => validRecord(lastRaw, version)))) {
         state = JSON.parse(lastRaw).data;
-        pendingUpgrade = true;
         return;
       }
       blocked = true;
@@ -102,6 +120,7 @@
       const envelope = { exerciseId: exercise.id, schemaVersion, bankVersion, updatedAt: new Date().toISOString(), data: state };
       const raw = JSON.stringify(envelope);
       if (pendingUpgrade) {
+        const backupKey = `${currentKey}:backup:${pendingUpgrade}`;
         const backup = localStorage.getItem(backupKey);
         if (backup !== null && backup !== lastRaw) throw Error('已有不同的进度备份');
         if (backup === null) localStorage.setItem(backupKey, lastRaw);
@@ -109,7 +128,7 @@
       }
       localStorage.setItem(currentKey, raw);
       lastRaw = raw;
-      pendingUpgrade = false;
+      pendingUpgrade = undefined;
       $('storage-error').hidden = true;
     } catch {
       storageError('进度保存失败，离开页面后可能丢失。');
@@ -206,13 +225,15 @@
     const { question, group } = questions.get(id);
     const record = currentWork();
     const step = question.steps[record.confirmed];
-    const index = group.questions.indexOf(question);
+    const index = group.questions.findIndex(item => item === question || item.previousId === question.id);
+    const current = group.questions[index];
     const next = group.questions[index + 1];
     const position = streak ? state.round.results.length + Number(Boolean(step)) : index + 1;
     const total = streak ? '' : ` / ${group.questions.length}`;
     const actions = streak
       ? state.round.completedAt === null ? '<button class="primary" type="button" data-action="round-next">下一题</button>' : ''
-      : `<button class="secondary" type="button" data-action="retry">再练一次</button>
+      : `${current === question ? '<button class="secondary" type="button" data-action="retry">再练一次</button>' :
+        `<button class="secondary" type="button" data-open="${current.id}">练这道变式</button>`}
         ${next ? `<button class="primary" type="button" data-open="${next.id}">下一题</button>` : ''}`;
     const result = `<div class="feedback" role="status">
       <div class="result-title" tabindex="-1" id="result-title">${record.wrongSteps.length ? '订正完成' : '回答正确'}</div>
@@ -308,7 +329,9 @@
       Object.assign(state.records[id], emptyWork());
     }
     save();
-    render(action === 'home' ? `list-${id}` : 'question-title');
+    const group = questions.get(id)?.group;
+    const practiceId = group?.questions.find(question => question.id === id || question.previousId === id)?.id;
+    render(action === 'home' ? `list-${practiceId}` : 'question-title');
   });
 
   app.addEventListener('input', event => {
@@ -366,6 +389,7 @@
   });
 
   load();
-  if (pendingUpgrade) save();
+  const refreshed = refreshUnanswered();
+  if (pendingUpgrade || refreshed) save();
   render();
 })();

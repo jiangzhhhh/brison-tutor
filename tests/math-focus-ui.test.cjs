@@ -80,7 +80,7 @@ test('HTML bank keeps archived questions, answer choices, explanations and local
   assert.deepEqual(bank.rounds.slice(0,6).map(r=>r.questionIds.length),[6,6,6,6,6,4]);
   for(const q of bank.questions.filter(q=>q.sourceNumber)){assert.equal(q.answer,expected.get(q.sourceNumber).answer);assert.equal(q.explanation,expected.get(q.sourceNumber).explanation);assert(q.choices.some(c=>c.id===q.answer));}
   const html=fs.readFileSync(folder+'/math-focus.html','utf8');
-  for(const m of html.matchAll(/(?:href|src)="([^"#]+)(?:#[^"]*)?"/g))assert(fs.existsSync(path.resolve(folder,m[1].replaceAll('&amp;','&'))),m[1]);
+  for(const m of html.matchAll(/(?:href|src)="([^"?#]+)(?:[?#][^"]*)?"/g))assert(fs.existsSync(path.resolve(folder,m[1].replaceAll('&amp;','&'))),m[1]);
 });
 
 test('数学书架保留综合练习与数学思维，搜索已合并专项可找到综合练习',()=>{

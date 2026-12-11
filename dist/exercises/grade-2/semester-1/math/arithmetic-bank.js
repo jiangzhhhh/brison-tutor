@@ -157,6 +157,11 @@
     const leftFirst = first === 'left';
     const intermediate = leftFirst ? calculate(+a, op1, +b) : calculate(+b, op2, +c);
     const result = leftFirst ? calculate(intermediate, op2, +c) : calculate(+a, op1, intermediate);
+    const [firstOp, firstRight, lastOp, lastRight] = leftFirst ? [op1, +b, op2, +c] : [op2, +c, op1, intermediate];
+    const divisionSteps = [
+      ...(firstOp === '÷' ? [[firstRight, intermediate]] : []),
+      ...(lastOp === '÷' ? [[lastRight, result]] : [])
+    ];
     const firstPart = leftFirst ? left : right;
     const segment = category === 'parentheses' ? `（${firstPart}）` : firstPart;
     const start = leftFirst ? 0 : expression.length - segment.length;
@@ -168,7 +173,7 @@
     const intermediateOptions = Object.fromEntries(candidates.map(value => [String(value), String(value)]));
     const resultOptions = Object.fromEntries([result, ...wrongResults].map(value => [String(value), String(value)]));
     return {
-      id: `${category}-${index}`, category, feature: first, title: '先算哪一步？', prompt: expression, expression, work,
+      id: `${category}-${index}`, category, feature: first, title: '先算哪一步？', prompt: expression, expression, work, divisionSteps,
       fields: [
         field('first', '在算式里选先算的运算符。', { left, right }, [first]),
         field('intermediate', '画线部分等于多少？', intermediateOptions, [String(intermediate)]),
@@ -255,8 +260,8 @@
 
     order('mul-div-order', 1, '24÷3×2', 'left', [4, 8]),
     order('mul-div-order', 2, '36÷6÷2', 'left', [12, 6]),
-    order('mul-div-order', 3, '48÷4×2', 'left', [6, 12]),
-    order('mul-div-order', 4, '6×8÷4', 'left', [48, 14]),
+    order('mul-div-order', '3-table', '24÷4×2', 'left', [6, 24]),
+    order('mul-div-order', '4-table', '6×4÷3', 'left', [24, 12]),
     order('mul-div-order', 5, '9×4÷6', 'left', [36, 7]),
     order('mul-div-order', 6, '54÷9×3', 'left', [2, 6]),
 
@@ -268,5 +273,10 @@
     order('parentheses', 6, '30−（8＋7）', 'right', [29, 22])
   ];
 
-  window.ArithmeticBank = { tracks, categories, questions, example };
+  const previousQuestions = [
+    order('mul-div-order', 3, '48÷4×2', 'left', [6, 12]),
+    order('mul-div-order', 4, '6×8÷4', 'left', [48, 14])
+  ];
+  window.ArithmeticBank = { tracks, categories, questions: window.MathPracticeConstraints.assertQuestions(questions),
+    example: window.MathPracticeConstraints.assertQuestions([example])[0], previousQuestions };
 })();

@@ -68,7 +68,7 @@ window.EXERCISES = [
     id: 'math-assessment',
     storage: {
       currentKey: 'brison-tutor:progress:math-assessment:v1', schemaVersion: 1,
-      bankVersion: '1.2', legacyPrefixes: ['brison-tutor:progress:math-assessment:']
+      bankVersion: '1.3', legacyPrefixes: ['brison-tutor:progress:math-assessment:']
     },
     grade: 2, semester: 1, subject: 'math',
     title: '数学期末综合练习',
@@ -80,7 +80,7 @@ window.EXERCISES = [
   {
     id: 'arithmetic-foundations', parentId: 'math-assessment',
     storage: {
-      currentKey: 'brison-tutor:progress:arithmetic-foundations:v3', schemaVersion: 3, bankVersion: '1.1', legacyPrefixes: [],
+      currentKey: 'brison-tutor:progress:arithmetic-foundations:v3', schemaVersion: 3, bankVersion: '1.2', legacyPrefixes: [],
       auxiliaryKeys: ['brison-tutor:progress:arithmetic-foundations:migration:v3', 'brison-tutor:progress:arithmetic-foundations:migration:v1-v2'],
       validate: record => record.exerciseId === 'arithmetic-foundations' && window.ArithmeticTraining.validData(record.data)
     },
@@ -95,7 +95,7 @@ window.EXERCISES = [
     id: 'arithmetic-foundations-classified', parentId: 'arithmetic-foundations',
     storage: {
       currentKey: 'brison-tutor:progress:arithmetic-foundations-classified:v1', schemaVersion: 1,
-      bankVersion: '1.1', legacyPrefixes: [], auxiliaryKeys: [],
+      bankVersion: '1.2', legacyPrefixes: [], auxiliaryKeys: [],
       validate: record => record.exerciseId === 'arithmetic-foundations-classified' && window.ArithmeticTraining.validClassifiedData(record.data)
     },
     title: '乘除意义与运算顺序 · 分类练习',
@@ -149,7 +149,7 @@ window.EXERCISES = [
     id: 'math-thinking',
     storage: {
       currentKey: 'brison-tutor:progress:math-thinking:v1', schemaVersion: 1,
-      bankVersion: '1.1', legacyPrefixes: ['brison-tutor:progress:math-thinking:']
+      bankVersion: '1.2', legacyPrefixes: ['brison-tutor:progress:math-thinking:']
     },
     grade: 2, semester: 1, subject: 'math',
     title: '数学思维', progressTitle: '数学思维 · 分类练习',
@@ -161,7 +161,7 @@ window.EXERCISES = [
     id: 'math-thinking-streak', parentId: 'math-thinking',
     storage: {
       currentKey: 'brison-tutor:progress:math-thinking-streak:v1', schemaVersion: 1,
-      bankVersion: '1.1', legacyPrefixes: ['brison-tutor:progress:math-thinking-streak:']
+      bankVersion: '1.2', legacyPrefixes: ['brison-tutor:progress:math-thinking-streak:']
     },
     title: '数学思维 · 随机闯关',
     path: 'exercises/grade-2/semester-1/math/math-thinking-streak.html'

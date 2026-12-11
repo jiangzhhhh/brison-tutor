@@ -1,7 +1,7 @@
 ((root, factory) => {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./math-assessment-extensions.js'));
-  else root.MathAssessmentVariants = factory(root.MathAssessmentExtensions);
-})(globalThis, extensions => {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./math-assessment-extensions.js'), require('./math-practice-constraints.js'));
+  else root.MathAssessmentVariants = factory(root.MathAssessmentExtensions, root.MathPracticeConstraints);
+})(globalThis, (extensions, constraints) => {
   'use strict';
 
   const range = (min, max) => Array.from({ length: max - min + 1 }, (_, index) => min + index);
@@ -78,7 +78,7 @@
       const start = Math.floor(random() * spec.size);
       for (let index = 0; index < spec.size; index++) {
         const question = at(spec, (start + index) % spec.size);
-        if (!question || (accept && !accept(question))) continue;
+        if (!question || !constraints.allowsQuestion(question) || (accept && !accept(question))) continue;
         const key = signature(question);
         if (omitted.has(key)) continue;
         if (!tried.has(key)) return question;
@@ -231,7 +231,7 @@
   }, true);
   register('equal-share', 'share-stickers', [factors, range(1, 9)], (groups, each) =>
     result(`把 ${groups * each} 张卡片平均分给 ${groups} 个人，每人分到多少张？`, each,
-      `把 ${groups * each} 张平均分成 ${groups} 份，每份 ${each} 张。`, '答案（张）'));
+      `把 ${groups * each} 张平均分成 ${groups} 份，每份 ${each} 张。`, '答案（张）', { divisionSteps: [[groups, each]] }));
   register('equal-groups', 'pack-blocks', [range(1, 9), factors], (groups, each) =>
     result(`${groups * each} 块积木，每 ${each} 块装一盒，正好装几盒？`, groups,
       `${groups * each} ÷ ${each} ＝ ${groups}（盒）。`, '答案（盒）'));
@@ -355,12 +355,13 @@
       `${flags} 面旗之间有 ${flags - 1} 个间隔，共 ${(flags - 1) * gap} 米。`, '答案（米）'));
   register('intervals', 'flags-from-distance', [range(3, 10), range(2, 9)], (gaps, step) =>
     result(`一条 ${gaps * step} 米长的小路两端各插一面旗，中间每隔 ${step} 米插一面。一共插几面？`, gaps + 1,
-      `共有 ${gaps} 个间隔，两端都插旗，要插 ${gaps + 1} 面。`, '答案（面）'));
+      `共有 ${gaps} 个间隔，两端都插旗，要插 ${gaps + 1} 面。`, '答案（面）', { divisionSteps: [[step, gaps]] }));
   for (const [form, ends] of [['one-end', 1], ['no-ends', 0]]) {
     register('intervals', form, [range(3, 10), range(2, 9)], (gaps, step) => {
       const count = gaps - 1 + ends;
       return result(`一条直路长 ${gaps * step} 米。从起点开始数，每隔 ${step} 米是一个插旗点。${ends ? '起点插旗，终点不插' : '起点和终点都不插'}，其他点各插一面。一共插几面？`,
-        count, `共有 ${gaps} 个间隔，中间有 ${gaps - 1} 个点。${ends ? '还要在起点插一面' : '两端都不插'}，所以共 ${count} 面。`, '答案（面）');
+        count, `共有 ${gaps} 个间隔，中间有 ${gaps - 1} 个点。${ends ? '还要在起点插一面' : '两端都不插'}，所以共 ${count} 面。`, '答案（面）',
+        { divisionSteps: [[step, gaps]] });
     }, true);
   }
 

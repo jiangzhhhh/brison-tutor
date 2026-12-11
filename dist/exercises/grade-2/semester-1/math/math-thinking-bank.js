@@ -470,6 +470,49 @@
     ],
   };
 
+  const previousGroups = initialGroups.map(group => ({ ...group, questions: [...group.questions, ...additions[group.id]] }));
+  // 变式换用表内除法。旧题仍按原 ID 和原分步答案恢复。
+  const revise = (id, build, ...args) => [id, build(`${id}-table`, ...args)];
+  const replacements = new Map([
+    revise('age-father', age, 30, 6, 4),
+    revise('age-double', age, 29, 5, 4),
+    revise('age-triple', age, 25, 7, 3),
+    revise('age-fourfold', age, 22, 4, 4),
+    revise('age-twice-twenty-eight', age, 23, 7, 3),
+    revise('age-three-forty-two', age, 34, 6, 5),
+    revise('age-four-forty-six', age, 37, 5, 5),
+    revise('age-three-thirty-eight', age, 41, 6, 6),
+    revise('sum-gap-candies', sumAndGap, 22, 6, '糖果', '颗'),
+    revise('sum-gap-shells', sumAndGap, 20, 8, '贝壳', '个'),
+    revise('sum-gap-pencils', sumAndGap, 30, 12, '铅笔', '支'),
+    revise('sum-gap-cards', sumAndGap, 21, 7, '号码牌', '张'),
+    revise('sum-gap-twenty-six', sumAndGap, 16, 4, '玻璃珠', '颗'),
+    revise('sum-gap-fifty', sumAndGap, 28, 14, '积分卡', '张'),
+    revise('sum-gap-odd', sumAndGap, 19, 5, '小旗', '面'),
+    revise('sum-gap-forty-four', sumAndGap, 26, 8, '积木', '块'),
+    revise('balance-known-total', question, '倒了 3 颗珠子，甲盒原来有几颗？',
+      '两盒珠子一共 18 颗。甲盒拿 3 颗放入乙盒后，两盒一样多。', [
+        step('调整后每盒有几颗？', '18÷2＝□（颗）', [9], '珠子只在两盒间移动，总数一直是 18。'),
+        step('调整前甲盒有几颗？', '9＋3＝□（颗）', [12], '甲盒原来多放了后来拿走的 3 颗。'),
+      ], '调整后每盒 9 颗。原来甲盒有 12 颗，乙盒有 6 颗。'),
+    revise('sum-gap-increase-average', question, '18 支笔，先平分再调一调',
+      '甲、乙共有 18 支笔，甲比乙多 8 支。可以把 18 先平均分，再调整。', [
+        step('如果两人一样多，每人几支？', '18÷2＝□（支）', [9], '拿总数除以 2。'),
+        step('让甲比乙多 8 支。要从乙的平均份转给甲几支？', '8÷2＝□（支）', [4], '从乙拿 1 支给甲，两人的差增加 2 支。'),
+        step('算出甲实际有几支笔。', '9＋4＝□（支）', [13], '把从乙那边调来的 4 支加给甲。'),
+      ], '以平均的 9 支为起点，甲加 4 支，乙减 4 支。甲有 13 支，乙有 5 支。',
+      { total: 18, difference: 8, unit: '支', average: true }),
+    revise('sum-gap-extra-to-less', question, '捡到新贝壳之前各有几个？',
+      '小清原来比小灵多 6 个贝壳。小灵又捡到 4 个，两人这时共有 26 个。两人原来各有几个？', [
+        step('去掉新捡的 4 个，两人原来一共有几个？', '26－4＝□（个）', [22], '26 是小灵捡完之后的总数。'),
+        step('小灵原来有几个？', '（22－6）÷2＝□（个）', [8], '减去小清多出来的 6 个，剩下两份一样多。'),
+        step('小清原来有几个？', '8＋6＝□（个）', [14], '小清原来比小灵多 6 个。'),
+      ], '原来共有 22 个，相差 6 个，小清 14 个，小灵 8 个。')
+  ]);
   window.MathThinkingBankV1 = initialGroups;
-  window.MathThinkingBank = initialGroups.map(group => ({ ...group, questions: [...group.questions, ...additions[group.id]] }));
+  window.MathThinkingBankV2 = previousGroups;
+  window.MathThinkingBank = previousGroups.map(group => ({ ...group, questions: window.MathPracticeConstraints.assertQuestions(group.questions.map(old => {
+    const replacement = replacements.get(old.id);
+    return replacement ? { ...replacement, previousId: old.id, original: old.original } : old;
+  })) }));
 })();

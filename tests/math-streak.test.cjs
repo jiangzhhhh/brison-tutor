@@ -12,7 +12,10 @@ function setup(exerciseId = 'math-streak') {
   const exercise = window.EXERCISES.find(item => item.id === exerciseId);
   assert.ok(exercise, '闯关模式已登记到练习目录');
   run('progress-store.js');
-  if (exerciseId === 'math-length-streak') run('exercises/grade-2/semester-1/math/math-length-bank.js');
+  if (exerciseId === 'math-length-streak') {
+    run('exercises/grade-2/semester-1/math/math-practice-constraints.js');
+    run('exercises/grade-2/semester-1/math/math-length-bank.js');
+  }
   run('exercises/grade-2/semester-1/math/math-streak-model.js');
   return {core: window.MathStreak, exercise, store: window.ProgressStore};
 }

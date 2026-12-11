@@ -180,6 +180,6 @@
       questionIds: questions.map(item => item.id),
       immediateCount: questions.length
     })),
-    questions: groups.flatMap(group => group.questions)
+    questions: window.MathPracticeConstraints.assertQuestions(groups.flatMap(group => group.questions))
   };
 })();

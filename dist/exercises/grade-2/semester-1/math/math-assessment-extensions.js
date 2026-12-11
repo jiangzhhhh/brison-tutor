@@ -169,14 +169,15 @@
           ][scenario];
           const [prompt, unit, label] = context;
           return result(prompt, count, `${full} ${unit}能处理 ${each * full}。${left ? `还剩 ${left}，再用一份，共 ${count} ${unit}。` : '刚好全部完成。'}`,
-            label);
+            label, { divisionSteps: [[each, full]] });
         }, remainder);
       add('maximum-affordable', remainder ? 'budget-extra' : 'budget-exact', remainder ? '剩下的钱不够再买一件' : '钱刚好用完，求最多件数',
         domain, (price, full, left, pencil) => {
           if (left >= price) return;
           const budget = full * price + left;
           return result(`有 ${budget} 元，${pencil ? '一盒彩笔' : '一个本子'} ${price} 元。最多能买多少${pencil ? '盒' : '个'}？`,
-            full, `买 ${full} 件用 ${full * price} 元，剩 ${left} 元，少于再买一件需要的 ${price} 元。`);
+            full, `买 ${full} 件用 ${full * price} 元，剩 ${left} 元，少于再买一件需要的 ${price} 元。`,
+            '得数', { divisionSteps: [[price, full]] });
         }, remainder);
     }
     add('minimum-needed', 'add-capacity', '已有容器，求至少再加几个', [factors, range(2, 6), range(1, 16), bits],
@@ -186,28 +187,28 @@
         return result(tables ? `有 ${total} 人来吃饭，每张桌最多坐 ${each} 人。已摆好 ${ready} 张桌，至少还要几张桌？` :
           `有 ${total} 本书，每箱最多放 ${each} 本。已有 ${ready} 个箱子，至少还要几个箱子？`,
           extra, `已有的能容纳 ${ready * each}，还差 ${shortage}。${extra} 份才装得下这些余量。`,
-          tables ? '还需桌数' : '还需箱数');
+          tables ? '还需桌数' : '还需箱数', { divisionSteps: [[each, Math.floor(shortage / each)]] });
       }, true);
     add('maximum-affordable', 'full-packs-and-left', '最多能装满几份，再求剩余', [factors, range(2, 8), range(0, 7)],
       (each, full, left) => {
         if (left >= each) return;
         return item(`有 ${each * full + left} 个面包，每袋必须放满 ${each} 个才算一袋。最多装几袋？还剩几个？`,
           [field('装满的袋数', full), field('剩下的个数', left)],
-          `${full} 袋用掉 ${each * full} 个，剩 ${left} 个，凑不满下一袋。`);
+          `${full} 袋用掉 ${each * full} 个，剩 ${left} 个，凑不满下一袋。`, { divisionSteps: [[each, full]] });
       }, true);
     add('maximum-affordable', 'pay-fee-first', '先扣固定费用，再求最多', [factors, range(2, 7), range(0, 7), range(3, 15)],
       (price, full, left, fee) => {
         if (left >= price) return;
         return item(`小安有 ${full * price + left + fee} 元，先付 ${fee} 元进公园。坐一次小火车 ${price} 元，最多坐几次？用完后还剩几元？`,
           [field('最多次数', full), field('剩余（元）', left)],
-          `先扣门票，能用来坐车的是 ${full * price + left} 元；坐 ${full} 次后余 ${left} 元。`);
+          `先扣门票，能用来坐车的是 ${full * price + left} 元；坐 ${full} 次后余 ${left} 元。`, { divisionSteps: [[price, full]] });
       }, true);
     add('equal-share', 'share-with-left', '按固定人数平均分，求每人和剩余', [factors, range(1, 8), range(1, 7)],
       (people, each, left) => {
         if (left >= people) return;
         return item(`把 ${people * each + left} 张贴纸平均分给 ${people} 个小朋友，每人尽量多分。每人分几张？还剩几张？`,
           [field('每人张数', each), field('剩下张数', left)],
-          `每人 ${each} 张用去 ${people * each} 张，余 ${left} 张，不够让每人再多得 1 张。`);
+          `每人 ${each} 张用去 ${people * each} 张，余 ${left} 张，不够让每人再多得 1 张。`, { divisionSteps: [[people, each]] });
       }, true);
     add('equal-groups', 'same-book-two-readers', '同一总量，分别求份数和每份数', [factors, factors, factors],
       (a, b, days) => {
@@ -236,7 +237,7 @@
         const need = a * b;
         return choice(`甲每包 ${a} 支，卖 ${a * p} 元；乙每包 ${b} 支，卖 ${b * q} 元。只能整包买，要刚好买 ${need} 支，买哪种更便宜？`,
           ['甲', '乙', '一样'], p === q ? '一样' : p < q ? '甲' : '乙',
-          `甲买 ${b} 包需 ${need * p} 元，乙买 ${a} 包需 ${need * q} 元。`);
+          `甲买 ${b} 包需 ${need * p} 元，乙买 ${a} 包需 ${need * q} 元。`, { divisionSteps: [[a, b], [b, a], [a, p], [b, q]] });
       }, true);
     add('two-step', 'total-used-and-left', '连减中分别求用去和剩下', [range(30, 85), range(5, 20), range(4, 21)],
       (total, a, b) => {
@@ -285,7 +286,8 @@
         const budget = full * price + left;
         return item(`每个本子 ${price} 元。老师给了 ${budget} 元，希望至少买 ${minimum} 个。这些钱够吗？这个预算下最多买几个？`,
           [{ label: '钱够吗', options: ['够', '不够'], expected: full >= minimum ? '够' : '不够' }, field('最多个数', full)],
-          `至少买 ${minimum} 个需要 ${minimum * price} 元。预算是 ${budget} 元，最多买 ${full} 个。`);
+          `至少买 ${minimum} 个需要 ${minimum * price} 元。预算是 ${budget} 元，最多买 ${full} 个。`,
+          { divisionSteps: [[price, full]] });
       });
     add('combined-constraints', 'factor-range', '乘数同时在两个数量界限内', [factors, range(2, 6), range(0, 2), bits],
       (each, from, count, gap) => {
@@ -397,7 +399,8 @@
       (boxes, bags, each) => {
         if (boxes * bags > 9) return;
         return result(`把 ${boxes * bags * each} 颗珠子平均分到 ${boxes} 个盒子里。每个盒子再平均分成 ${bags} 袋。每袋几颗？`,
-          each, `每盒 ${bags * each} 颗，每盒再分 ${bags} 袋，每袋 ${each} 颗。`, '答案（颗）');
+          each, `每盒 ${bags * each} 颗，每盒再分 ${bags} 袋，每袋 ${each} 颗。`, '答案（颗）',
+          { divisionSteps: [[boxes, bags * each], [bags, each]] });
       }, true);
 
     add('problem-target', 'product-minus', '求总数用乘法，问剩余再减', [factors, factors, range(2, 15), bits],

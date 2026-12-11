@@ -124,7 +124,8 @@
       const answer = grouping ? '小明买了几盒彩笔？' : '用买彩笔的钱能买几块橡皮？';
       const options = ['买 2 盒彩笔要多少元？', answer, '1 盒彩笔和 1 块橡皮一共多少元？'];
       return item(prompt, [{ label: '选择问题', options, expected: answer }, field('答案', grouping ? b : a)],
-        `知道总价和单价，求能买多少，用 ${a * b} 除以 ${grouping ? a : b}。`);
+        `知道总价和单价，求能买多少，用 ${a * b} 除以 ${grouping ? a : b}。`,
+        { divisionSteps: [grouping ? [a, b] : [b, a]] });
     }, true);
     add('equal-groups', 'regroup-total', '总数相同，换一种分组方式', [factors, factors, factors], (a, b, c) => {
       const total = a * b;
@@ -137,7 +138,8 @@
       const [original, changed, wording] = [[each, each * 2, '变成原来的两倍'], [each * 2, each, '变成原来的一半'],
         [each, each * 3, '变成原来的三倍']][mode];
       return result(`有 ${groups} 排桌子，每排 ${original} 张。排数不变，每排张数${wording}。现在共多少张桌子？`,
-        changed * groups, `变成每排 ${changed} 张，乘以排数 ${groups} 得 ${changed * groups} 张。`, '答案（张）');
+        changed * groups, `变成每排 ${changed} 张，乘以排数 ${groups} 得 ${changed * groups} 张。`, '答案（张）',
+        { divisionSteps: mode === 1 ? [[2, each]] : [] });
     }, true);
     add('problem-target', 'multiply-and-compare', '先求一组总量，再按差或倍数算另一组',
       [range(2, 5), range(2, 5), range(2, 9), bits], (groups, each, gap, times) => {
@@ -151,7 +153,8 @@
 
     add('intervals', 'lamps-two-sides', '两侧都设点，起终点都放', [range(2, 9), factors], (gaps, step) =>
       result(`小路长 ${gaps * step} 米。两侧每隔 ${step} 米各放一盏灯，每侧的两端也放。两侧一共几盏？`,
-        2 * (gaps + 1), `一侧有 ${gaps} 个间隔，共 ${gaps + 1} 盏；两侧要乘 2。`, '答案（盏）'), true);
+        2 * (gaps + 1), `一侧有 ${gaps} 个间隔，共 ${gaps + 1} 盏；两侧要乘 2。`, '答案（盏）',
+        { divisionSteps: [[step, gaps]] }), true);
     add('intervals', 'cuts-and-time', '锯木头、剪绳或钟声中的次数和用时', [range(3, 9), factors, range(0, 2)], (count, minutes, kind) => {
       const prompt = [
         `把一根木头锯成 ${count} 段，每次只锯一处，每锯一次要 ${minutes} 分钟。一共锯几次？用几分钟？`,
@@ -165,13 +168,15 @@
     add('intervals', 'length-to-cuts', '先按长度算段数，再算切割次数', [range(3, 9), factors, bits], (segments, each, ring) =>
       item(`一${ring ? '圈首尾连着的' : '根直'}绳长 ${segments * each} 米。每段 ${each} 米，一次只剪开一处。要分成几段？剪几次？`,
         [field('段数', segments), field('次数', segments - Number(!ring))],
-        `长绳分成 ${segments} 段。${ring ? '绳圈第一剪只剪开接口，' : '直绳原来已有一段，'}所需次数是 ${segments - Number(!ring)}。`), true);
+        `长绳分成 ${segments} 段。${ring ? '绳圈第一剪只剪开接口，' : '直绳原来已有一段，'}所需次数是 ${segments - Number(!ring)}。`,
+        { divisionSteps: [[each, segments]] }), true);
     add('intervals', 'recover-original-length', '根据切几次和段长求原长', [range(2, 8), factors], (cuts, each) =>
       result(`直木条每次锯一处，锯了 ${cuts} 次后每段都是 ${each} 米。木条原来多少米？`,
         (cuts + 1) * each, `锯 ${cuts} 次分成 ${cuts + 1} 段，乘以 ${each} 米得到原长。`, '答案（米）'), true);
     add('intervals', 'position-among-runners', '已知两人距离求中间人数', [range(2, 8), factors], (gaps, step) =>
       result(`跑道上同学排成直线，相邻两人相距 ${step} 米。小安和小雨相距 ${gaps * step} 米。他们中间还有几人？`,
-        gaps - 1, `两人之间有 ${gaps} 个间隔，去掉两端的人，中间有 ${gaps - 1} 人。`, '答案（人）'), true);
+        gaps - 1, `两人之间有 ${gaps} 个间隔，去掉两端的人，中间有 ${gaps - 1} 人。`, '答案（人）',
+        { divisionSteps: [[step, gaps]] }), true);
     add('length-convert', 'overlap-joined', '搭接一段时总长减去重复长度', [range(13, 42), range(13, 42), range(3, 10), bits], (a, b, overlap, reverse) => {
       const total = a + b - overlap;
       return result(reverse ? `两条彩带搭接后长 ${total} 厘米。两条彩带原长分别是 ${a} 厘米和 ${b} 厘米。重叠多少厘米？` :
@@ -184,13 +189,15 @@
     add('length-convert', 'fold-in-equal-parts', '折叠后长度与原长互推', [range(2, 4), range(4, 22), bits], (parts, each, reverse) =>
       result(reverse ? `彩带折成 ${parts} 层，每层长 ${each} 厘米，展开有多长？` :
         `把 ${parts * each} 厘米的彩带折成 ${parts} 层，每层一样长。每层长多少厘米？`,
-        reverse ? parts * each : each, `${parts} 层，每层 ${each} 厘米，展开共 ${parts * each} 厘米。`, '答案（厘米）'), true);
+        reverse ? parts * each : each, `${parts} 层，每层 ${each} 厘米，展开共 ${parts * each} 厘米。`, '答案（厘米）',
+        { divisionSteps: reverse ? [] : [[parts, each]] }), true);
 
     add('classification', 'classify-by-two-steps', '先按颜色，再按形状逐层分类', [range(1, 8), range(1, 8), range(1, 8), range(1, 8), bits],
       (a, b, c, d, red) => item(`积木先按颜色分，再把${red ? '红色' : '蓝色'}积木按形状分。请看记录，填写这批${red ? '红色' : '蓝色'}积木的数量。`,
         [field('三角形', red ? a : c), field('圆形', red ? b : d), field('这批积木总数', red ? a + b : c + d)],
         `先只选${red ? '红色' : '蓝色'}的记录，再读取两种形状的数量并相加。`,
-        table(['颜色', '形状', '块数'], [['红色', '三角形', a], ['红色', '圆形', b], ['蓝色', '三角形', c], ['蓝色', '圆形', d]])), true);
+        { diagram: { kind: 'block-classification', target: red ? 'red' : 'blue',
+          counts: { red: { triangle: a, circle: b }, blue: { triangle: c, circle: d } } } }), true);
 
     add('reverse-operation', 'half-and-extra', '每次拿走一半再多拿一些，分步倒推', [range(1, 8), range(1, 3), range(1, 3)],
       (rest, exA, exB) => {
@@ -224,7 +231,8 @@
       const options = boxes.map((label, i) => `${i + 1} 号盒`);
       const expected = options[boxes.indexOf('混合')];
       return choice(`三个盒子分别放一种${things[0]}、一种${things[1]}、两种混合。三个标签都贴错了，按 1、2、3 号顺序贴的是「${boxes.join('」「')}」。只能取一个东西看，该从哪个盒里取？`,
-        options, expected, '贴着「混合」的盒一定只装一种。取一个就能确定它是什么，剩下两盒也能按标签都错来排除。');
+        options, expected, '贴着「混合」的盒一定只装一种。取一个就能确定它是什么，剩下两盒也能按标签都错来排除。',
+        { diagram: { kind: 'review-label-boxes', labels: boxes, things } });
     });
     add('logic-deduction', 'weighing-light-ball', '天平分组找轻球', [[3, 9, 27], range(0, 2)], (balls, situation) => {
       const group = balls / 3;
@@ -256,18 +264,22 @@
     }, true);
     add('sum-and-difference', 'transfer-to-equal', '从多的一方取出，分到双方一样多', [range(5, 26), range(1, 10)],
       (small, move) => result(`小宁有 ${small + move * 2} 颗糖，小禾有 ${small} 颗。小宁给小禾几颗后，两人会一样多？`,
-        move, `两人相差 ${move * 2} 颗，每给 1 颗，差减少 2 颗，所以要给 ${move} 颗。`, '要给的颗数'));
+        move, `两人相差 ${move * 2} 颗，每给 1 颗，差减少 2 颗，所以要给 ${move} 颗。`, '要给的颗数',
+        { divisionSteps: [[2, move]] }));
     add('sum-and-difference', 'given-sum-and-gap', '已知两组总数和差，分别求数量', [range(8, 25), range(2, 19)],
       (small, gap) => item(`两盒球合起来有 ${small * 2 + gap} 个，甲盒比乙盒多 ${gap} 个。两盒各有几个？`,
-        [field('甲盒数量', small + gap), field('乙盒数量', small)], `从总数中去掉甲盒多的 ${gap} 个，把剩下的平均分成两份。`), true);
+        [field('甲盒数量', small + gap), field('乙盒数量', small)], `从总数中去掉甲盒多的 ${gap} 个，把剩下的平均分成两份。`,
+        { divisionSteps: [[2, small]] }), true);
     add('sum-and-difference', 'two-and-four-legs', '根据头数和腿数求两类动物', [range(2, 8), range(2, 7)], (hens, rabbits) =>
       item(`院子里鸡和兔一共有 ${hens + rabbits} 只，共有 ${hens * 2 + rabbits * 4} 条腿。鸡和兔各有几只？`,
-        [field('鸡的只数', hens), field('兔的只数', rabbits)], `先当作全是鸡，会有 ${(hens + rabbits) * 2} 条腿。每换成一只兔就多 2 条腿，要换 ${rabbits} 只。`), true);
+        [field('鸡的只数', hens), field('兔的只数', rabbits)], `先当作全是鸡，会有 ${(hens + rabbits) * 2} 条腿。每换成一只兔就多 2 条腿，要换 ${rabbits} 只。`,
+        { divisionSteps: [[2, rabbits]] }), true);
     add('sum-and-difference', 'age-difference', '年龄差不变，找指定倍数的年份', [range(3, 8), range(2, 4), range(2, 8)], (child, ratio, years) => {
       const adult = ratio * (child + years) - years;
       if (adult - child < 15) return;
       return result(`小雨今年 ${child} 岁，姑姑今年 ${adult} 岁。几年后姑姑的年龄是小雨的 ${ratio} 倍？`,
-        years, `两个人同长 ${years} 岁后，分别是 ${child + years} 岁和 ${adult + years} 岁，正好是 ${ratio} 倍。`, '还要几年');
+        years, `两个人同长 ${years} 岁后，分别是 ${child + years} 岁和 ${adult + years} 岁，正好是 ${ratio} 倍。`, '还要几年',
+        { divisionSteps: [[ratio - 1, child + years], [child + years, ratio]] });
     }, true);
     add('intervals', 'separate-logs', '两根木头分别锯，求合计次数', [range(2, 6), range(2, 6), factors], (a, b, minutes) =>
       item(`两根木头分开锯。第一根要锯成 ${a} 段，第二根要锯成 ${b} 段，每锯一次要 ${minutes} 分钟。共锯几次？用几分钟？`,
@@ -283,7 +295,8 @@
           [`每处重叠 ${overlap} 厘米，接好后长 ${final} 厘米。每段原来多长？`, length]
         ];
         return result(`把 ${parts} 段一样长的纸条依次接成一条，每个接头重叠长度相同。${facts[mode][0]}`,
-          facts[mode][1], `${parts} 段有 ${parts - 1} 处接头。原长合计 ${total} 厘米，扣去 ${parts - 1} 处重复的长度，接后是 ${final} 厘米。`, '答案（厘米）');
+          facts[mode][1], `${parts} 段有 ${parts - 1} 处接头。原长合计 ${total} 厘米，扣去 ${parts - 1} 处重复的长度，接后是 ${final} 厘米。`, '答案（厘米）',
+          { divisionSteps: mode === 2 ? [[parts, length]] : mode === 1 ? [[parts - 1, overlap]] : [] });
       }, true);
     add('ruler', 'folded-rope-markings', '根据几段起止刻度量来回弯折的绳', [range(0, 3), range(4, 7), range(1, 3), bits],
       (start, width, extra, sameEnd) => {

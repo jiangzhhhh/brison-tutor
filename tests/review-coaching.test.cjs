@@ -47,6 +47,11 @@ test('50 类数学题型及 218 种问法可在某一步失误后生成可完成
     const protocol = variant.seat ? seat : review;
     const original = wrongMath(q);
     const trial = protocol.startForQuestion(q.id, variant.seat ? original[0] : original, now);
+    if (review.isFlagRoadTrial(trial)) {
+      for (const step of review.stepsFor(trial).filter(item => item.flagRoadExample)) {
+        assert.equal(mathStep(protocol, trial, correctMath).id, step.id);
+      }
+    }
     const first = mathStep(protocol, trial, wrongMath);
     if (review.isAgeTrial(trial)) {
       assert.ok(first.hint && first.expression, q.id);
@@ -72,7 +77,7 @@ test('50 类数学题型及 218 种问法可在某一步失误后生成可完成
     protocol.finish(completed, now);
     assert.equal(completed.history.length, 1, q.id);
     assert.deepEqual(completed.history[0].original, variant.seat ? original[0] : original);
-    assert.ok(completed.history[0].attempts[0].correct.includes(false));
+    assert.ok(completed.history[0].attempts.find(attempt => attempt.stepId === first.id).correct.includes(false));
     assert.ok(protocol.validData(copy(completed)), q.id);
   }
 });

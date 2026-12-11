@@ -6,7 +6,7 @@
   const classified = exerciseId === 'arithmetic-foundations-classified';
   const { storage } = window.EXERCISES.find(item => item.id === exerciseId);
   const { currentKey, schemaVersion, bankVersion, validate, auxiliaryKeys: [migrationKey, v2MigrationKey] } = storage;
-  if (classified && window.navigator?.locks) {
+  if (window.navigator?.locks) {
     bridge.withWriteLock = operation => window.navigator.locks.request(currentKey, operation);
   }
   if (bridge.isManagementFrame) return;
@@ -40,6 +40,9 @@
   }
 
   let needsMigration = false;
+  const previousBankVersion = '1.1';
+  const backupKey = `${currentKey}:backup:${previousBankVersion}`;
+  let needsBankUpgrade = false;
   let lastStored = null;
   function restore() {
     if (bridge.invalidated) return emptyData();
@@ -47,7 +50,13 @@
       const raw = lastStored = localStorage.getItem(currentKey);
       if (raw !== null) {
         const saved = JSON.parse(raw);
-        if (saved?.schemaVersion === schemaVersion && saved.bankVersion === bankVersion && validate(saved)) return saved.data;
+        if (saved?.schemaVersion === schemaVersion && validate(saved)) {
+          if (saved.bankVersion === bankVersion) return saved.data;
+          if (saved.bankVersion === previousBankVersion) {
+            needsBankUpgrade = true;
+            return saved.data;
+          }
+        }
       } else {
         if (classified || localStorage.getItem(migrationKey) !== null) return emptyData();
         let key = training.v2Key;
@@ -100,12 +109,16 @@
   function writeProgress() {
     if (bridge.invalidated) return;
     try {
-      if (classified && localStorage.getItem(currentKey) !== lastStored) {
+      if (localStorage.getItem(currentKey) !== lastStored) {
         bridge.invalidated = true;
         notice('进度已在其他页面更改，已暂停保存。请刷新后继续。');
         return;
       }
       const raw = JSON.stringify({ exerciseId, schemaVersion, bankVersion, updatedAt: new Date().toISOString(), data });
+      if (needsBankUpgrade) {
+        if (localStorage.getItem(backupKey) === null) localStorage.setItem(backupKey, lastStored);
+        if (localStorage.getItem(backupKey) !== lastStored || !validate(JSON.parse(raw))) throw new Error('无法核验练习进度升级');
+      }
       const markMigration = needsMigration && localStorage.getItem(migrationKey) === null;
       if (markMigration) localStorage.setItem(migrationKey, '1');
       try {
@@ -116,6 +129,7 @@
         throw error;
       }
       needsMigration = false;
+      needsBankUpgrade = false;
       notice('');
     } catch {
       reportSaveFailure();
@@ -351,7 +365,7 @@
     $('practice').hidden = !round;
     if (round) {
       renderQuestion(round);
-      $('question-retry-actions').hidden = !training.currentResult(round);
+      $('question-retry-actions').hidden = !training.currentResult(round) || bank.previousQuestions.includes(training.current(round));
       const question = training.current(round);
       const correct = round.history.filter(answer => training.grade(question, answer).correct).length;
       $('question-history').hidden = round.history.length === 0;
@@ -443,7 +457,7 @@
       if (!training.closeClassifiedQuestion(data)) return;
       save();
       render();
-      questionButtons.get(id).control.focus();
+      (questionButtons.get(id)?.control ?? $('category-options').querySelector('button'))?.focus();
     };
     $('question-retry').onclick = () => {
       if (!training.retryClassifiedQuestion(data)) return;
@@ -463,6 +477,7 @@
       $('question-title').focus();
     };
   }
-  if (needsMigration) save();
+  const refreshed = training.refreshUnanswered(data);
+  if (needsMigration || needsBankUpgrade || refreshed) save();
   render();
 })();

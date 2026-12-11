@@ -21,6 +21,176 @@
     else ctx.stroke();
   }
 
+  function arrow(ctx, start, degrees, length) {
+    const end = polar(start, degrees, length);
+    line(ctx, start, end, 2.5);
+    for (const turn of [-30, 30]) line(ctx, end, polar(end, degrees + 180 + turn, 9), 2.5);
+  }
+
+  const optionCentre = [60, 43];
+  const optionPainters = {
+    'cake-cuts'(ctx, { index }, accent) {
+      circle(ctx, optionCentre, 33);
+      ctx.save();
+      ctx.clip();
+      line(ctx, [22, 43], [98, 43], 3);
+      ctx.strokeStyle = accent;
+      ctx.setLineDash([5, 4]);
+      const cuts = [
+        [[22, 43], [98, 43]], [[39, 78], [81, 8]], [[22, 28], [98, 28]]
+      ];
+      line(ctx, ...cuts[index], 3.5);
+      ctx.restore();
+    },
+    shape(ctx, { name }) {
+      if (name === 'circle') circle(ctx, optionCentre, 23);
+      else if (name === 'rectangle') ctx.strokeRect(27, 24, 66, 38);
+      else if (name === 'edge') line(ctx, [60, 19], [60, 67], 3);
+      else {
+        line(ctx, [29, 66], [60, 18]);
+        line(ctx, [60, 18], [91, 66]);
+        line(ctx, [91, 66], [29, 66]);
+      }
+    },
+    angle(ctx, { index }, accent) {
+      const vertex = [40, 64];
+      line(ctx, vertex, [95, 64], 3);
+      ctx.strokeStyle = accent;
+      line(ctx, vertex, polar(vertex, [56, 0, -32][index], 47), 3);
+      if (index === 1) {
+        line(ctx, [40, 53], [51, 53]);
+        line(ctx, [51, 53], [51, 64]);
+      }
+    },
+    'angle-rays'(ctx, { rotation, degrees }, accent) {
+      line(ctx, optionCentre, polar(optionCentre, rotation, 33), 3);
+      circle(ctx, optionCentre, 3, true);
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = accent;
+      line(ctx, optionCentre, polar(optionCentre, rotation + degrees, 33), 3);
+    },
+    direction(ctx, { index }) {
+      circle(ctx, optionCentre, 4, true);
+      arrow(ctx, optionCentre, index * 90, 28);
+    },
+    'direction-pair'(ctx, { index }) {
+      const start = [[65, 52], [37, 61], [62, 64]][index];
+      arrow(ctx, [37, 34], 90, 34);
+      arrow(ctx, start, [270, 90, 0][index], 31);
+    },
+    ends(ctx, { index }) {
+      const positions = [[33, 43], optionCentre, [87, 43]];
+      positions.forEach(point => circle(ctx, point, 4, true));
+      circle(ctx, positions[index * 2], 10);
+    },
+    'box-side'(ctx, { index }) {
+      ctx.strokeRect(37, 20, 46, 46);
+      const from = [[37, 20], [83, 20], [83, 66], [37, 66]];
+      line(ctx, from[index], from[(index + 1) % 4], 5);
+    },
+    viewpoint(ctx, { index }) {
+      ctx.strokeRect(52, 43, 31, 27);
+      line(ctx, [52, 43], [63, 35]);
+      line(ctx, [63, 35], [94, 35]);
+      line(ctx, [94, 35], [83, 43]);
+      line(ctx, [94, 35], [94, 62]);
+      line(ctx, [94, 62], [83, 70]);
+      arrow(ctx, index ? [15, 55] : [71, 8], index ? 90 : 180, 20);
+    },
+    'grid-cells'(ctx, { index }, accent) {
+      ctx.strokeRect(32, 15, 56, 56);
+      line(ctx, [60, 15], [60, 71]);
+      line(ctx, [32, 43], [88, 43]);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(36, 19, 20, 20);
+      ctx.strokeRect(index === 1 ? 36 : 64, index === 0 ? 19 : 47, 20, 20);
+    },
+    queue(ctx, { index }) {
+      arrow(ctx, [91, 63], 270, 62);
+      const positions = [[33, 35], [60, 35], [87, 35]];
+      positions.forEach(point => circle(ctx, point, 5, true));
+      circle(ctx, positions[index], 10);
+    },
+    'cut-rope'(ctx, { index }) {
+      ctx.beginPath();
+      ctx.lineWidth = 4;
+      ctx.moveTo(20, 43);
+      if (index) {
+        ctx.quadraticCurveTo(36, 24, 52, 43);
+        ctx.moveTo(68, 43);
+        ctx.quadraticCurveTo(84, 62, 100, 43);
+      } else {
+        ctx.bezierCurveTo(45, 11, 75, 75, 100, 43);
+      }
+      ctx.stroke();
+    },
+    'box-contents'(ctx, { index }) {
+      ctx.strokeRect(30, 18, 60, 50);
+      if (index === 2) return;
+      circle(ctx, [47, 43], 6, true);
+      if (index) ctx.fillRect(67, 37, 12, 12);
+      else circle(ctx, [73, 43], 6, true);
+    },
+    scale(ctx, { index }) {
+      line(ctx, [16, 30], [82, 30]);
+      line(ctx, [49, 30], [49, 66]);
+      line(ctx, [34, 66], [64, 66]);
+      for (const x of [24, 74]) {
+        line(ctx, [x, 30], [x, 42]);
+        line(ctx, [x - 12, 54], [x, 42]);
+        line(ctx, [x + 12, 54], [x, 42]);
+        line(ctx, [x - 12, 54], [x + 12, 54]);
+      }
+      const positions = [[102, 61], [24, 48], [74, 48]];
+      positions.forEach(point => circle(ctx, point, 3));
+      circle(ctx, positions[index], 7, true);
+    },
+    'clock-hand'(ctx, { index }) {
+      circle(ctx, optionCentre, 32);
+      circle(ctx, optionCentre, 3, true);
+      arrow(ctx, optionCentre, 30, index ? 27 : 16);
+    },
+    'clock-position'(ctx, { from, range, short }, accent) {
+      circle(ctx, optionCentre, 36);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '11px system-ui, sans-serif';
+      for (let hour = 1; hour <= 12; hour++) ctx.fillText(String(hour), ...polar(optionCentre, hour * 30, 29));
+      if (range) {
+        const start = (from * 30 - 90) * Math.PI / 180;
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(...optionCentre, 20, start, start + Math.PI / 6);
+        ctx.stroke();
+      } else {
+        circle(ctx, optionCentre, 3, true);
+        arrow(ctx, optionCentre, from * 30, short ? 14 : 22);
+      }
+    },
+    color(ctx, { name }) {
+      ctx.fillStyle = { red: '#be4642', yellow: '#e6ba3b', blue: '#3b75b7', green: '#448156' }[name];
+      circle(ctx, optionCentre, 22, true);
+      circle(ctx, optionCentre, 22);
+    }
+  };
+
+  function drawOption(canvas, diagram) {
+    canvas.width = 240;
+    canvas.height = 172;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const style = getComputedStyle(canvas);
+    ctx.scale(2, 2);
+    ctx.fillStyle = style.color;
+    ctx.strokeStyle = style.color;
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    optionPainters[diagram.kind](ctx, diagram, style.getPropertyValue('--project-focus').trim());
+  }
+
   function elapsedClockLabels({ hour, minute, remaining }) {
     const start = `${hour}:00`;
     const activity = `${hour}:${String(minute).padStart(2, '0')}`;
@@ -300,9 +470,7 @@
       label: ({ cuts }) => `圆形蛋糕，用直线切 ${cuts} 刀的示意`, size: [226, 137],
       paint(ctx, { cuts }) {
         circle(ctx, [112, 64], 51);
-        ctx.setLineDash([5, 4]);
-        line(ctx, [62, 72], [162, 56]);
-        ctx.setLineDash([]);
+        line(ctx, [61, 64], [163, 64], 3);
         ctx.textAlign = 'center';
         ctx.fillText(`共切 ${cuts} 刀`, 112, 131);
       }
@@ -505,14 +673,19 @@
     if (diagram.kind === 'review-flow' || diagram.kind === 'review-track') {
       for (const text of diagram.cells ?? diagram.points) root.append(node('li', '', text));
     } else if (diagram.kind === 'review-groups') {
-      for (const { count, each, name } of diagram.sets) {
+      for (const { count, each, name, tone, unit = '个点' } of diagram.sets) {
         const section = node('div', 'review-group-set');
-        if (name) section.append(node('p', '', name));
+        if (tone) section.dataset.tone = tone;
+        if (name) {
+          const label = node('p', '', name);
+          if (tone) label.dataset.pinyin = '';
+          section.append(label);
+        }
         const groups = node('ul', 'review-dot-sets');
         for (let group = 0; group < count; group++) {
           const item = node('li', 'review-dot-set');
           for (let index = 0; index < each; index++) item.append(node('i'));
-          item.setAttribute('aria-label', each ? `${each} 个点` : '一个空格');
+          item.setAttribute('aria-label', each ? `${each} ${unit}` : '一个空格');
           groups.append(item);
         }
         section.append(groups);
@@ -560,8 +733,310 @@
     return root;
   }
 
+  function renderBlockClassification({ target, counts }) {
+    const colorNames = { red: '红色', blue: '蓝色' };
+    const shapeNames = { triangle: '三角形', circle: '圆形' };
+    const blocks = Object.entries(counts).flatMap(([color, shapes]) =>
+      Object.entries(shapes).flatMap(([shape, count]) => Array.from({ length: count }, () => ({ color, shape }))));
+    const mixed = [...blocks];
+    // 固定打散顺序，刷新或进入追问后还能在原位置继续数。
+    let seed = mixed.length;
+    for (let index = mixed.length - 1; index > 0; index--) {
+      seed = (1664525 * seed + 1013904223) >>> 0;
+      const other = seed % (index + 1);
+      [mixed[index], mixed[other]] = [mixed[other], mixed[index]];
+    }
+
+    function group(items, title) {
+      const area = node('div', 'classification-group');
+      if (title) area.append(node('p', '', title));
+      const tray = node('div', 'classification-tray');
+      if (title) {
+        tray.setAttribute('role', 'group');
+        tray.setAttribute('aria-label', title);
+      }
+      for (const { color, shape } of items) {
+        const block = node('span', 'classification-block');
+        block.dataset.color = color;
+        block.dataset.shape = shape;
+        block.setAttribute('role', 'img');
+        block.setAttribute('aria-label', colorNames[color] + shapeNames[shape]);
+        tray.append(block);
+      }
+      area.append(tray);
+      return area;
+    }
+
+    function stage(name, title, ...groups) {
+      const section = node('section', 'classification-stage');
+      section.dataset.classificationStage = name;
+      section.append(node('p', 'classification-title', title), ...groups);
+      return section;
+    }
+
+    const colors = Object.entries(colorNames).map(([color, label]) => group(mixed.filter(block => block.color === color), label));
+    const selected = blocks.filter(block => block.color === target);
+    const shapes = Object.entries(shapeNames).map(([shape, label]) => group(selected.filter(block => block.shape === shape), label));
+    const figure = node('figure', 'block-classification');
+    const stages = node('div', 'classification-stages');
+    stages.append(stage('mixed', '分类前', group(mixed)),
+      stage('color', '先按颜色分', ...colors),
+      stage('shape', `${colorNames[target]}积木按形状分`, ...shapes));
+    figure.append(node('figcaption', '', '一个图形代表一块积木。'), stages);
+    return figure;
+  }
+
+  function renderFlagRoad({ length, gap, showExample, showAnswer, exampleStep, showOriginalHeading, highlightEnds }) {
+    const figure = node('figure', 'review-flag-road');
+    figure.toggleAttribute('data-example', showExample);
+    figure.toggleAttribute('data-complete', showAnswer);
+
+    function road(distance, step, complete, mode) {
+      const track = node('div', 'flag-road-track');
+      const segments = distance / step;
+      const practiceExample = mode === 'segments' || mode === 'flags';
+      const marks = complete ? Array.from({ length: segments + 1 }, (_, index) => index * step) : [0, step, distance];
+      track.setAttribute('role', 'img');
+      track.setAttribute('aria-label', practiceExample ? `旗位在 ${marks.join('、')} 米处，相邻旗位之间是一段。` :
+        `从 0 米到 ${distance} 米，每隔 ${step} 米插旗，两端都插` +
+        (complete ? `，共 ${segments} 段、${segments + 1} 面旗` : '，中间部分旗位省略'));
+      const line = node('div', 'flag-road-line');
+      if (complete) {
+        for (let index = 0; index < segments; index++) {
+          const segment = node('span', 'flag-road-segment');
+          if (mode === 'example' || mode === 'flags') {
+            segment.append(node('span', 'flag-road-segment-label', `第 ${index + 1} 段`));
+          }
+          line.append(segment);
+        }
+      } else {
+        line.append(node('span', 'flag-road-stroke'), node('span', 'flag-road-omitted', '…'), node('span', 'flag-road-stroke'));
+      }
+      track.append(line);
+      for (const mark of marks) {
+        const position = node('span', 'flag-road-position');
+        position.style.setProperty('--flag-road-position', `${100 * mark / distance}%`);
+        const point = node('span', 'flag-road-point');
+        point.toggleAttribute('data-highlight', mode === 'flags' || (mode === 'ends' && (mark === 0 || mark === distance)));
+        position.append(point);
+        if (mark <= step || mark === distance) {
+          position.append(node('span', 'flag-road-distance', mark === distance ? `${mark} 米` : String(mark)));
+        }
+        track.append(position);
+      }
+      return track;
+    }
+
+    if (exampleStep) {
+      const example = node('div', 'flag-road-example');
+      example.append(road(exampleStep.length, exampleStep.gap, true, exampleStep.stage));
+      if (exampleStep.hint) {
+        const hint = node('p', 'flag-road-explanation', exampleStep.hint);
+        hint.setAttribute('role', 'status');
+        example.append(hint);
+      }
+      figure.append(example);
+      return figure;
+    }
+    if (showExample) {
+      const example = node('div', 'flag-road-example');
+      example.append(node('p', 'flag-road-heading', '先看小例子'), road(2, 1, true, 'example'),
+        node('p', 'flag-road-explanation', '起点先插 1 面，每走完一段再插 1 面。2 段就有 3 面旗。'));
+      figure.append(example);
+    }
+    const original = node('div', 'flag-road-actual');
+    if (showExample || showOriginalHeading) original.append(node('p', 'flag-road-heading', '回到原题'));
+    original.append(road(length, gap, showAnswer, highlightEnds ? 'ends' : undefined));
+    figure.append(original);
+    return figure;
+  }
+
+  function renderPeriodFlags({ redEvery, blueEvery, positions, complete }) {
+    const figure = node('figure', 'review-period-flags');
+    figure.toggleAttribute('data-complete', complete);
+    function flag(color) {
+      const icon = node('span', 'review-period-flag');
+      icon.dataset.color = color;
+      icon.setAttribute('aria-hidden', 'true');
+      return icon;
+    }
+    const legend = node('figcaption', 'review-period-legend');
+    for (const [color, label, interval] of [['red', '红旗', redEvery], ['blue', '蓝旗', blueEvery]]) {
+      const entry = node('span');
+      entry.append(flag(color), node('span', '', `${label}每隔 ${interval} 个位置`));
+      legend.append(entry);
+    }
+    const queue = node('ol', 'review-flag-queue');
+    queue.setAttribute('role', 'list');
+    queue.setAttribute('aria-label', '排队顺序');
+    for (const { number, red, blue } of positions) {
+      const item = node('li');
+      const position = node('span', 'review-flag-position');
+      const names = [red && '红旗', blue && '蓝旗'].filter(Boolean);
+      position.setAttribute('role', 'img');
+      position.setAttribute('aria-label', [`第 ${number} 人`, ...names].join('，'));
+      const flags = node('span', 'review-flag-pair');
+      if (red) flags.append(flag('red'));
+      if (blue) flags.append(flag('blue'));
+      position.append(flags, node('span', 'review-flag-number', String(number)));
+      item.append(position);
+      queue.append(item);
+    }
+    figure.append(legend, queue);
+    return figure;
+  }
+
+  function renderQueueComparison({ orders, comparison, duration }) {
+    const figure = node('figure', 'review-queue');
+    const minimum = Math.min(...orders.map(order => order.total));
+    figure.append(node('figcaption', '', '虚线是等待，实线是自己做。只加等待的时间。'));
+
+    function chart(heading, { order, waits, total }) {
+      const section = node('section', 'review-queue-chart');
+      const header = node('header', 'review-queue-chart-header');
+      const title = node('p', 'review-queue-title', heading);
+      const sequence = node('p', 'review-queue-sequence', `${order.map(person => person.duration).join(' → ')} 分钟`);
+      header.append(title, sequence);
+      const finishHeading = node('p', 'review-queue-finish-heading', '做完时（分钟）');
+      finishHeading.setAttribute('aria-hidden', 'true');
+      const rows = node('ol', 'review-queue-rows');
+      order.forEach((person, index) => {
+        const row = node('li', 'review-queue-row');
+        const caption = node('span', 'review-queue-person', `第 ${index + 1} 人`);
+        const track = node('span', 'review-queue-track');
+        const finish = waits[index] + person.duration;
+        track.setAttribute('aria-label', `先等 ${waits[index]} 分钟，自己做 ${person.duration} 分钟，第 ${finish} 分钟做完`);
+        track.setAttribute('role', 'img');
+        for (const segment of order.slice(0, index + 1)) {
+          const bar = node('span', 'review-queue-segment');
+          bar.textContent = segment.duration;
+          bar.style.inlineSize = `${100 * segment.duration / duration}%`;
+          bar.dataset.person = segment.index;
+          bar.dataset.phase = segment === person ? 'working' : 'waiting';
+          track.append(bar);
+        }
+        const finishValue = node('span', 'review-queue-finish');
+        finishValue.textContent = finish;
+        finishValue.setAttribute('aria-hidden', 'true');
+        row.append(caption, track, finishValue);
+        rows.append(row);
+      });
+      const result = node('p', 'review-queue-total', `总等待 ${waits.join(' ＋ ')} ＝ ${total} 分钟${total === minimum ? '（最少）' : ''}`);
+      section.append(header, finishHeading, rows, result);
+      return section;
+    }
+
+    const pager = node('div', 'review-queue-pager');
+    pager.setAttribute('role', 'group');
+    pager.setAttribute('aria-label', '切换对照排法');
+    const previous = node('button', 'secondary', '上一种');
+    const next = node('button', 'secondary', '下一种');
+    const position = node('span', 'review-queue-position');
+    const alternate = node('div', 'review-queue-comparison');
+    alternate.id = 'review-queue-comparison';
+    alternate.setAttribute('aria-live', 'polite');
+    let current = comparison;
+    const drawComparison = () => {
+      position.textContent = `${current + 1} / ${orders.length}`;
+      position.setAttribute('aria-label', `第 ${current + 1} 种，共 ${orders.length} 种`);
+      alternate.replaceChildren(chart('对照排法', orders[current]));
+      window.PinyinAid.annotate(alternate);
+    };
+    function turnPage(offset) {
+      current = (current + offset + orders.length) % orders.length;
+      drawComparison();
+    }
+    for (const button of [previous, next]) {
+      button.type = 'button';
+      button.setAttribute('aria-controls', alternate.id);
+    }
+    previous.addEventListener('click', () => turnPage(-1));
+    next.addEventListener('click', () => turnPage(1));
+    pager.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      turnPage(event.key === 'ArrowLeft' ? -1 : 1);
+    });
+    pager.append(previous, position, next);
+    drawComparison();
+    figure.append(chart('题目顺序', orders[0]), pager, alternate);
+    return figure;
+  }
+
+  function renderLabelBoxes({ labels, things, sourceBox, branches }) {
+    const figure = node('figure', 'review-label-boxes');
+    figure.dataset.labelStage = branches?.[0].contents ? 'explained' : branches ? 'outcomes' : 'labels';
+    const boxes = node('ol', 'review-label-row');
+    labels.forEach((label, index) => {
+      const box = node('li', 'review-label-box');
+      box.toggleAttribute('data-source', index === sourceBox);
+      box.append(node('span', 'review-label-number', `${index + 1} 号盒`), node('span', 'review-label-tag', label));
+      boxes.append(box);
+    });
+    figure.append(boxes);
+    if (!branches) return figure;
+
+    const root = node('p', 'review-label-root', `从 ${sourceBox + 1} 号盒里摸一次`);
+    const tree = node('ul', 'review-label-branches');
+    const symbols = { 苹果: '🍎', 梨: '🍐', 红球: '●', 蓝球: '◆' };
+    function pictures(contents) {
+      const icons = node('span', 'review-label-icons');
+      for (const item of contents === '混合' ? things : [contents]) {
+        const icon = node('span', '', symbols[item]);
+        if (item === '红球' || item === '蓝球') icon.dataset.ball = item === '红球' ? 'red' : 'blue';
+        icons.append(icon);
+      }
+      icons.setAttribute('aria-hidden', 'true');
+      return icons;
+    }
+    for (const { picked, contents } of branches) {
+      const branch = node('li', 'review-label-branch');
+      const condition = node('p', 'review-label-condition');
+      condition.append(pictures(picked), node('span', '', `摸到${picked}`));
+      branch.append(condition);
+      if (contents) {
+        const result = node('ol', 'review-label-result');
+        contents.forEach((value, index) => {
+          const item = node('li', 'review-label-outcome');
+          item.append(node('span', '', `${index + 1} 号`), pictures(value),
+            node('span', '', value === '混合' ? '混合' : `全是${value}`));
+          result.append(item);
+        });
+        branch.append(result);
+      }
+      tree.append(branch);
+    }
+    figure.append(root, tree);
+    return figure;
+  }
+
   function render(placeholder, diagram) {
     if (!diagram) return;
+    if (diagram.kind === 'review-flag-road') {
+      placeholder.replaceChildren(renderFlagRoad(diagram));
+      window.PinyinAid.annotate(placeholder);
+      return;
+    }
+    if (diagram.kind === 'block-classification') {
+      placeholder.replaceChildren(renderBlockClassification(diagram));
+      window.PinyinAid.annotate(placeholder);
+      return;
+    }
+    if (diagram.kind === 'review-period-flags') {
+      placeholder.replaceChildren(renderPeriodFlags(diagram));
+      window.PinyinAid.annotate(placeholder);
+      return;
+    }
+    if (diagram.kind === 'review-queue') {
+      placeholder.replaceChildren(renderQueueComparison(diagram));
+      window.PinyinAid.annotate(placeholder);
+      return;
+    }
+    if (diagram.kind === 'review-label-boxes') {
+      placeholder.replaceChildren(renderLabelBoxes(diagram));
+      window.PinyinAid.annotate(placeholder);
+      return;
+    }
     if (diagram.kind === 'rope-ruler') {
       placeholder.innerHTML = window.MathLengthDiagrams.render(diagram);
       window.PinyinAid.annotate(placeholder);
@@ -621,6 +1096,7 @@
     const label = typeof figure.label === 'function' ? figure.label(diagram) : figure.label;
     const canvas = document.createElement('canvas');
     canvas.className = diagram.kind === 'clock' ? 'diagram face' : 'diagram';
+    canvas.classList.toggle('cake-overview', diagram.kind === 'review-cake');
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', label);
     [canvas.width, canvas.height] = size.map(value => value * 2);
@@ -640,5 +1116,5 @@
     placeholder.replaceChildren(canvas);
   }
 
-  window.MathAssessmentDiagrams = Object.freeze({ render });
+  window.MathAssessmentDiagrams = Object.freeze({ render, drawOption });
 })();

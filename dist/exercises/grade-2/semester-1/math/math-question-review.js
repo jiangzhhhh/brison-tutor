@@ -15,12 +15,15 @@
   const rectangleVersion = 8;
   const allocationVersion = 9;
   const ageVersion = 10;
+  const flagRoadVersion = 11;
   const isAnimalQuestion = question => question?.form === 'two-and-four-legs';
   const isRectangleQuestion = question => question?.form === 'rectangles-on-grid';
   const isAgeQuestion = question => question?.form === 'age-difference' && question.parameters?.length === 3;
   const isAgeTrial = trial => trial.version === ageVersion;
+  const isFlagRoadQuestion = question => question?.typeId === 'intervals' && ['flags', 'flags-from-distance'].includes(question.form);
+  const isFlagRoadTrial = trial => trial.version === flagRoadVersion;
   const isDifferenceTrial = trial => trial.version === difference.version;
-  const isGuidedTrial = trial => [guidedVersion, rectangleVersion, allocationVersion].includes(trial.version);
+  const isGuidedTrial = trial => [guidedVersion, rectangleVersion, allocationVersion, flagRoadVersion].includes(trial.version);
   const isTreeTrial = trial => trial.version === version || trial.version === animalVersion || isGuidedTrial(trial);
   const guidesOriginal = trial => isDifferenceTrial(trial) || isGuidedTrial(trial);
   const empty = () => ({ current: null, history: [] });
@@ -42,7 +45,8 @@
   function startForQuestion(questionId, original, now = new Date().toISOString(), trigger) {
     const question = bank.getQuestion(questionId);
     const reviewVersion = isAgeQuestion(question) ? ageVersion : difference.supports(question) ? difference.version : isAnimalQuestion(question) ? animalVersion :
-      isRectangleQuestion(question) ? rectangleVersion : guidance.allocationFor(question) ? allocationVersion : guidedVersion;
+      isRectangleQuestion(question) ? rectangleVersion : guidance.allocationFor(question) ? allocationVersion :
+        isFlagRoadQuestion(question) ? flagRoadVersion : guidedVersion;
     return { version: reviewVersion, questionId, original: [...original],
       startedAt: now, finishedAt: null, current: null, attempts: [], finding: null,
       ...(trigger === 'help' ? { trigger } : {}) };
@@ -55,6 +59,7 @@
     const legacy = isDifferenceTrial(trial) ? [] : probes.steps(question, Math.min(trial.version, 3));
     const steps = isDifferenceTrial(trial) ? difference.steps(question) :
       isTreeTrial(trial) ? tree.build(question, legacy, trial.version === animalVersion) : legacy;
+    if (isFlagRoadTrial(trial)) steps.unshift(...guidance.flagRoadExampleSteps());
     const retry = question.fields.filter((field, index) => trial.trigger === 'help' || !fieldCorrect(field, trial.original[index]));
     if (steps.at(-1)?.id !== 'retry') {
       steps.push({ id: 'retry', title: '再答原题', prompt: '看上面的原题，再答这一问。', fields: retry });
@@ -81,6 +86,7 @@
     }
     for (const attempt of trial.attempts) {
       const step = steps.find(step => step.id === attempt.stepId);
+      if (step.flagRoadExample) continue;
       const corrected = attempt.correct.every(Boolean);
       if (!corrected && (step.id !== 'retry' || step.wrongFinding)) {
         return { code: step.wrongFinding ?? step.id, label: step.title, status: 'observed', stepId: step.id };
@@ -94,7 +100,7 @@
   function available(trial) {
     if (trial.current || evaluate(trial)) return [];
     const steps = stepsFor(trial);
-    if (isAgeTrial(trial)) {
+    if (isAgeTrial(trial) || isFlagRoadTrial(trial)) {
       const passed = new Set(trial.attempts.filter(attempt => attempt.correct.every(Boolean)).map(attempt => attempt.stepId));
       return steps.filter(step => !passed.has(step.id)).slice(0, 1);
     }
@@ -156,6 +162,7 @@
     if (!question || ![1, 3, version, guidedVersion, ...(question.flagGroups ? [2] : []),
       ...(isRectangleQuestion(question) ? [rectangleVersion] : []),
       ...(isAgeQuestion(question) ? [ageVersion] : []),
+      ...(isFlagRoadQuestion(question) ? [flagRoadVersion] : []),
       ...(guidance.allocationFor(question) ? [allocationVersion] : []),
       ...(isAnimalQuestion(question) ? [animalVersion] : []), ...(difference.supports(question) ? [difference.version] : [])]
       .includes(trial.version) || question.scenario ||
@@ -258,5 +265,6 @@
   }
 
   return Object.freeze({ empty, questionFor, startForQuestion, stepsFor, evaluate, available, select, update, complete, finish,
-    requestContext, validData, coachingFor, diagnosticStep, walkthroughFrame, moveWalkthrough, isAgeTrial, registeredTypes: tree.registeredTypes });
+    requestContext, validData, coachingFor, diagnosticStep, walkthroughFrame, moveWalkthrough, isAgeTrial, isFlagRoadTrial,
+    registeredTypes: tree.registeredTypes });
 });

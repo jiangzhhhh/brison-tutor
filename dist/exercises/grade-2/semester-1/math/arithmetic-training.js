@@ -1,11 +1,11 @@
 (() => {
   'use strict';
 
-  const { tracks, categories, questions, example } = window.ArithmeticBank;
+  const { tracks, categories, questions, example, previousQuestions } = window.ArithmeticBank;
   const v1Key = 'brison-tutor:progress:arithmetic-foundations:v1';
   const v2Key = 'brison-tutor:progress:arithmetic-foundations:v2';
   const mixed = 'mixed';
-  const byId = new Map([...questions, example].map(question => [question.id, question]));
+  const byId = new Map([...questions, ...previousQuestions, example].map(question => [question.id, question]));
   const byCategory = new Map(categories.map(category => [category.id, category]));
   const trackCategories = new Map(tracks.map(track => [track.id, categories.filter(category => category.track === track.id)]));
   trackCategories.set(mixed, categories);
@@ -226,9 +226,34 @@
     delete round.pending;
   }
 
+  function replacementFor(round) {
+    const previous = previousQuestions.find(question => question.id === round?.questionId);
+    if (previous && !round.draft && round.attempts?.at(-1)?.questionId !== round.questionId) {
+      return byId.get(`${previous.id}-table`);
+    }
+  }
+
+  function refreshUnanswered(data) {
+    if (data.round) {
+      const replacement = replacementFor(data.round);
+      if (!replacement) return false;
+      setQuestion(data.round, replacement);
+      return true;
+    }
+    const practice = data.practice;
+    const replacement = practice && replacementFor(practice.questions[practice.questionId]);
+    if (!replacement) return false;
+    practice.questions[replacement.id] ??= newClassifiedQuestion(replacement);
+    practice.questionId = replacement.id;
+    return true;
+  }
+
   function advance(round, random = Math.random) {
     if (round.completedAt !== null || !currentResult(round)) return false;
     if (round.pending && round.questionId !== example.id) {
+      // 旧版合并进度有可能还带了一道未开始的题。
+      const replacement = replacementFor(round.pending);
+      if (replacement) setQuestion(round.pending, replacement);
       resumePending(round);
     } else {
       setQuestion(round, draw(round, random), random);
@@ -462,6 +487,6 @@
     emptyData, emptyClassifiedData, validClassifiedData, classifiedQuestion, openClassifiedQuestion,
     closeClassifiedQuestion, retryClassifiedQuestion, submitClassified: recordAnswer,
     complete, grade, streaks, mastered, current, currentResult, start, advance, submit, summarize, validData,
-    stepIndex, confirmStep, v1Key, v2Key, migrate
+    stepIndex, confirmStep, v1Key, v2Key, migrate, refreshUnanswered
   };
 })();

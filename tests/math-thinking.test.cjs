@@ -6,9 +6,11 @@ const { runInNewContext } = require('node:vm');
 
 const folder = join(__dirname, '../dist/exercises/grade-2/semester-1/math');
 const window = {};
+runInNewContext(readFileSync(join(folder, 'math-practice-constraints.js'), 'utf8'), { window });
 runInNewContext(readFileSync(join(folder, 'math-thinking-bank.js'), 'utf8'), { window });
 const groups = window.MathThinkingBank;
 const previousGroups = window.MathThinkingBankV1;
+const expandedGroups = window.MathThinkingBankV2;
 const questions = new Map(groups.flatMap(group => group.questions.map(question => [question.id, question])));
 const { createStreak, createUpgradedStreak, validWork } = require(join(folder, 'math-thinking-model.js'));
 
@@ -20,7 +22,7 @@ test('15 类都有例题和十道变式，旧题保持原样，题目 ID 和分�
   assert.equal(previousGroups.length, groups.length);
   assert.ok(previousGroups.every(group => group.questions.length === 4));
   for (const previous of previousGroups) {
-    const expanded = groups.find(group => group.id === previous.id);
+    const expanded = expandedGroups.find(group => group.id === previous.id);
     assert.deepEqual(expanded.questions.slice(0, previous.questions.length), previous.questions);
   }
   for (const group of groups) {
@@ -39,13 +41,14 @@ test('15 类都有例题和十道变式，旧题保持原样，题目 ID 和分�
 
 test('旧闯关允许保留合法的重复抽题，换新一轮后才扩充抽题范围', () => {
   const legacy = createStreak(previousGroups);
-  const expanded = createUpgradedStreak(groups, previousGroups, '1.1');
+  const expanded = createUpgradedStreak(expandedGroups, previousGroups, '1.1');
   const first = () => 0;
   const last = () => 0.999;
   let { round } = legacy.start({ round: null, history: [] }, 10, first);
 
   function finish(engine, current, wrongSteps = []) {
-    const work = { confirmed: questions.get(current.questionId).steps.length, draft: {}, wrongSteps };
+    const question = expandedGroups.flatMap(group => group.questions).find(item => item.id === current.questionId);
+    const work = { confirmed: question.steps.length, draft: {}, wrongSteps };
     return engine.commit({ ...current, work }, 20);
   }
 
@@ -75,6 +78,25 @@ test('选择题的草稿可恢复，并拒绝越界选项', () => {
   assert.equal(validWork(state, steps), true);
   assert.equal(validWork({ ...state, draft: { 0: '3' } }, steps), false);
   assert.equal(validWork({ ...state, draft: { 0: '02' } }, steps), false);
+});
+
+test('数学思维旧闯关继续使用原题和记录，下一题遵守二上除法约束', () => {
+  const legacy = createStreak(expandedGroups);
+  const upgraded = createUpgradedStreak(groups, previousGroups, '1.2', { previousBankVersion: '1.1', expandedGroups });
+  const ageGroup = (groups.findIndex(group => group.id === 'age') + .5) / groups.length;
+  const draws = [ageGroup, 0];
+  const { round } = legacy.start({ round: null, history: [] }, 10, () => draws.shift());
+  assert.equal(round.questionId, 'age-double');
+  round.bankVersion = '1.1';
+  round.work = { confirmed: 3, draft: {}, wrongSteps: [1] };
+  const submitted = upgraded.commit(round, 20);
+  assert.ok(upgraded.validData({ round: submitted, history: [] }));
+  assert.equal(submitted.results[0].questionId, 'age-double');
+  draws.push(ageGroup, 0);
+  const next = upgraded.advance(submitted, () => draws.shift());
+  assert.ok(upgraded.validData({ round: next, history: [] }));
+  assert.match(next.questionId, /^age-.+-table$/);
+  assert.ok(window.MathPracticeConstraints.allowsQuestion(questions.get(next.questionId)));
 });
 
 test('随机闯关只抽变式，每类连续答对两道不同题后通关', () => {

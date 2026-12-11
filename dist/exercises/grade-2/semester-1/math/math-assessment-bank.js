@@ -1,9 +1,9 @@
 /* 题型出处见 materials/grade-2/semester-1/math/math-assessment/README.md。 */
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./math-seating-scenario.js'), require('./math-assessment-variants.js'));
-  } else root.MathAssessmentBank = factory(root.MathSeatingScenario, root.MathAssessmentVariants);
-})(globalThis, (seating, variants) => {
+    module.exports = factory(require('./math-seating-scenario.js'), require('./math-assessment-variants.js'), require('./math-practice-constraints.js'));
+  } else root.MathAssessmentBank = factory(root.MathSeatingScenario, root.MathAssessmentVariants, root.MathPracticeConstraints);
+})(globalThis, (seating, variants, constraints) => {
   'use strict';
 
   const calculations = '计算';
@@ -487,7 +487,8 @@
     return formIndex.get(question.typeId)?.get(scene?.form === 'shortage' ? 'seating-shortage' : question.form);
   }
 
-  return Object.freeze({ bankVersion: '1.2', previousBankVersion: '1.1', types: typeList, streamTypes,
+  return Object.freeze({ bankVersion: '1.3', previousBankVersions: ['1.2', '1.1'], types: typeList, streamTypes,
     formsFor: typeId => formList.get(typeId) ?? [], describeForm, seating, variants,
+    allowsQuestion: constraints.allowsQuestion,
     getQuestion: id => questions.get(id) ?? seating.read(id) ?? variants.getQuestion(id) });
 });

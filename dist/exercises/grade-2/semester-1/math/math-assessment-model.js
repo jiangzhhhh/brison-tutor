@@ -71,7 +71,8 @@
   const emptyAnswers = question => question.fields.map(() => '');
   const isFilled = raw => typeof raw === 'string' && raw.trim() !== '';
   const validMode = mode => Object.hasOwn(modes, mode);
-  const knownBankVersion = version => version === bank.bankVersion || version === bank.previousBankVersion;
+  const knownBankVersion = version => version === bank.bankVersion || bank.previousBankVersions.includes(version);
+  const canDraw = id => bank.allowsQuestion(bank.getQuestion(id));
 
   function answerMatches(field, raw) {
     const normalized = raw.trim().normalize('NFKC');
@@ -290,7 +291,7 @@
     const missing = count - generated.length;
     if (!missing) return generated;
     const used = new Set([...exclude, ...generated]);
-    const available = ids.filter(id => !used.has(id) && Boolean(bank.getQuestion(id).transfer) === transfer);
+    const available = ids.filter(id => !used.has(id) && canDraw(id) && Boolean(bank.getQuestion(id).transfer) === transfer);
     return [...generated, ...chooseQuestions(available, Math.min(missing, available.length), lastSeen, random, transfer)];
   }
 
@@ -367,6 +368,22 @@
   const carriedCounts = round => adaptiveTypeCounts(round.questionIds.slice(0, round.adaptive.carried ?? 0));
   const adaptiveFixedLength = round => Math.max(round.adaptive.carried ?? 0,
     round.current + Number(round.current < round.questionIds.length));
+
+  function refreshBuffer(round) {
+    const id = round.questionIds[round.current];
+    const replaceCurrent = id && !canDraw(id) && !round.answers[id]?.some(isFilled) && round.current >= (round.adaptive.carried ?? 0);
+    const fixed = replaceCurrent ? round.current : adaptiveFixedLength(round);
+    const buffer = round.questionIds.slice(fixed);
+    const eligible = buffer.filter(canDraw);
+    if (eligible.length === buffer.length) return false;
+    if (replaceCurrent) {
+      delete round.answers[id];
+      if (round.activity) delete round.activity[id];
+    }
+    round.questionIds.splice(fixed, Infinity, ...eligible);
+    round.adaptive.reviewed = Math.min(round.adaptive.reviewed, round.current - 1);
+    return true;
+  }
 
   function adaptiveLimitFor(round) {
     if (round.blueprint === legacyAdaptiveBlueprint) return legacyAdaptiveLimit;
@@ -450,12 +467,13 @@
     const locked = protectedCoverage ? adaptiveTypeCounts(round.questionIds.slice(0, fixed)) : new Map();
     const currentType = current && bank.getQuestion(current).typeId;
     const eligible = typeId => !protectedCoverage || (typeId !== currentType && (locked.get(typeId) ?? 0) < 2);
-    const buffer = round.questionIds.slice(fixed).filter(id => eligible(bank.getQuestion(id).typeId));
+    const buffer = round.questionIds.slice(fixed).filter(id => canDraw(id) && eligible(bank.getQuestion(id).typeId));
     const used = new Set(round.questionIds);
     const evidence = adaptiveEvidence(round);
     const latestInStream = streaming ? new Map(evidence.map(item => [bank.getQuestion(item.id).typeId, item.status])) : null;
     const forms = streaming ? confirmedForms(history, evidence) : null;
     const shown = streaming ? round.questionIds.map(bank.getQuestion) : null;
+    const deferred = round.deferred?.map(bank.getQuestion) ?? [];
     const practiceQuestions = topic && [
       ...history.filter(batch => batch.adaptive?.topic === topic.id)
         .flatMap(batch => batch.questionIds.slice(0, batch.current).map(bank.getQuestion)),
@@ -493,7 +511,7 @@
     const previous = bank.getQuestion(last);
     const choices = types.filter(type => eligible(type.id)).flatMap(type => {
       if (streaming) {
-        const excluded = topic && !shown.length && previous ? [previous] : shown;
+        const excluded = topic && !shown.length && previous ? [previous, ...deferred] : [...shown, ...deferred];
         return streamChoices(type, { counts: forms, practiceVisits, retests, topic,
           seen: [...byType[type.id].lastSeen.keys()].map(bank.getQuestion),
           exclude: excluded.filter(question => question.typeId === type.id), diagnostic, random, purposes });
@@ -505,7 +523,7 @@
         for (const choice of selected) purposes.set(choice.id, choice.purpose);
         if (selected.length) return selected.map(choice => choice.id);
       }
-      const available = type.ids.filter(id => !used.has(id));
+      const available = type.ids.filter(id => !used.has(id) && canDraw(id));
       const selected = [];
       for (const transfer of [false, true]) {
         const ids = available.filter(id => Boolean(bank.getQuestion(id).transfer) === transfer);
@@ -731,9 +749,10 @@
       if (!topicFor(round) || !round.current || round.current !== round.questionIds.length ||
           adaptiveRequest(round, state.history, { seatTrials: state.seatReview?.history, ...options }).candidates.length) return false;
     }
-    function segment(ids, start, finishedAt, current, adaptive) {
-      const retain = entries => Object.fromEntries(ids.filter(id => Object.hasOwn(entries, id)).map(id => [id, entries[id]]));
-      return { ...round, startedAt: start, finishedAt, current, questionIds: ids, answers: retain(round.answers),
+    function segment(ids, start, finishedAt, current, adaptive, deferred) {
+      const retained = ids.concat(deferred ?? []);
+      const retain = entries => Object.fromEntries(retained.filter(id => Object.hasOwn(entries, id)).map(id => [id, entries[id]]));
+      return { ...round, startedAt: start, finishedAt, current, questionIds: ids, deferred, answers: retain(round.answers),
         activity: round.activity && retain(round.activity), adaptive };
     }
     const carried = round.adaptive.carried ?? 0;
@@ -746,7 +765,7 @@
       carried: Math.max(0, carried - round.current) || undefined, reviewed: -1, stop: null, summary: null,
       source: round.adaptive.source, advice: round.adaptive.advice,
       ...(topicFor(round) ? { topic: round.adaptive.topic } : {})
-    });
+    }, round.deferred);
     return true;
   }
 
@@ -807,7 +826,7 @@
   function scheduleReviewRetest(state, trial, { random = Math.random } = {}) {
     const round = state.draft;
     if (!isStream(round) || pendingReview(round) || round.questionIds[round.current - 1] !== trial.questionId ||
-        adaptiveFixedLength(round) > round.current + 1 ||
+        (round.adaptive.carried ?? 0) > round.current ||
         round.questionIds.slice(round.current).some(id => Object.hasOwn(round.answers, id))) return false;
     const previous = bank.getQuestion(trial.questionId);
     const variant = bank.describeForm(previous);
@@ -815,7 +834,7 @@
       ...round.questionIds.slice(0, round.current)].slice(1 - streamTypeWindow);
     if (!variant || recent.filter(id => bank.getQuestion(id).typeId === previous.typeId).length >= practiceTypeLimit(topicFor(round))) return false;
     const seen = state.history.flatMap(batch => batch.questionIds.map(bank.getQuestion));
-    const exclude = round.questionIds.slice(0, round.current).map(bank.getQuestion);
+    const exclude = round.questionIds.slice(0, round.current).concat(round.deferred ?? []).map(bank.getQuestion);
     const next = generateForm(previous.typeId, variant, { random, previous, seen, exclude });
     if (!next) return false;
     round.questionIds.splice(round.current, Infinity, next.id);
@@ -873,7 +892,7 @@
     if (hasCurrent && !(isStream(round) && options?.repairBuffer && !topicFor(round))) return false;
     const request = adaptiveRequest(round, history, options);
     const ids = hasCurrent ? spaceStreamQuestions({ ...request, slots: request.buffer.length }, request.buffer) : fallbackAdaptiveIds(request);
-    if (hasCurrent && ids.length === request.buffer.length && ids.every((id, index) => id === request.buffer[index])) return false;
+    if (ids.length === request.buffer.length && ids.every((id, index) => id === request.buffer[index])) return false;
     round.questionIds.splice(adaptiveFixedLength(round), Infinity, ...ids);
     if (isStream(round)) round.bankVersion = bank.bankVersion;
     round.adaptive.source = 'local';
@@ -970,6 +989,20 @@
     return true;
   }
 
+  function deferQuestion(round) {
+    if (!isStream(round) || pendingReview(round)) return false;
+    const id = round.questionIds[round.current];
+    if (!id) return false;
+    (round.deferred ??= []).push(id);
+    round.questionIds.splice(round.current, 1);
+    if (round.current < (round.adaptive.carried ?? 0)) {
+      const carried = round.adaptive.carried - 1;
+      round.adaptive.carried = carried || undefined;
+    }
+    round.adaptive.reviewed = round.current - 1;
+    return true;
+  }
+
   function requestReview(round) {
     if (!isStream(round) || pendingReview(round)) return false;
     const id = round.questionIds[round.current];
@@ -986,6 +1019,19 @@
     }
     round.answers[id] = blank;
     round.current++;
+    return true;
+  }
+
+  function returnFromHelp(round) {
+    if (!isStream(round)) return false;
+    const records = pendingReview(round);
+    const trial = records?.current;
+    const index = round.current - 1;
+    if (trial?.trigger !== 'help' || trial.questionId !== round.questionIds[index]) return false;
+    round.answers[trial.questionId] = records === round.adaptive.seatReview ? [trial.original] : [...trial.original];
+    records.current = null;
+    round.current = index;
+    round.adaptive.reviewed = Math.min(round.adaptive.reviewed, index);
     return true;
   }
 
@@ -1089,7 +1135,7 @@
     if ((!streaming && !protectedCoverage && round.blueprint !== legacyAdaptiveBlueprint) || !knownBankVersion(round.bankVersion) || !isRecord(adaptive)) return false;
     if (adaptive.topic !== undefined) {
       const topic = topicFor(round);
-      if (!streaming || !topic || questionIds.some(id => {
+      if (!streaming || !topic || questionIds.concat(round.deferred ?? []).some(id => {
         const question = bank.getQuestion(id);
         return !allowedPracticeType(topic, question.typeId) || !allowedForm(topic, bank.describeForm(question)?.form);
       })) return false;
@@ -1151,20 +1197,25 @@
   function validRound(round, completed) {
     if (!isRecord(round) || !validMode(round.mode) || !validTimestamp(round.startedAt)) return false;
     if (completed ? !validTimestamp(round.finishedAt) : round.finishedAt !== null) return false;
-    if (!Array.isArray(round.questionIds) || round.questionIds.length < 1 || round.questionIds.length > bank.types.length * 4 ||
-      new Set(round.questionIds).size !== round.questionIds.length || !round.questionIds.every(bank.getQuestion)) return false;
+    if (round.deferred !== undefined && (completed || !isStream(round) || !Array.isArray(round.deferred) ||
+        !round.deferred.length)) return false;
+    const carried = isStream(round) ? round.adaptive?.carried ?? 0 : 0;
+    if (!Array.isArray(round.questionIds) || round.questionIds.length > bank.types.length * 4 + carried) return false;
+    const ids = round.questionIds.concat(round.deferred ?? []);
+    const knownIds = new Set(ids);
+    if (!ids.length || knownIds.size !== ids.length || !ids.every(bank.getQuestion)) return false;
     const adaptive = round.mode === 'adaptive';
     if (!Number.isInteger(round.current) || round.current < 0 || round.current > round.questionIds.length ||
         (!adaptive && (round.current === round.questionIds.length || !validCoverage(round)))) return false;
-    if (!isRecord(round.answers) || Object.keys(round.answers).length > round.questionIds.length) return false;
+    if (!isRecord(round.answers) || Object.keys(round.answers).length > knownIds.size) return false;
     for (const [id, values] of Object.entries(round.answers)) {
-      if (!round.questionIds.includes(id) || !Array.isArray(values)) return false;
+      if (!knownIds.has(id) || !Array.isArray(values)) return false;
       const fields = bank.getQuestion(id).fields;
       if (values.length !== fields.length || !values.every((value, index) => validAnswer(fields[index], value))) return false;
     }
     if (adaptive && !validAdaptive(round, completed)) return false;
     if (round.activity !== undefined && (!isRecord(round.activity) ||
-        !Object.entries(round.activity).every(([id, row]) => round.questionIds.includes(id) &&
+        !Object.entries(round.activity).every(([id, row]) => knownIds.has(id) &&
           isRecord(row) && activityKeys.every(key => Number.isSafeInteger(row[key]) && row[key] >= 0)))) return false;
     if (round.probes !== undefined && (!completed || !isRecord(round.probes) ||
         !Object.entries(round.probes).every(([id, attempt]) => {
@@ -1198,8 +1249,8 @@
 
   return Object.freeze({ modes, labels, minimumMastery, adaptiveLimit, emptyState, emptyAnswers, grade, summarize,
     profile, plan, seatDiagnostic, startRound, promoteDraft, submit, validData, validTimestamp, validAnswer, recordActivity, recordProbe, probeStatus,
-    adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, refillAdaptive, confirmAdaptive, finishAdaptive,
+    adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, refreshBuffer, refillAdaptive, confirmAdaptive, finishAdaptive,
     isStream, startStream, switchPractice, practiceCatalog, practiceSections, practiceTopic, topicFor, archiveStream, practiceContext,
-    pendingReview, requestReview,
+    pendingReview, requestReview, returnFromHelp, deferQuestion,
     previousPractice, isReviewRetest, scheduleReviewRetest });
 });
