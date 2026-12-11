@@ -8,6 +8,7 @@ const { createServer } = require('node:http');
 const { tmpdir } = require('node:os');
 const { join, resolve, sep } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
+const { coverageHistory } = require('./math-sampling-helpers.cjs');
 
 const dist = resolve(__dirname, '../dist');
 const math = 'exercises/grade-2/semester-1/math';
@@ -154,17 +155,26 @@ async function startBrowser(t, { mockAgent = false } = {}) {
   await load('Page.navigate', { url });
 
   let seededRounds = 0;
-  async function seed(id, width, queued = [], { version = bank.bankVersion, answers = {}, exam = false } = {}) {
+  async function seed(id, width, queued = [], { version = bank.bankVersion, answers = {}, exam = false,
+    covered = false, preserveQueue = false } = {}) {
     errors.length = 0;
     await command('Emulation.setDeviceMetricsOverride', { width, height: 820, deviceScaleFactor: 1, mobile: width < 600 });
     const data = model.emptyState();
     if (id) {
       const startedAt = new Date(Date.parse(now) + ++seededRounds * 1000).toISOString();
+      if (covered) {
+        data.history.push(...coverageHistory(now));
+        // 保持五题周期完整，且让刚做过的题型与本次追问错开。
+        const recentTypes = new Set(['borrow', 'same-add-sub', 'mixed-add-sub', 'array', 'comparison', 'view']);
+        data.history.push(...coverageHistory(startedAt,
+          (type, form) => recentTypes.has(type.id) && bank.formsFor(type.id)[0] === form));
+      }
       data.draft = model.startStream(null, [], { now: startedAt, random: () => .61 });
       data.draft.questionIds = [id, ...queued];
       data.draft.bankVersion = version;
       data.draft.answers = answers;
       if (exam) data.draft.adaptive.exam = true;
+      if (preserveQueue) data.draft.adaptive.carried = data.draft.questionIds.length;
     }
     assert.ok(model.validData(data));
     const record = { exerciseId: 'math-assessment', schemaVersion: 1, bankVersion: version, updatedAt: now, data };
@@ -324,7 +334,7 @@ async function finishReview(browser, id, answer) {
 
 async function rectangles(browser, width) {
   const id = 'segments:param-v1:rectangles-on-grid:2-3';
-  await browser.seed(id, width);
+  await browser.seed(id, width, [], { covered: true });
   await submit(browser, ['6'], true);
   await until(browser, state => state.review?.current?.stepId === 'grid-cells', '没有进入最小长方形追问');
   await submit(browser, ['0']);
@@ -356,7 +366,7 @@ async function rectangles(browser, width) {
 
 async function tables(browser, width, capacity = 5) {
   const id = `minimum-needed:param-v1:add-capacity:${capacity}-2-${capacity + 2}-1`;
-  await browser.seed(id, width);
+  await browser.seed(id, width, [], { covered: true });
   await submit(browser, ['1'], true);
   await until(browser, state => state.review?.current?.stepId === 'round-up', '没有追问余下的人是否需要另一张桌');
   await submit(browser, ['不要']);
@@ -454,9 +464,14 @@ test('综合练习由本地出题，Agent 仍可生成学习总结和追问引�
     }), '没有显示 Agent 生成的学习总结');
     await click(browser, '#assessment a.primary.route-link');
     await until(browser, item => item.id === local && item.original, '没有从学习情况恢复本地题');
+    await browser.reload();
+    await until(browser, item => item.id === local && item.original, '刷新后没有恢复已展示的题');
     assert.equal(await recommendationCount(), 0);
     const events = (await state()).practiceJournal.events;
-    assert.ok(events.some(event => event.action === 'question' && event.question === local && event.details.source === 'local'));
+    const exposures = events.filter(event => event.action === 'question' && event.question === local);
+    assert.equal(exposures.length, 1, '跳过后撤销并刷新只计一次曝光');
+    assert.equal(exposures[0].details.source, 'local');
+    assert.ok(!events.some(event => event.action === 'answer' && event.question === local));
     assert.ok(events.some(event => event.action === 'answer' && event.question === first && event.details.correct));
     assert.ok(events.some(event => event.action === 'skip' && event.question === local));
     assert.ok(events.some(event => event.action === 'undoSkip' && event.question === local));
@@ -713,6 +728,39 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   await t.test('算式选项和数字框同排对齐，窄屏换行', () => alignedMixedFields(browser));
   await t.test('加减法提示用竖式对齐数位并将运算符放在左侧', () => verticalCalculations(browser));
   await t.test('题卡误跳后可以回到上一题，两题草稿都能刷新恢复', () => deferredPractice(browser));
+  await t.test('第 5 道保留随机位，跳过、撤销并刷新后同一曝光只记一次', () => randomExposure(browser));
+  await t.test('学习情况在问法旁显示语义状态和无提示作答次数', async () => {
+    const id = 'ruler:param-v1:offset-mark:3-9';
+    const question = bank.getQuestion(id);
+    await browser.seed(id, 320);
+    await submit(browser, question.fields.map(field => String(field.expected)), true);
+    await until(browser, item => item.id !== id && item.confirmed === 1, '没有保存无提示作答');
+    await click(browser, '#learning-status-link');
+    const display = () => browser.evaluate(({ typeTitle, formTitle }) => {
+      const text = node => {
+        const clone = node.cloneNode(true);
+        clone.querySelectorAll('rt, rp').forEach(item => item.remove());
+        return clone.textContent.trim();
+      };
+      const heading = [...document.querySelectorAll('details[data-group] > ul > li > h3')].find(node => text(node) === typeTitle);
+      if (!heading) return null;
+      const typeRow = heading.parentElement;
+      typeRow.closest('details[data-group]').open = true;
+      const forms = typeRow.querySelector('.variant-distribution');
+      forms.open = true;
+      const formRow = [...forms.querySelectorAll('li > p')].find(node => text(node) === formTitle)?.parentElement;
+      return { type: text(typeRow.querySelector('small')), form: text(formRow.querySelector('small')),
+        overflow: document.documentElement.scrollWidth > innerWidth };
+    }, { typeTitle: bank.streamTypes.find(type => type.id === question.typeId).title, formTitle: bank.describeForm(question).label });
+    const evidence = await waitFor(display, '没有显示题型和问法的掌握状态');
+    assert.match(evidence.type, /问法待补.*无提示答对 1 \/ 1/);
+    assert.match(evidence.form, /样本较少.*曝光 1 次.*无提示答对 1 \/ 1/);
+    assert.equal(evidence.overflow, false);
+    await browser.reload();
+    assert.deepEqual(await waitFor(display, '刷新后没有恢复掌握状态'), evidence);
+    await click(browser, '#assessment a.primary.route-link');
+    await until(browser, item => item.original && item.id !== id, '没有从学习情况续练');
+  });
   await t.test('错题复测后连续跳过，刷新后仍会轮换题型', () => skipReviewRetests(browser));
   await t.test('题名和出处用浮层显示，开关和切题不挤压题卡', () => questionNameTip(browser));
   await t.test('窄屏切蛋糕用三张图区分切法，刷新保留点选并按原值判分', () => cakePictures(browser));
@@ -763,9 +811,33 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   await t.test('看图列式完整显示运算符下拉文字并恢复所选符号', () => equationOperator(browser));
 });
 
+async function randomExposure(browser) {
+  await browser.seed(null, 320);
+  let current = await until(browser, item => item.original && item.valid, '没有开始新的综合练习');
+  const ids = [current.id];
+  for (let index = 0; index < 5; index++) {
+    const previous = current.id;
+    await click(browser, '[data-action="defer-question"]');
+    current = await until(browser, item => item.original && item.id !== previous && item.deferred?.length === index + 1,
+      '跳过后没有继续出题');
+    ids.push(current.id);
+  }
+  const randomized = ids[4];
+  await click(browser, '[data-action="undo-skip"]');
+  await until(browser, item => item.original && item.id === randomized, '没有恢复被跳过的随机题');
+  await browser.reload();
+  await until(browser, item => item.original && item.id === randomized && item.valid, '刷新后没有保留随机题');
+  const events = await browser.evaluate(key => navigator.locks.request(key, { mode: 'shared' }, () =>
+    JSON.parse(localStorage.getItem(key)).data.practiceJournal.events), key);
+  const exposures = events.filter(event => event.action === 'question');
+  assert.deepEqual(exposures.map(event => event.question), ids);
+  assert.deepEqual(exposures.filter(event => event.details.random).map(event => event.question), [randomized]);
+  assert.equal(events.filter(event => event.action === 'answer').length, 0);
+}
+
 async function skipReviewRetests(browser) {
   const id = 'ruler:param-v1:offset-mark:3-9';
-  await browser.seed(id, 914);
+  await browser.seed(id, 914, [], { covered: true });
   await submit(browser, ['0'], true);
   await until(browser, state => state.review?.current, '没有进入尺子的追问');
   await submit(browser, ['0']);
@@ -837,9 +909,11 @@ async function examMigration(browser) {
   const id = 'order:param-v1:grouped-subtract:7-7-1';
   const queued = 'optimization:param-v1:queue-order:1-5-10-2';
   const answer = String(bank.getQuestion(id).fields[0].expected);
-  await browser.seed(id, 960, [queued], { version: '1.3', answers: { [id]: [answer, ''] } });
+  const answers = { [id]: [answer, ''], [queued]: ['5'] };
+  await browser.seed(id, 960, [queued], { version: '1.3', answers, preserveQueue: true });
   const resumed = await until(browser, state => state.original && state.id === id && state.valid, '旧综合题未恢复');
   assert.deepEqual(resumed.currentAnswers[id], [answer, '']);
+  assert.deepEqual(resumed.currentAnswers[queued], ['5']);
   const stored = await browser.evaluate(key => navigator.locks.request(key, { mode: 'shared' }, () => {
     const original = JSON.parse(localStorage.getItem(`${key}:backup:1.3`));
     const current = JSON.parse(localStorage.getItem(key));
@@ -855,8 +929,9 @@ async function examMigration(browser) {
   await browser.reload();
   await until(browser, state => state.id === id && state.currentAnswers[id][0] === answer, '刷新后旧题草稿丢失');
 
-  await browser.seed(id, 960, [queued], { exam: true, answers: { [id]: [answer, ''] } });
-  await until(browser, state => state.original && state.id === id && state.valid, '按真题配额的当前题未恢复');
+  await browser.seed(id, 960, [queued], { exam: true, answers, preserveQueue: true });
+  const exam = await until(browser, state => state.original && state.id === id && state.valid, '按真题配额的当前题未恢复');
+  assert.deepEqual(exam.currentAnswers[queued], ['5']);
   const migrated = await browser.evaluate(key => navigator.locks.request(key, { mode: 'shared' }, () => {
     const current = JSON.parse(localStorage.getItem(key));
     const previous = JSON.parse(localStorage.getItem(`${key}:backup:full-bank:${current.data.draft.startedAt}`));
@@ -1053,7 +1128,7 @@ async function deferredPractice(browser) {
   const answer = String(bank.getQuestion(first).fields[0].expected);
   const skip = '[data-action="defer-question"]';
   const back = '[data-action="undo-skip"]';
-  await browser.seed(first, 320, [next]);
+  await browser.seed(first, 320, [next], { preserveQueue: true });
   assert.equal(await browser.evaluate(selector => document.querySelector(selector)?.textContent ?? null, back), null);
   await browser.evaluate(value => {
     const choice = [...document.querySelectorAll('#adaptive-answer-form input[type="radio"]')].find(input => input.value === value);
@@ -1438,7 +1513,7 @@ async function lanternPatterns(browser) {
     };
   });
   const step = id => until(browser, state => state.review?.current?.stepId === id, `没有进入灯笼追问 ${id}`);
-  await browser.seed(first, 960);
+  await browser.seed(first, 960, [], { covered: true });
   await click(browser, '[data-action="request-review"]');
   await step('lantern-next-color');
   assert.deepEqual((await read()).rows, [['绿', '红', '?']]);
@@ -1466,7 +1541,7 @@ async function lanternPatterns(browser) {
   await until(browser, state => state.title === '换题复测' && state.id !== first, '灯笼题未安排换题复测');
 
   const repeated = 'cycle-position:param-v1:repeated-colors:2-4-8-3';
-  await browser.seed(repeated, 320);
+  await browser.seed(repeated, 320, [], { covered: true });
   await submit(browser, ['绿'], true);
   await step('lantern-next-color');
   assert.deepEqual((await read()).rows, [['蓝', '蓝', '红', '黄', '?']]);
@@ -1516,7 +1591,7 @@ async function periodFlags(browser) {
       fits: figure.scrollWidth <= figure.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1
     };
   });
-  await browser.seed(id, 320);
+  await browser.seed(id, 320, [], { covered: true });
   await click(browser, '[data-action="request-review"]');
   await until(browser, state => state.review?.current?.stepId === 'simultaneous-patterns', '没有进入发旗追问');
   assert.deepEqual(await read(), {
@@ -1584,7 +1659,7 @@ async function closedFlagRoad(browser) {
     return { example: diagram(example), original: diagram(original), hint: Boolean(example?.querySelector('[role="status"]')),
       fits: document.documentElement.scrollWidth <= innerWidth + 1 };
   });
-  await browser.seed(id, 320);
+  await browser.seed(id, 320, [], { covered: true });
   await click(browser, '[data-action="request-review"]');
   await until(browser, state => state.review?.current?.stepId === 'flag-example-segments', '未从小例子开始求段数');
   const initial = await read();
@@ -1904,7 +1979,7 @@ async function stoneGroups(browser) {
       outline: rest && getComputedStyle(rest.querySelector('.review-dot-set')).borderStyle,
       fits: document.documentElement.scrollWidth <= innerWidth + 1 };
   });
-  await browser.seed(id, 320);
+  await browser.seed(id, 320, [], { covered: true });
   await submit(browser, ['0'], true);
   await until(browser, state => state.review?.current?.stepId === 'pair-total', '未进入取石子追问');
   await submit(browser, ['3']);
@@ -1948,7 +2023,7 @@ async function paperAngleGuide(browser) {
         side2: sample(vertex.map((coord, index) => coord + secondSide[index] / 2))
       };
     }, question.diagram);
-    await browser.seed(id, width);
+    await browser.seed(id, width, [], { covered: true });
     const original = await visual();
     assert.deepEqual(original, { stage: 'question', marked: [], vertex: 255, side1: original.side1, side2: original.side2 });
     assert.ok(original.side1 < 255 && original.side2 < 255);
@@ -2555,7 +2630,7 @@ async function digitCardGroups(browser, width, digits) {
       digit: button.textContent, disabled: button.disabled, eligible: button.hasAttribute('data-eligible'),
       pressed: button.getAttribute('aria-pressed') === 'true'
     }))));
-  await browser.seed(id, width);
+  await browser.seed(id, width, [], { covered: true });
   const expectedKeywords = ['两位数', '只能用一次'];
   assert.deepEqual(await questionKeywords(browser, 'p.question'), []);
   await click(browser, '[data-action="request-review"]');
@@ -2637,7 +2712,7 @@ async function digitCardGroups(browser, width, digits) {
 
 async function guidedAge(browser, help) {
   const id = 'sum-and-difference:param-v1:age-difference:5-4-4';
-  await browser.seed(id, help ? 320 : 814);
+  await browser.seed(id, help ? 320 : 814, [], { covered: true });
   if (help) await click(browser, '[data-action="request-review"]');
   else await submit(browser, ['12'], true);
   await until(browser, state => state.review?.current?.stepId === 'age-bar-gap' && state.title === '先填年龄差', '没有直接进入年龄差填空');

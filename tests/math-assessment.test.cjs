@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { finishAfterGuidance } = require('./math-guidance-helpers.cjs');
+const { coverageHistory } = require('./math-sampling-helpers.cjs');
 const bank = require('../dist/exercises/grade-2/semester-1/math/math-assessment-bank.js');
 const model = require('../dist/exercises/grade-2/semester-1/math/math-assessment-model.js');
 const seat = require('../dist/exercises/grade-2/semester-1/math/math-seat-review.js');
@@ -31,6 +32,243 @@ function reachSeatStep(trial, id) {
   }
   assert.ok(choices.some(step => step.id === id), id);
 }
+
+test('分层排题按题型和问法汇总曝光，跳过和撤销只保留一次曝光', () => {
+  const state = model.emptyState();
+  const round = state.draft = model.startStream(null, [], options);
+  const [first, second, queued] = round.questionIds;
+  const scope = 'comprehensive';
+  const events = [first, first, second, second].map((question, index) => ({
+    action: 'question', question, scope, batch: round.startedAt, at: start, id: index + 1
+  }));
+  const request = () => model.adaptiveRequest(round, [], { ...options, practiceJournal: { events } });
+  const firstQuestion = bank.getQuestion(first);
+  const firstForm = `${firstQuestion.typeId}:${bank.describeForm(firstQuestion).form}`;
+  const secondType = bank.getQuestion(second).typeId;
+  assert.notEqual(firstQuestion.typeId, secondType);
+  assert.ok(model.deferQuestion(round));
+  const { shown, attempted, correct: correctCount, weightedWrong, lastShown } = request().schedule.types.get(firstQuestion.typeId);
+  assert.deepEqual({ shown, attempted, correctCount, weightedWrong, lastShown }, {
+    shown: 1, attempted: 0, correctCount: 0, weightedWrong: 0, lastShown: Date.parse(start)
+  });
+  assert.equal(request().schedule.forms.get(firstForm).shown, 1);
+  assert.equal(request().schedule.types.has(bank.getQuestion(queued).typeId), false, '缓冲题尚未曝光');
+
+  assert.ok(model.undoSkip(round));
+  assert.equal(request().schedule.forms.get(firstForm).shown, 1);
+  round.answers[first] = correct(first);
+  assert.ok(model.confirmAdaptive(round));
+  assert.equal(request().schedule.forms.get(firstForm).attempted, 1);
+  assert.equal(request().schedule.types.get(firstQuestion.typeId).correct, 1);
+
+  events.push({ action: 'help', question: second, scope, batch: round.startedAt, at: start });
+  assert.ok(model.requestReview(round));
+  assert.ok(model.returnFromHelp(round));
+  round.answers[second] = correct(second);
+  assert.ok(model.confirmAdaptive(round));
+  assert.equal(request().schedule.types.get(secondType).attempted, 0);
+  assert.equal(request().schedule.types.get(secondType).shown, 1);
+});
+
+test('学习情况用不同新题判断掌握，同时保留原始无提示作答次数', () => {
+  const state = model.emptyState();
+  const blueprint = model.startStream(null, [], options);
+  function addBatch(type, form, size, correctCount) {
+    const questions = [];
+    for (let index = 0; index < size; index++) {
+      const question = bank.variants.generate(type, { form, exclude: questions, random: options.random });
+      assert.ok(question);
+      questions.push(question);
+    }
+    const startedAt = new Date(Date.parse(start) + state.history.length * 1000).toISOString();
+    const answers = Object.fromEntries(questions.map((question, index) => [question.id, index < correctCount ? correct(question.id) :
+      question.fields.map(field => String(Number(field.expected) + 1))]));
+    state.history.push({ ...blueprint, startedAt, finishedAt: end, questionIds: questions.map(question => question.id),
+      current: size, answers });
+    return questions;
+  }
+  const [repeated] = addBatch('carry', 'exact-ten', 4, 3);
+  addBatch('carry', 'over-ten', 16, 16);
+  addBatch('borrow', 'zero-ones', 5, 1);
+  addBatch('borrow', 'borrow-ones', 5, 5);
+  for (let index = 0; index < 12; index++) {
+    state.history.push({ ...blueprint, startedAt: new Date(Date.parse(start) + (index + 10) * 1000).toISOString(),
+      finishedAt: end, questionIds: [repeated.id], current: 1, answers: { [repeated.id]: correct(repeated.id) } });
+  }
+
+  const mastery = model.practiceMastery(state);
+  assert.deepEqual(mastery.carry.forms['exact-ten'], {
+    shown: 16, attempted: 16, correct: 15, sampleSize: 4, status: '样本较少'
+  });
+  assert.equal(mastery.carry.forms['over-ten'].status, '完全掌握');
+  assert.equal(mastery.carry.status, '问法待补');
+  assert.equal(mastery.borrow.forms['zero-ones'].status, '需要加强');
+  assert.equal(mastery.borrow.forms['borrow-ones'].status, '继续验证');
+  assert.equal(mastery.borrow.status, '需要加强');
+  assert.equal(mastery.ruler.status, '未测');
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+});
+
+test('学习情况将主动求助后答对标为待独立验证', () => {
+  const state = model.emptyState();
+  const round = state.draft = model.startStream(null, [], options);
+  const id = 'given-difference:param-v1:reverse-and-sum:24-6-1';
+  round.questionIds = [id];
+  assert.ok(model.requestReview(round));
+  const records = model.pendingReview(round);
+  const trial = records.current;
+  while (!review.evaluate(trial)) {
+    const step = review.available(trial)[0];
+    assert.ok(review.select(trial, step.id, 'local'));
+    step.fields.forEach((field, index) => assert.ok(review.update(trial, index, String(field.expected))));
+    assert.ok(review.complete(trial));
+  }
+  assert.ok(finishAfterGuidance(review, records, end));
+  const mastery = model.practiceMastery(state)['given-difference'];
+  assert.equal(mastery.status, '待独立验证');
+  assert.deepEqual(mastery.forms['reverse-and-sum'], {
+    shown: 1, attempted: 0, correct: 0, sampleSize: 0, status: '待独立验证'
+  });
+});
+
+test('综合练习先补未独立作答的题型，再在已选题型内补问法', () => {
+  const later = '2026-12-24T00:20:00Z';
+  const [archived] = coverageHistory(end, (type, form) => type.id === 'ruler' && form.form === 'offset-mark');
+  const afterColdStart = coverageHistory(later, type => type.id !== 'ruler');
+  const firstCold = model.startStream(null, [archived], { ...options, now: later }).questionIds[0];
+  assert.notEqual(bank.getQuestion(firstCold).typeId, 'ruler', '到期的已练题型须让位于未做过的题型');
+  const firstRuler = model.startStream(null, [archived, ...afterColdStart], { ...options, now: later }).questionIds[0];
+  assert.equal(bank.getQuestion(firstRuler).typeId, 'ruler');
+  assert.notEqual(bank.describeForm(bank.getQuestion(firstRuler)).form, 'offset-mark', '到期问法须让位于未做过的问法');
+  const otherRulerForms = coverageHistory(end, (type, form) => type.id === 'ruler' && form.form !== 'offset-mark');
+  const last = coverageHistory('2026-12-24T00:21:00Z', (type, form) => type.id === 'carry' && form.form === 'exact-ten');
+  const firstAfterCoverage = model.startStream(null, [archived, ...otherRulerForms, ...afterColdStart, ...last],
+    { ...options, now: '2026-12-24T00:21:00Z' }).questionIds[0];
+  assert.equal(bank.getQuestion(firstAfterCoverage).typeId, 'ruler');
+  assert.ok(![archived, ...otherRulerForms].some(batch => batch.questionIds.includes(firstAfterCoverage)));
+});
+
+test('综合复测先按题型再按问法安排，关键关系错答的证据强于计算错答', () => {
+  const state = model.emptyState();
+  const round = state.draft = model.startStream(null, [], options);
+  const reading = bank.seating.generate('compare', { relation: '＝', random: options.random });
+  const calculation = bank.seating.generate('compare', { relation: '＜', random: options.random });
+  const pattern = bank.variants.generate('number-pattern', { form: 'reversed-digit-difference', random: options.random });
+  const patternWarmup = bank.variants.generate('number-pattern', { form: 'equal-jumps', random: options.random });
+  const filler = round.questionIds.filter(id => !['enough', 'number-pattern'].includes(bank.getQuestion(id).typeId));
+  round.questionIds = [reading.id, calculation.id, patternWarmup.id, ...filler.slice(0, 3), pattern.id];
+
+  const submitWrong = question => {
+    round.answers[question.id] = question.fields.map(field => field.options?.find(value => value !== field.expected) ??
+      String(Number(field.expected) + 1));
+    assert.ok(model.confirmAdaptive(round));
+    return model.pendingReview(round);
+  };
+  for (const [question, stepId] of [[reading, 'tables'], [calculation, 'seat-capacity']]) {
+    const records = submitWrong(question);
+    const trial = records.current;
+    reachSeatStep(trial, stepId);
+    const step = seat.stepsFor(trial).find(item => item.id === stepId);
+    submitSeatStep(trial, stepId, [String(Number(step.fields[0].expected) + 1)]);
+    assert.notEqual(finishAfterGuidance(seat, records, end), null);
+  }
+  for (const id of [patternWarmup.id, ...filler.slice(0, 3)]) {
+    round.answers[id] = correct(id);
+    assert.ok(model.confirmAdaptive(round));
+  }
+  const records = submitWrong(pattern);
+  const trial = records.current;
+  while (!review.evaluate(trial)) {
+    const choices = review.available(trial);
+    const step = choices.find(item => item.id === 'pattern-product') ?? choices[0];
+    assert.ok(step);
+    assert.ok(review.select(trial, step.id, 'local'));
+    step.fields.forEach((field, index) => assert.ok(review.update(trial, index,
+      String(step.id === 'pattern-product' ? Number(field.expected) + 1 : field.expected))));
+    assert.ok(review.complete(trial));
+  }
+  assert.notEqual(finishAfterGuidance(review, records, end), null);
+  assert.equal(trial.finding.stepId, 'pattern-product');
+  const counts = model.adaptiveRequest(round, [], options).schedule;
+  assert.equal(counts.types.get('enough').attempted, 2);
+  assert.equal(counts.types.get('enough').correct, 0, 'Review 帮助后答对不计为独立答对');
+  assert.equal(counts.types.get('enough').weightedWrong, 1.25);
+  assert.equal(counts.types.get('number-pattern').weightedWrong, 0.25);
+  assert.equal(counts.forms.get('enough:seating-exact').weightedWrong, 1);
+  assert.equal(counts.forms.get('enough:seating-deficit').weightedWrong, 0.25);
+
+  const cold = structuredClone(state);
+  assert.equal(model.scheduleReviewRetest(cold, trial, options), false);
+  const nextCold = bank.getQuestion(cold.draft.questionIds[cold.draft.current]);
+  assert.equal(counts.types.get(nextCold.typeId)?.attempted ?? 0, 0, '还有未独立做过的题型时优先补覆盖');
+
+  state.history = coverageHistory(start);
+  assert.equal(model.scheduleReviewRetest(state, trial, { ...options, random: () => .01 }), false);
+  const firstRetest = bank.getQuestion(round.questionIds[round.current]);
+  assert.equal(bank.describeForm(firstRetest).form, 'seating-exact', '同一优先档中低随机点落在证据更重的问法');
+  assert.notEqual(firstRetest.id, reading.id);
+  assert.ok(model.isReviewRetest(state, firstRetest));
+  round.answers[firstRetest.id] = correct(firstRetest.id);
+  assert.ok(model.confirmAdaptive(round));
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+});
+
+test('自适应温度取同一优先档前两名分数差的标准误', () => {
+  const temperature = (...variances) => model.adaptiveTemperature([
+    { score: .1, variance: .25 }, { score: .9, variance: variances[0] }, { score: .7, variance: variances[1] }
+  ]);
+  assert.equal(model.adaptiveTemperature([{ score: .9, variance: .25 }]), 0);
+  assert.equal(temperature(.03, .01), .2);
+  assert.equal(temperature(.0075, .0025), .1);
+  assert.ok(temperature(.03, .01) > temperature(.0075, .0025), '估计误差大时抽样应更分散');
+});
+
+test('综合练习每五道保留一个独立随机位，序列化归档后继续轮抽题型和问法', () => {
+  let seed = 5837;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  let state = model.emptyState();
+  state.draft = model.startStream(null, [], { ...options, random });
+  const randomForms = new Map();
+  const window = [];
+  for (let number = 1; number <= 275; number++) {
+    const { draft } = state;
+    const id = draft.questionIds[draft.current];
+    const question = bank.getQuestion(id);
+    assert.ok(question, `第 ${number} 道应有可作答的题`);
+    const randomSlot = draft.adaptive.randomQuestions?.includes(id) ?? false;
+    assert.equal(randomSlot, number % 5 === 0, `第 ${number} 道的随机位在刷新或归档后偏移`);
+    if (randomSlot) {
+      const form = bank.describeForm(question).form;
+      const seen = randomForms.get(question.typeId) ?? [];
+      if (seen.length && randomForms.size < bank.streamTypes.length) {
+        const remaining = bank.streamTypes.filter(type => !randomForms.has(type.id));
+        assert.ok(remaining.every(type => window.filter(previous => previous === type.id).length >= 2),
+          '仍有合规且未轮到的随机题型时不应提前重复');
+      }
+      if (seen.length === 1 && bank.formsFor(question.typeId).length > 1) {
+        assert.notEqual(form, seen[0], `${question.typeId} 还有未抽过的问法`);
+      }
+      randomForms.set(question.typeId, [...seen, form]);
+    }
+    assert.ok(window.filter(previous => previous === question.typeId).length < 2, '两条出题路径均遵守五题间隔');
+    window.push(question.typeId);
+    if (window.length > 4) window.shift();
+
+    draft.answers[id] = correct(id);
+    assert.ok(model.confirmAdaptive(draft));
+    const now = new Date(Date.parse(start) + number * 1000).toISOString();
+    if (model.archiveStream(state, now) || number % 5 === 0) {
+      state = JSON.parse(JSON.stringify(state));
+      assert.ok(model.validData(state));
+    }
+    const planOptions = { random, now, repairBuffer: number % 5 === 0 };
+    model.refillAdaptive(state.draft, state.history, planOptions);
+    const request = model.adaptiveRequest(state.draft, state.history, planOptions);
+    assert.ok(model.applyAdaptivePlan(state.draft, request));
+  }
+  assert.equal(randomForms.size, bank.streamTypes.length, '随机路径独立覆盖所有题型');
+  assert.ok(state.history.length > 1, '验证经过实际归档');
+});
 
 test('连续练习越过旧题数上限，暂停建议也保留后续题目', () => {
   const state = model.emptyState();
@@ -123,6 +361,7 @@ test('跳过队列最后一题后仍能保存并补充新题', () => {
 
 test('做错几道题后连续跳过会轮换题型，重新作答后可继续复测', () => {
   let state = model.emptyState();
+  state.history = coverageHistory(start);
   const round = state.draft = model.startStream(null, [], options);
   const wrongIds = ['ruler:param-v1:offset-mark:3-9', 'carry:param-v1:exact-ten:12-18'];
   const wrongAnswer = field => field.options?.find(option => option !== field.expected) ?? String(Number(field.expected) + 1);
@@ -141,7 +380,8 @@ test('做错几道题后连续跳过会轮换题型，重新作答后可继续�
     }
     assert.ok(finishAfterGuidance(review, records, end));
   }
-  assert.ok(model.scheduleReviewRetest(state, round.adaptive.questionReview.history.at(-1), options));
+  model.scheduleReviewRetest(state, round.adaptive.questionReview.history.at(-1), options);
+  assert.ok(model.isReviewRetest(state, bank.getQuestion(round.questionIds[round.current])));
 
   const advance = () => {
     const { draft, history } = state;
@@ -295,7 +535,7 @@ test('错题允许立即复测一次，Agent 重复选同类时保留合规题�
   assert.ok(review.complete(records.current));
   assert.ok(finishAfterGuidance(review, records, end));
   const request = model.adaptiveRequest(round, [], options);
-  const repeats = request.candidates.filter(item => bank.getQuestion(item.id).typeId === type.id).map(item => item.id);
+  const repeats = request.candidates.filter(item => bank.getQuestion(item.id).typeId === type.id).slice(0, 2).map(item => item.id);
   assert.equal(repeats.length, 2);
   const other = request.candidates.find(item => bank.getQuestion(item.id).typeId !== type.id).id;
   assert.ok(model.applyAdaptivePlan(round, request, { action: 'continue', ids: [...repeats, other] }));

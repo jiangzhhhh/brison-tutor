@@ -375,6 +375,7 @@ test('本地连续练习可实际作答每个问法，分布只使用已确认�
   state.draft = model.startStream(null, [], options);
   const totalForms = bank.streamTypes.flatMap(type => bank.formsFor(type.id)).length;
   const available = new Set();
+  const firstTypes = new Set();
   let submitted = 0;
   for (; submitted < totalForms * 2;) {
     const round = state.draft;
@@ -384,6 +385,10 @@ test('本地连续练习可实际作答每个问法，分布只使用已确认�
     assert.ok(model.confirmAdaptive(round));
     submitted++;
     const question = bank.getQuestion(id);
+    if (firstTypes.size < bank.streamTypes.length && !round.adaptive.randomQuestions?.includes(id)) {
+      assert.ok(!firstTypes.has(question.typeId), `冷启动提前重复题型 ${question.typeId}`);
+    }
+    firstTypes.add(question.typeId);
     available.add(`${question.typeId}:${bank.describeForm(question).form}`);
     model.archiveStream(state, now);
     model.refillAdaptive(state.draft, state.history, options);
@@ -392,6 +397,7 @@ test('本地连续练习可实际作答每个问法，分布只使用已确认�
     if (available.size === totalForms) break;
   }
   assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+  assert.equal(firstTypes.size, bank.streamTypes.length);
   const report = model.practiceContext(state);
   assert.equal(report.total.correct, submitted);
   for (const type of bank.streamTypes) {

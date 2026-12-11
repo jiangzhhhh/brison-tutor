@@ -373,14 +373,22 @@
     logAdaptive(round, 'question-shown', { type: question.typeId, form: question.form, transfer: Boolean(question.transfer) });
     if (presentation?.round !== round || presentation?.id !== question.id) {
       const scopeId = topic?.id ?? 'comprehensive';
-      const shown = state.practiceJournal?.events.findLast(event => event.scope === scopeId &&
-        event.batch === round.startedAt && event.action === 'question' && event.question === question.id);
+      const events = state.practiceJournal?.events;
+      const sameQuestion = event => event.scope === scopeId && event.question === question.id;
+      // 延期题跨批次恢复后，仍沿用跳过前的曝光。
+      const restoredSkip = !topic && events?.some(event => sameQuestion(event) &&
+        event.batch === round.startedAt && event.action === 'undoSkip');
+      const shown = events?.findLast(event => sameQuestion(event) && event.action === 'question' &&
+        (restoredSkip || event.batch === round.startedAt));
       const selected = round.adaptive.recommendation?.id === question.id ? round.adaptive.recommendation.requested : undefined;
       const source = shown?.details.source ?? (selected ? 'agent' : 'local');
       presentation = { round, id: question.id, at: performance.now() };
-      record('question', { type: question.typeId, form: question.form, transfer: Boolean(question.transfer), source, retest,
-        ...(selected ? { recommendedBy: selected } : {}) }, { round, question: question.id });
-      save();
+      if (!shown) {
+        const random = round.adaptive.randomQuestions?.includes(question.id);
+        record('question', { type: question.typeId, form: question.form, transfer: Boolean(question.transfer), source, retest,
+          ...(selected ? { recommendedBy: selected } : {}), ...(random ? { random: true } : {}) }, { round, question: question.id });
+        save();
+      }
     }
     updateAdvice(round.adaptive.advice);
   }
@@ -443,10 +451,14 @@
     }
   }
 
+  function practiceScheduleOptions() {
+    return { seatTrials: state.seatReview?.history, practiceJournal: state.practiceJournal, practiceDrafts: state.practiceDrafts };
+  }
+
   function assessAdaptive() {
     const round = state.draft;
     if (!model.isStream(round) || bridge.invalidated || model.pendingReview(round) || round.adaptive.reviewed === round.current) return;
-    const request = model.adaptiveRequest(round, state.history, { seatTrials: state.seatReview?.history });
+    const request = model.adaptiveRequest(round, state.history, practiceScheduleOptions());
     if (!request.slots && round.deferred?.length) return;
     if (!model.applyAdaptivePlan(round, request)) return;
     logAdaptive(round, 'plan-local', { remaining: request.coverageRemaining });
@@ -494,7 +506,7 @@
 
   function resumeAdaptive() {
     const previous = state.draft;
-    state.draft = model.startStream(previous, state.history, { seatTrials: state.seatReview?.history });
+    state.draft = model.startStream(previous, state.history, practiceScheduleOptions());
     if (state.draft !== previous) {
       if (previous && !model.isStream(previous)) pendingResumedBackup = `${currentKey}:backup:stream:${previous.startedAt}`;
       else if (previous) pendingResumedBackup = `${currentKey}:backup:full-bank:${previous.startedAt}`;
@@ -511,7 +523,7 @@
       void continueReview(records, protocol);
       return;
     }
-    const refilled = model.refillAdaptive(round, state.history, { seatTrials: state.seatReview?.history, repairBuffer: repairSavedBuffer });
+    const refilled = model.refillAdaptive(round, state.history, { ...practiceScheduleOptions(), repairBuffer: repairSavedBuffer });
     repairSavedBuffer = false;
     if (refilled || archived || refreshed || pendingUpgrade) save();
     if (refilled) logAdaptive(round, 'refill', { source: 'local' });
@@ -1442,6 +1454,12 @@
       row('换问法', '迁移', diagnostic.migration)];
   }
 
+  function masteryText({ status, shown, attempted, correct, sampleSize }) {
+    if (!shown) return status;
+    const samples = sampleSize !== undefined && sampleSize < attempted ? ` · 不同题 ${sampleSize} 道` : '';
+    return `${status} · 曝光 ${shown} 次${attempted ? ` · 无提示答对 ${correct} / ${attempted}` : ' · 暂无独立作答'}${samples}`;
+  }
+
   function renderLearningStatus() {
     view = 'summary';
     const topic = model.topicFor(state.draft);
@@ -1454,7 +1472,8 @@
     const cached = state.streamSummary?.count === total.total ? state.streamSummary : null;
     const activity = journal.totals(state.practiceJournal);
     const recentReviews = recent.filter(item => item.review).slice(-5).reverse();
-    const remaining = rows.filter(row => !row.counts.total).length;
+    const mastery = model.practiceMastery(state);
+    const remaining = rows.filter(row => !mastery[row.id].attempted).length;
     mount([
       card(`${heading('学习情况')}
         <p class="stat-line" data-pinyin>${statText(total)} · ${remaining} 类未测</p>${bar(total)}
@@ -1473,11 +1492,15 @@
         `<li><h3 data-pinyin>${escape(item.formLabel ?? item.type)}</h3>
         <small data-pinyin>${item.trigger === 'help' ? '主动求助 · ' : ''}${escape(item.review.label)}${item.assisted ?
           item.assisted.correct ? ' · 提示后答对' : ' · 提示后仍需练习' : ''}</small></li>`).join('')}</ul>`) : '',
-      card(`${heading('题型分布')}${groupedRows(rows, row => `<li><h3 data-pinyin>${escape(row.title)}</h3>
-        ${row.counts.total ? `<small data-pinyin>${statText(row.counts)}</small>${bar(row.counts)}` : '<small data-pinyin>未测</small>'}
-        <details class="variant-distribution"><summary data-pinyin>已测 ${row.forms.filter(form => form.counts.total).length} / ${row.forms.length} 种问法</summary>
-          <ul class="rows">${row.forms.map(form => `<li><p data-pinyin>${escape(form.label)}</p><small data-pinyin>${form.counts.total ?
-            statText(form.counts) : '未测'}</small></li>`).join('')}</ul></details></li>`, summarizeGroup)}`)
+      card(`${heading('题型分布')}${groupedRows(rows, row => {
+        const evidence = mastery[row.id];
+        const covered = row.forms.filter(({ form }) => evidence.forms[form].attempted).length;
+        return `<li><h3 data-pinyin>${escape(row.title)}</h3><small data-pinyin>${masteryText(evidence)}</small>
+          ${row.counts.total ? bar(row.counts) : ''}
+          <details class="variant-distribution"><summary data-pinyin>已测 ${covered} / ${row.forms.length} 种问法</summary>
+            <ul class="rows">${row.forms.map(({ form, label }) => `<li><p data-pinyin>${escape(label)}</p>
+              <small data-pinyin>${masteryText(evidence.forms[form])}</small></li>`).join('')}</ul></details></li>`;
+      }, summarizeGroup)}`)
     ].join(''), true);
     updateAdvice(state.draft?.adaptive?.advice);
     if (total.total && adaptiveClient && !cached) void refreshLearningStatus({ total, rows, recent, seat });

@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { finishAfterGuidance } = require('./math-guidance-helpers.cjs');
+const { retestHistory } = require('./math-sampling-helpers.cjs');
 const folder = '../dist/exercises/grade-2/semester-1/math/';
 const bank = require(folder + 'math-assessment-bank.js');
 const model = require(folder + 'math-assessment-model.js');
@@ -603,6 +604,7 @@ test('已知差四种问法按错答选第一问，保留旧追问草稿', () =>
 test('综合练习的已知差问法从定向追问到图解和提示后重答，再换数字复测', () => {
   const form = 'reverse-and-sum';
   const state = model.emptyState();
+  state.history = retestHistory(now, 'given-difference');
   const round = state.draft = model.startStream(null, [], options);
   const id = `given-difference:param-v1:${form}:24-6-1`;
   round.questionIds = [id];
@@ -649,6 +651,7 @@ test('综合练习的所有问法都可以追问、提示后重答并换题复�
     question.fields.map(field => field.expected)]);
   for (const type of bank.streamTypes) for (const variant of bank.formsFor(type.id)) {
     const state = model.emptyState();
+    state.history = retestHistory(now, type.id);
     const { form } = variant;
     const round = state.draft = model.startStream(null, [], options);
     const question = sample(type, variant);
@@ -705,6 +708,7 @@ test('综合练习完成追问后先排同问法复测，同时保留同类题�
     const state = model.emptyState();
     const round = state.draft = model.startStream(null, [], options);
     const prefix = alreadyRepeated ? [another] : [];
+    state.history = retestHistory(now, question.typeId, prefix.length);
     round.questionIds = [...prefix, id, ...round.questionIds];
     round.current = prefix.length;
     round.answers = Object.fromEntries(prefix.map(key => [key, correct(bank.getQuestion(key))]));
@@ -733,6 +737,8 @@ for (const [name, initialId, archive, useAgent] of [
     const first = bank.getQuestion(initialId);
     const form = bank.describeForm(first).form;
     const prefix = archive ? bank.types.filter(type => type.id !== first.typeId).slice(0, 22).map(type => type.ids[0]) : [];
+    state.history = retestHistory(now, first.typeId, prefix.length);
+    const historyAtStart = state.history.length;
     round.questionIds = [...prefix, first.id];
     round.current = prefix.length;
     round.answers = Object.fromEntries(prefix.map(id => [id, correct(bank.getQuestion(id))]));
@@ -766,7 +772,7 @@ for (const [name, initialId, archive, useAgent] of [
     assert.notEqual(second.id, first.id);
     assert.equal(model.scheduleReviewRetest(state, finishWrong(), options), false);
     advance();
-    if (archive) assert.equal(state.history.length, 1);
+    if (archive) assert.equal(state.history.length, historyAtStart + 1);
     for (let index = 0; index < 3; index++) {
       assert.notEqual(current().typeId, first.typeId, '复测必须遵守同类题间隔');
       submit(correct(current()));
