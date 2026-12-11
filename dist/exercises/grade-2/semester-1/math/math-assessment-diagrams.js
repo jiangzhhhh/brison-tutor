@@ -27,6 +27,12 @@
     for (const turn of [-30, 30]) line(ctx, end, polar(end, degrees + 180 + turn, 9), 2.5);
   }
 
+  function routePoints(directions, lengths, start) {
+    const points = [start];
+    directions.forEach((direction, index) => points.push(polar(points[index], direction * 90, lengths[index])));
+    return points;
+  }
+
   const optionCentre = [60, 43];
   const optionPainters = {
     'cake-cuts'(ctx, { index }, accent) {
@@ -45,21 +51,10 @@
     shape(ctx, { name }) {
       if (name === 'circle') circle(ctx, optionCentre, 23);
       else if (name === 'rectangle') ctx.strokeRect(27, 24, 66, 38);
-      else if (name === 'edge') line(ctx, [60, 19], [60, 67], 3);
       else {
         line(ctx, [29, 66], [60, 18]);
         line(ctx, [60, 18], [91, 66]);
         line(ctx, [91, 66], [29, 66]);
-      }
-    },
-    angle(ctx, { index }, accent) {
-      const vertex = [40, 64];
-      line(ctx, vertex, [95, 64], 3);
-      ctx.strokeStyle = accent;
-      line(ctx, vertex, polar(vertex, [56, 0, -32][index], 47), 3);
-      if (index === 1) {
-        line(ctx, [40, 53], [51, 53]);
-        line(ctx, [51, 53], [51, 64]);
       }
     },
     'angle-rays'(ctx, { rotation, degrees }, accent) {
@@ -73,29 +68,44 @@
       circle(ctx, optionCentre, 4, true);
       arrow(ctx, optionCentre, index * 90, 28);
     },
-    'direction-pair'(ctx, { index }) {
-      const start = [[65, 52], [37, 61], [62, 64]][index];
-      arrow(ctx, [37, 34], 90, 34);
-      arrow(ctx, start, [270, 90, 0][index], 31);
-    },
-    ends(ctx, { index }) {
-      const positions = [[33, 43], optionCentre, [87, 43]];
-      positions.forEach(point => circle(ctx, point, 4, true));
-      circle(ctx, positions[index * 2], 10);
+    'route-segment'(ctx, { directions, distances, highlight }, accent) {
+      const points = routePoints(directions, distances, [0, 0]);
+      const xs = points.map(([x]) => x);
+      const ys = points.map(([, y]) => y);
+      const left = Math.min(...xs);
+      const right = Math.max(...xs);
+      const top = Math.min(...ys);
+      const bottom = Math.max(...ys);
+      const scale = Math.min(84 / (right - left), 52 / (bottom - top));
+      const route = points.map(([x, y]) => [optionCentre[0] + (x - (left + right) / 2) * scale,
+        optionCentre[1] + (y - (top + bottom) / 2) * scale]);
+      const ink = ctx.strokeStyle;
+      directions.forEach((direction, index) => {
+        const active = highlight === 'both' || highlight === (index === 0 ? 'first' : 'second');
+        const end = route[index + 1];
+        ctx.strokeStyle = active ? accent : ink;
+        ctx.globalAlpha = active ? 1 : .42;
+        line(ctx, route[index], end, active ? 4.5 : 2);
+        for (const turn of [-30, 30]) line(ctx, end, polar(end, direction * 90 + 180 + turn, 6), active ? 2.5 : 1.5);
+      });
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.5;
+      circle(ctx, route[0], 3.5, true);
+      circle(ctx, route[2], 3.5);
+      if (highlight === 'both') {
+        const [x, y] = route[1];
+        ctx.fillStyle = ink;
+        ctx.font = '650 14px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('?', x + 12 * Math.sign(optionCentre[0] - x), y + 12 * Math.sign(optionCentre[1] - y));
+      }
     },
     'box-side'(ctx, { index }) {
       ctx.strokeRect(37, 20, 46, 46);
       const from = [[37, 20], [83, 20], [83, 66], [37, 66]];
       line(ctx, from[index], from[(index + 1) % 4], 5);
-    },
-    viewpoint(ctx, { index }) {
-      ctx.strokeRect(52, 43, 31, 27);
-      line(ctx, [52, 43], [63, 35]);
-      line(ctx, [63, 35], [94, 35]);
-      line(ctx, [94, 35], [83, 43]);
-      line(ctx, [94, 35], [94, 62]);
-      line(ctx, [94, 62], [83, 70]);
-      arrow(ctx, index ? [15, 55] : [71, 8], index ? 90 : 180, 20);
     },
     'grid-cells'(ctx, { index }, accent) {
       ctx.strokeRect(32, 15, 56, 56);
@@ -105,12 +115,6 @@
       ctx.lineWidth = 3;
       ctx.strokeRect(36, 19, 20, 20);
       ctx.strokeRect(index === 1 ? 36 : 64, index === 0 ? 19 : 47, 20, 20);
-    },
-    queue(ctx, { index }) {
-      arrow(ctx, [91, 63], 270, 62);
-      const positions = [[33, 35], [60, 35], [87, 35]];
-      positions.forEach(point => circle(ctx, point, 5, true));
-      circle(ctx, positions[index], 10);
     },
     'cut-rope'(ctx, { index }) {
       ctx.beginPath();
@@ -124,32 +128,6 @@
         ctx.bezierCurveTo(45, 11, 75, 75, 100, 43);
       }
       ctx.stroke();
-    },
-    'box-contents'(ctx, { index }) {
-      ctx.strokeRect(30, 18, 60, 50);
-      if (index === 2) return;
-      circle(ctx, [47, 43], 6, true);
-      if (index) ctx.fillRect(67, 37, 12, 12);
-      else circle(ctx, [73, 43], 6, true);
-    },
-    scale(ctx, { index }) {
-      line(ctx, [16, 30], [82, 30]);
-      line(ctx, [49, 30], [49, 66]);
-      line(ctx, [34, 66], [64, 66]);
-      for (const x of [24, 74]) {
-        line(ctx, [x, 30], [x, 42]);
-        line(ctx, [x - 12, 54], [x, 42]);
-        line(ctx, [x + 12, 54], [x, 42]);
-        line(ctx, [x - 12, 54], [x + 12, 54]);
-      }
-      const positions = [[102, 61], [24, 48], [74, 48]];
-      positions.forEach(point => circle(ctx, point, 3));
-      circle(ctx, positions[index], 7, true);
-    },
-    'clock-hand'(ctx, { index }) {
-      circle(ctx, optionCentre, 32);
-      circle(ctx, optionCentre, 3, true);
-      arrow(ctx, optionCentre, 30, index ? 27 : 16);
     },
     'clock-position'(ctx, { from, range, short }, accent) {
       circle(ctx, optionCentre, 36);
@@ -177,10 +155,11 @@
   };
 
   function drawOption(canvas, diagram) {
+    if (!Object.hasOwn(optionPainters, diagram.kind)) return false;
     canvas.width = 240;
     canvas.height = 172;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return false;
     const style = getComputedStyle(canvas);
     ctx.scale(2, 2);
     ctx.fillStyle = style.color;
@@ -189,6 +168,7 @@
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     optionPainters[diagram.kind](ctx, diagram, style.getPropertyValue('--project-focus').trim());
+    return true;
   }
 
   function elapsedClockLabels({ hour, minute, remaining }) {
@@ -199,6 +179,136 @@
       whole: `${start} → ${end}`, elapsed: `已过 ${minute} 分钟`, elapsedRange: `${start} → ${activity}`,
       remaining: remaining === null ? '还差 ？分钟' : `还差 ${remaining} 分钟`, remainingRange: `${activity} → ${end}`
     };
+  }
+
+  function paintDepartureArcLabels(ctx, centre, parts, colors, surface) {
+    ctx.font = '650 14px system-ui, sans-serif';
+    for (const [index, [from, to]] of parts.entries()) {
+      const bearing = (from + to) * 3;
+      const anchor = polar(centre, bearing, 108);
+      const [naturalX] = polar(centre, bearing, 132);
+      const [, y] = polar(centre, bearing, 124);
+      const text = `${from - to} 分钟`;
+      const half = ctx.measureText(text).width / 2 + 3;
+      // 短弧都靠近 12 点时，左右分开标注并用引线指回各自的色带。
+      const side = index === 0 ? 1 : -1;
+      const nearY = Math.max(0, Math.abs(y - centre[1]) - 9);
+      const clearX = nearY < 112 ? Math.sqrt(112 ** 2 - nearY ** 2) + half : 0;
+      const room = ctx.canvas.width / 4 - half - 1;
+      const offset = Math.min(room, Math.max(Math.abs(naturalX - centre[0]), half + 4, clearX));
+      const x = centre[0] + side * offset;
+      ctx.strokeStyle = colors[index];
+      line(ctx, anchor, [x, y], 1.25);
+      ctx.fillStyle = surface;
+      ctx.fillRect(x - half, y - 9, 2 * half, 18);
+      ctx.fillStyle = colors[index];
+      ctx.fillText(text, x, y);
+    }
+  }
+
+  function paintDepartureClock(ctx, diagram, style) {
+    const { minute, rewind, parts } = diagram;
+    const centre = [115, 115];
+    const radius = 105;
+    const accent = style.getPropertyValue('--project-primary').trim();
+    const extra = style.getPropertyValue('--project-focus').trim();
+    const surface = style.getPropertyValue('--project-surface').trim();
+    const colors = [accent, extra];
+    const angle = value => (value % 60 - 15) * Math.PI / 30;
+    const point = (value, distance = radius) => polar(centre, value % 60 * 6, distance);
+    ctx.translate(ctx.canvas.width / 4 - centre[0], ctx.canvas.height / 4 - centre[1]);
+    figures.clock.paint(ctx, diagram, style);
+    ctx.save();
+    if (parts?.length) {
+      ctx.lineCap = 'butt';
+      ctx.lineWidth = 12;
+      ctx.globalAlpha = .35;
+      parts.forEach(([from, to], index) => {
+        ctx.strokeStyle = colors[index];
+        ctx.beginPath();
+        ctx.arc(...centre, radius, angle(from), angle(from) - (from - to) * Math.PI / 30, true);
+        ctx.stroke();
+      });
+      ctx.globalAlpha = 1;
+      ctx.lineCap = 'round';
+      if (!rewind) {
+        const departure = parts.at(-1)[1];
+        ctx.strokeStyle = parts.length === 1 ? accent : extra;
+        const tip = point(departure);
+        line(ctx, point(departure + 1.2, radius - 4), tip, 2);
+        line(ctx, tip, point(departure + 1.2, radius + 4), 2);
+      }
+      if (parts.length === 2) {
+        ctx.fillStyle = accent;
+        circle(ctx, point(parts[0][1]), 3, true);
+      }
+    }
+    ctx.fillStyle = accent;
+    circle(ctx, point(minute), 4, true);
+    if (rewind) {
+      const selected = minute - rewind.minutes;
+      const handle = point(selected, 97);
+      ctx.strokeStyle = ctx.fillStyle = extra;
+      const tip = point(selected, 72);
+      line(ctx, centre, tip, 3);
+      ctx.globalAlpha = .35;
+      line(ctx, tip, handle, 2);
+      ctx.globalAlpha = 1;
+      circle(ctx, handle, 7, true);
+      ctx.strokeStyle = surface;
+      ctx.lineWidth = 1.5;
+      circle(ctx, handle, 7);
+    }
+    if (parts?.length === 2) paintDepartureArcLabels(ctx, centre, parts, colors, surface);
+    ctx.restore();
+  }
+
+  function paintClockProgress(ctx, centre, { hour, minute, focus }, style) {
+    const accent = style.getPropertyValue('--project-primary').trim();
+    const extra = style.getPropertyValue('--project-focus').trim();
+    const isMinute = focus === 'minute';
+    const whole = isMinute ? minute - minute % 5 : (hour % 12) * 5;
+    const radius = 94;
+    const angle = mark => (mark - 15) * Math.PI / 30;
+    const arc = (start, end, color, opacity) => {
+      if (end <= start) return;
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = opacity;
+      ctx.lineCap = 'butt';
+      ctx.lineWidth = 13;
+      ctx.beginPath();
+      ctx.arc(...centre, radius, angle(start), angle(end));
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    };
+
+    ctx.save();
+    arc(0, whole, accent, .25);
+    ctx.fillStyle = accent;
+    circle(ctx, polar(centre, 0, radius), 2.5, true);
+    if (isMinute) {
+      arc(whole, minute, extra, .35);
+      ctx.font = '600 11px system-ui, sans-serif';
+      for (let mark = 0; mark <= whole; mark += 5) {
+        ctx.fillText(String(mark), ...polar(centre, mark * 6, 84));
+      }
+      ctx.font = '650 14px system-ui, sans-serif';
+      ctx.fillStyle = ctx.strokeStyle = extra;
+      const remainder = minute - whole;
+      for (let offset = 1; offset <= remainder; offset++) {
+        const markAngle = (whole + offset) * 6;
+        // 扇开小格标签，让每条引线仍指向对应的刻度。
+        const labelAngle = markAngle + (offset - (remainder + 1) / 2) * 8;
+        const tick = polar(centre, markAngle, 106);
+        line(ctx, tick, polar(centre, labelAngle, 117), 1);
+        circle(ctx, tick, 2, true);
+        ctx.fillText(`+${offset}`, ...polar(centre, labelAngle, 127));
+      }
+    } else {
+      ctx.globalAlpha = .21;
+      circle(ctx, polar(centre, whole * 6, 81), 10, true);
+    }
+    ctx.restore();
   }
 
   const figures = {
@@ -212,15 +322,23 @@
       }
     },
     seating: {
-      label: '带座位和停用标记的桌子示意图',
+      label: ({ reviewSeats }) => reviewSeats ? '桌位图，点线圆表示空座，有叉号的桌子停用' : '带座位和停用标记的桌子示意图',
       size: [300, 142],
-      paint(ctx, { tables, seats, unavailable }) {
+      paint(ctx, { tables, seats, unavailable, reviewSeats, occupied = 0 }) {
         for (let index = 0; index < tables; index++) {
           const x = 49 + (index % 3) * 100;
           const y = 34 + Math.floor(index / 3) * 71;
           ctx.strokeRect(x - 17, y - 10, 34, 20);
-          const places = [[x - 25, y], [x + 25, y], [x, y - 18], [x, y + 18]];
-          places.slice(0, seats).forEach(spot => circle(ctx, spot, 3, true));
+          const offset = reviewSeats ? [29, 23] : [25, 18];
+          const places = [[x - offset[0], y], [x + offset[0], y], [x, y - offset[1]], [x, y + offset[1]]];
+          for (const spot of places.slice(0, seats)) {
+            const filled = index !== unavailable && occupied > 0;
+            if (filled) occupied--;
+            ctx.save();
+            if (reviewSeats && !filled) ctx.setLineDash([1, 3]);
+            circle(ctx, spot, reviewSeats ? 6 : 3, !reviewSeats || filled);
+            ctx.restore();
+          }
           if (index === unavailable) {
             line(ctx, [x - 12, y - 7], [x + 12, y + 7], 2);
             line(ctx, [x + 12, y - 7], [x - 12, y + 7], 2);
@@ -290,7 +408,8 @@
       }
     },
     'angle-rays': {
-      label: '一条实线和三条标为甲、乙、丙的虚线从同一个顶点出发', size: [220, 180],
+      label: ({ rays }) => rays.length === 1 ? `实线和虚线「${rays[0]}」从同一个顶点出发` :
+        `实线和标为${rays.join('、')}的虚线从同一个顶点出发`, size: [220, 180],
       paint(ctx, { rotation, degrees, rays }) {
         const vertex = [110, 90];
         line(ctx, vertex, polar(vertex, rotation, 62), 3);
@@ -318,9 +437,42 @@
       }
     },
     polygon: {
-      label: '由线段围成的图形', size: [260, 160],
-      paint(ctx, { sides, tilt, diagonals = 0 }) {
-        const vertex = index => polar([130, 78], tilt * 15 + index * 360 / sides, 65);
+      label: ({ sides, diagonals, focus }) => focus === 'outside' ? `图形外轮廓已高亮，从 1 编号到 ${sides}` :
+        focus === 'inside' ? `图形内部线段已高亮，从 1 编号到 ${diagonals}` : '由线段围成的图形',
+      size: [260, 160],
+      paint(ctx, { sides, tilt, diagonals = 0, focus }, style) {
+        const centre = [130, 78];
+        const vertex = index => polar(centre, tilt * 15 + index * 360 / sides, focus ? 56 : 65);
+        const inside = Array.from({ length: diagonals }, (_, index) => [vertex(0), vertex(index + 2)]);
+        if (focus) {
+          const outer = focus === 'outside';
+          const outside = Array.from({ length: sides }, (_, index) => [vertex(index), vertex((index + 1) % sides)]);
+          const highlighted = outer ? outside : inside;
+          const background = outer ? inside : outside;
+          ctx.save();
+          ctx.globalAlpha = .28;
+          for (const edge of background) line(ctx, ...edge);
+          ctx.restore();
+          const accent = outer ? style.getPropertyValue('--project-primary').trim() : '#305b91';
+          const surface = style.getPropertyValue('--project-surface').trim();
+          ctx.strokeStyle = accent;
+          for (const edge of highlighted) line(ctx, ...edge, 2.7);
+          ctx.font = '650 11px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          highlighted.forEach(([start, end], index) => {
+            const middle = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2];
+            const dx = outer ? middle[0] - centre[0] : start[1] - end[1];
+            const dy = outer ? middle[1] - centre[1] : end[0] - start[0];
+            const scale = (outer ? 13 : 8) / Math.hypot(dx, dy);
+            const position = [middle[0] + dx * scale, middle[1] + dy * scale];
+            ctx.fillStyle = surface;
+            circle(ctx, position, 7.5, true);
+            ctx.fillStyle = accent;
+            ctx.fillText(String(index + 1), ...position);
+          });
+          return;
+        }
         ctx.beginPath();
         ctx.moveTo(...vertex(0));
         for (let index = 1; index < sides; index++) {
@@ -329,25 +481,53 @@
         ctx.closePath();
         ctx.lineWidth = 3;
         ctx.stroke();
-        for (let index = 0; index < diagonals; index++) line(ctx, vertex(0), vertex(index + 2));
+        for (const edge of inside) line(ctx, ...edge);
       }
     },
     clock: {
       label: '带时针和分针的钟面', size: [230, 230],
-      paint(ctx, { hour, minute, hide }) {
+      paint(ctx, { hour, minute, hide, focus }, style) {
         const centre = [115, 115];
-        circle(ctx, centre, 106);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
+        if (focus) paintClockProgress(ctx, centre, { hour, minute, focus }, style);
+        circle(ctx, centre, 106);
         for (let mark = 0; mark < 60; mark++) {
           const major = mark % 5 === 0;
           line(ctx, polar(centre, mark * 6, 101), polar(centre, mark * 6, major ? 93 : 97), major ? 2 : 1);
-          if (major) ctx.fillText(String(mark / 5 || 12), ...polar(centre, mark * 6, 81));
+          if (major) ctx.fillText(String(mark / 5 || 12), ...polar(centre, mark * 6, focus === 'minute' ? 66 : 81));
         }
-        if (hide !== 'hour') line(ctx, centre, polar(centre, hour * 30 + minute * .5, 51), 6);
-        if (hide !== 'minute') line(ctx, centre, polar(centre, minute * 6, 73), 3);
+        const hands = focus === 'hour' ? ['minute', 'hour'] : ['hour', 'minute'];
+        for (const hand of hands) {
+          if (hand === hide) continue;
+          ctx.globalAlpha = focus && focus !== hand ? .32 : 1;
+          if (hand === 'hour') line(ctx, centre, polar(centre, hour * 30 + minute * .5, 51), 6);
+          else line(ctx, centre, polar(centre, minute * 6, 73), 3);
+        }
+        ctx.globalAlpha = 1;
         circle(ctx, centre, 4, true);
       }
+    },
+    'review-clock-reading': {
+      label({ hour, minute, focus }) {
+        if (focus === 'hour') return `短针从 12 顺时针走，最后经过的小时刻度是 ${hour}`;
+        const remainder = minute % 5;
+        const labels = Array.from({ length: remainder }, (_, index) => `+${index + 1}`);
+        return `长针从 12 顺时针走，每大格 5 分钟，到 ${minute - remainder} 分${remainder ? `，再数小格 ${labels.join('、')}` : ''}`;
+      },
+      size: [282, 282],
+      paint(ctx, diagram, style) {
+        ctx.translate(26, 26);
+        figures.clock.paint(ctx, diagram, style);
+      }
+    },
+    'review-departure-clock': {
+      label: ({ hour, minute, arrivalLabel, parts, rewind }) => {
+        const time = `${arrivalLabel}时刻的钟面，${hour} 时 ${minute} 分`;
+        if (parts) return `${time}，沿色带逆时针往回数，${parts.map(([from, to]) => `${from - to} 分钟`).join('，再往回 ')}`;
+        return rewind ? `${time}，带圆点的长针可以往回拨` : time;
+      },
+      size: ({ rewind, parts }) => rewind || parts?.length === 2 ? [328, 280] : [244, 244], paint: paintDepartureClock
     },
     'review-elapsed-clock': {
       label(diagram) {
@@ -428,17 +608,37 @@
       }
     },
     'review-grid': {
-      label({ rows, columns, highlight }) {
+      label({ rows, columns, highlight, markRightAngles }) {
+        if (markRightAngles) return `用 ${columns} 个正方形拼成的长方形外框，四个直角已高亮`;
         const grid = `${rows} 行 ${columns} 列的方格`;
         if (!highlight) return grid;
         const { row, column, width, height } = highlight;
         return `${grid}，从第 ${row + 1} 行第 ${column + 1} 列框出宽 ${width} 格、高 ${height} 格的长方形`;
       },
       size: [280, 145],
-      paint(ctx, { rows, columns, highlight }, style) {
+      paint(ctx, { rows, columns, highlight, markRightAngles }, style) {
         const cell = Math.min(220 / columns, 104 / rows, 43);
         const left = (280 - cell * columns) / 2;
         const top = (145 - cell * rows) / 2;
+        const right = left + cell * columns;
+        const bottom = top + cell * rows;
+        if (markRightAngles) {
+          ctx.lineWidth = 2;
+          ctx.strokeRect(left, top, right - left, bottom - top);
+          const mark = cell * .22;
+          ctx.strokeStyle = style.getPropertyValue('--project-focus').trim();
+          ctx.lineWidth = 3;
+          for (const [x, dx] of [[left, mark], [right, -mark]]) {
+            for (const [y, dy] of [[top, mark], [bottom, -mark]]) {
+              ctx.beginPath();
+              ctx.moveTo(x + dx, y);
+              ctx.lineTo(x, y);
+              ctx.lineTo(x, y + dy);
+              ctx.stroke();
+            }
+          }
+          return;
+        }
         const outline = highlight && [
           left + highlight.column * cell, top + highlight.row * cell, highlight.width * cell, highlight.height * cell
         ];
@@ -446,8 +646,8 @@
           ctx.fillStyle = style.getPropertyValue('--project-soft').trim();
           ctx.fillRect(...outline);
         }
-        for (let row = 0; row <= rows; row++) line(ctx, [left, top + row * cell], [left + cell * columns, top + row * cell]);
-        for (let col = 0; col <= columns; col++) line(ctx, [left + col * cell, top], [left + col * cell, top + cell * rows]);
+        for (let row = 0; row <= rows; row++) line(ctx, [left, top + row * cell], [right, top + row * cell]);
+        for (let col = 0; col <= columns; col++) line(ctx, [left + col * cell, top], [left + col * cell, bottom]);
         if (outline) {
           ctx.strokeStyle = style.getPropertyValue('--project-primary').trim();
           ctx.lineWidth = 4;
@@ -547,8 +747,8 @@
         `向${['北', '东', '南', '西'][value]}${distances ? ` ${distances[index]} 米` : ''}`), names?.[1] ?? '终点'].join('，'),
       size: [320, 190],
       paint(ctx, { directions, distances, names }) {
-        const points = [[151, 101]];
-        directions.forEach((value, index) => points.push(polar(points[index], value * 90, distances ? 56 + 2 * distances[index] : 61)));
+        const lengths = directions.map((_, index) => distances ? 56 + 2 * distances[index] : 61);
+        const points = routePoints(directions, lengths, [151, 101]);
         ctx.textAlign = 'center';
         ctx.fillText('北 ↑', 283, 27);
         directions.forEach((value, index) => {
@@ -578,13 +778,110 @@
     return element;
   }
 
-  function renderTimeline({ points, duration }) {
+  function departureClockDial(canvas, hour, arrivalMinute, { minutes, limit, onChange }, redraw) {
+    const dial = node('div', 'departure-clock-dial');
+    const badge = node('span', 'departure-clock-minutes');
+    badge.setAttribute('aria-hidden', 'true');
+    const count = node('strong', '', minutes);
+    badge.append(count, node('span', '', ' 分钟'));
+    dial.append(canvas, badge);
+    canvas.tabIndex = 0;
+    canvas.setAttribute('role', 'slider');
+    canvas.setAttribute('aria-valuemin', '0');
+    canvas.setAttribute('aria-valuemax', String(limit));
+    const centre = [canvas.width / 4, canvas.height / 4];
+
+    let saved = minutes;
+    const clamp = value => Math.max(0, Math.min(value, limit));
+    const update = value => {
+      minutes = Math.round(clamp(value));
+      const parts = window.MathReviewVisuals.departureClockParts(hour * 60 + arrivalMinute, minutes);
+      let description = `已往回 ${minutes} 分钟`;
+      if (parts.length === 2) {
+        const [whole, remainder] = parts.map(([from, to]) => from - to);
+        description += `，到 ${hour}:00 用了 ${whole} 分钟，再往回 ${remainder} 分钟`;
+      }
+      count.textContent = minutes;
+      canvas.setAttribute('aria-valuenow', String(minutes));
+      canvas.setAttribute('aria-valuetext', description);
+      const [x, y] = polar(centre, (arrivalMinute - minutes) * 6 + 36, 49);
+      badge.style.left = `${x / centre[0] * 50}%`;
+      badge.style.top = `${y / centre[1] * 50}%`;
+      redraw(minutes, parts);
+    };
+    const save = () => {
+      if (minutes === saved) return;
+      onChange(minutes);
+      saved = minutes;
+    };
+    let drag;
+    const stepByKey = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
+    canvas.addEventListener('keydown', event => {
+      const step = stepByKey[event.key];
+      if (!step || drag) return;
+      event.preventDefault();
+      update(minutes + step);
+      save();
+    });
+    const pointerAngle = event => {
+      const rect = canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left - rect.width / 2;
+      const y = event.clientY - rect.top - rect.height / 2;
+      return Math.hypot(x, y) < rect.width * .08 ? null : Math.atan2(y, x);
+    };
+    const move = event => {
+      if (event.pointerId !== drag?.id) return;
+      const angle = pointerAngle(event);
+      if (angle !== null && drag.angle !== null) {
+        // 把两次指针方向的差折回半圈以内，跨过 12 点时仍继续累计。
+        const turn = (drag.angle - angle + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
+        drag.value = clamp(drag.value + turn * 30 / Math.PI);
+        if (Math.round(drag.value) !== minutes) update(drag.value);
+      }
+      drag.angle = angle;
+    };
+    const stop = event => {
+      if (event.pointerId !== drag?.id) return;
+      drag = undefined;
+      save();
+    };
+    canvas.addEventListener('pointerdown', event => {
+      if (drag || !event.isPrimary || event.button !== 0) return;
+      canvas.focus({ preventScroll: true });
+      drag = { id: event.pointerId, angle: pointerAngle(event), value: minutes };
+      canvas.setPointerCapture(event.pointerId);
+    });
+    canvas.addEventListener('pointermove', move);
+    canvas.addEventListener('pointerup', event => { move(event); stop(event); });
+    canvas.addEventListener('lostpointercapture', stop);
+    canvas.addEventListener('pointercancel', stop);
+    update(minutes);
+    return dial;
+  }
+
+  function renderDepartureClock({ hour, minute, arrivalLabel, departureLabel, durationLabel, parts, rewind }, canvas, redraw) {
+    const formatTime = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
+    const figure = node('figure', 'review-departure-clock');
+    const caption = node('figcaption', 'departure-clock-caption');
+    const destination = parts ? formatTime(parts.at(-1)[1]) : '？';
+    caption.append(node('span', '', `${arrivalLabel} ${formatTime(hour * 60 + minute)}`),
+      node('span', '', `${departureLabel} ${destination}`), node('span', 'departure-clock-duration', durationLabel));
+    if (rewind) {
+      figure.append(node('p', 'departure-clock-instruction', '拖动带圆点的长针往回拨。'), departureClockDial(canvas, hour, minute, rewind, redraw));
+    } else {
+      figure.append(canvas);
+    }
+    figure.append(caption);
+    return figure;
+  }
+
+  function renderTimeline({ points }) {
     const figure = node('figure', 'review-timeline');
     figure.setAttribute('role', 'img');
     const labels = points.map(({ label, value }) => [label, value].filter(Boolean).join(' '));
-    figure.setAttribute('aria-label', ['时间轴，从左到右', ...labels, duration].filter(Boolean).join('，'));
+    figure.setAttribute('aria-label', ['时间轴，从左到右', ...labels].join('，'));
     const track = node('div', 'review-timeline-track');
-    if (points.length > 2 || duration) track.dataset.detail = '';
+    if (points.length > 2) track.dataset.detail = '';
     points.forEach(({ label, value, position }, index) => {
       const point = node('div', 'review-time-point');
       point.style.setProperty('--time-position', `${position * 100}%`);
@@ -593,7 +890,6 @@
       if (value) point.append(node('span', 'review-time-value', value));
       track.append(point);
     });
-    if (duration) track.append(node('span', 'review-time-duration', duration));
     figure.append(track);
     return figure;
   }
@@ -635,6 +931,7 @@
   function renderAllocation({ shape, capacity, per, item, seats, groups }) {
     const figure = node('figure', 'review-allocation');
     figure.dataset.shape = shape;
+    if (seats) figure.dataset.seats = '';
     for (const { label, count, occupied, stage } of groups) {
       const panel = node('div', 'review-allocation-panel');
       panel.dataset.stage = stage;
@@ -672,24 +969,46 @@
     const root = reviewFigures[diagram.kind]();
     if (diagram.kind === 'review-flow' || diagram.kind === 'review-track') {
       for (const text of diagram.cells ?? diagram.points) root.append(node('li', '', text));
-    } else if (diagram.kind === 'review-groups') {
-      for (const { count, each, name, tone, unit = '个点' } of diagram.sets) {
-        const section = node('div', 'review-group-set');
-        if (tone) section.dataset.tone = tone;
-        if (name) {
-          const label = node('p', '', name);
-          if (tone) label.dataset.pinyin = '';
-          section.append(label);
+      if (diagram.kind === 'review-track' && diagram.equalSpacing) {
+        const figure = node('figure', 'review-sequence-track');
+        figure.style.setProperty('--sequence-columns', diagram.points.length);
+        figure.append(root);
+        if (diagram.showNeighborGap) {
+          const gap = node('span', 'review-track-gap', '?');
+          const [left, right] = diagram.points;
+          gap.setAttribute('role', 'img');
+          gap.setAttribute('aria-label', `${left} 和 ${right} 相差多少？`);
+          figure.append(gap);
         }
-        const groups = node('ul', 'review-dot-sets');
+        return figure;
+      }
+    } else if (diagram.kind === 'review-groups') {
+      let groups;
+      for (const { count, each, name, tone, occupied = 0, unit = '个点' } of diagram.sets) {
+        if (!groups || tone !== 'remainder-dots') {
+          const section = node('div', 'review-group-set');
+          if (tone) section.dataset.tone = tone;
+          if (name) {
+            const label = node('p', '', name);
+            if (tone) label.dataset.pinyin = '';
+            section.append(label);
+          }
+          groups = node('ul', 'review-dot-sets');
+          section.append(groups);
+          root.append(section);
+        }
         for (let group = 0; group < count; group++) {
           const item = node('li', 'review-dot-set');
-          for (let index = 0; index < each; index++) item.append(node('i'));
-          item.setAttribute('aria-label', each ? `${each} ${unit}` : '一个空格');
+          if (tone) item.dataset.tone = tone;
+          const seated = Math.max(0, Math.min(each, occupied - group * each));
+          for (let index = 0; index < each; index++) {
+            const dot = node('i');
+            if (index < seated) dot.dataset.occupied = '';
+            item.append(dot);
+          }
+          item.setAttribute('aria-label', seated ? `${each} ${unit}，已坐 ${seated} 人` : each ? `${each} ${unit}` : '一个空格');
           groups.append(item);
         }
-        section.append(groups);
-        root.append(section);
       }
     } else if (diagram.kind === 'review-bars') {
       const max = Math.max(...diagram.rows.map(row => row.parts.reduce((sum, part) => sum + part.size, row.offset ?? 0)));
@@ -733,9 +1052,32 @@
     return root;
   }
 
+  const blockColors = { red: '红色', blue: '蓝色' };
+  const blockShapes = { triangle: '三角形', circle: '圆形', square: '方形' };
+
+  function classificationGroup(items, title) {
+    const area = node('div', 'classification-group');
+    if (title) area.append(node('p', '', title));
+    const tray = node('div', 'classification-tray');
+    if (title) {
+      tray.setAttribute('role', 'group');
+      tray.setAttribute('aria-label', title);
+    }
+    for (const { color, shape, size } of items) {
+      const block = node('span', 'classification-block');
+      block.dataset.color = color;
+      block.dataset.shape = shape;
+      if (size) block.dataset.size = size;
+      block.setAttribute('role', 'img');
+      const sizeName = size === 'large' ? '大' : size === 'small' ? '小' : '';
+      block.setAttribute('aria-label', `${sizeName}${blockColors[color]}${blockShapes[shape]}积木`);
+      tray.append(block);
+    }
+    area.append(tray);
+    return area;
+  }
+
   function renderBlockClassification({ target, counts }) {
-    const colorNames = { red: '红色', blue: '蓝色' };
-    const shapeNames = { triangle: '三角形', circle: '圆形' };
     const blocks = Object.entries(counts).flatMap(([color, shapes]) =>
       Object.entries(shapes).flatMap(([shape, count]) => Array.from({ length: count }, () => ({ color, shape }))));
     const mixed = [...blocks];
@@ -747,26 +1089,6 @@
       [mixed[index], mixed[other]] = [mixed[other], mixed[index]];
     }
 
-    function group(items, title) {
-      const area = node('div', 'classification-group');
-      if (title) area.append(node('p', '', title));
-      const tray = node('div', 'classification-tray');
-      if (title) {
-        tray.setAttribute('role', 'group');
-        tray.setAttribute('aria-label', title);
-      }
-      for (const { color, shape } of items) {
-        const block = node('span', 'classification-block');
-        block.dataset.color = color;
-        block.dataset.shape = shape;
-        block.setAttribute('role', 'img');
-        block.setAttribute('aria-label', colorNames[color] + shapeNames[shape]);
-        tray.append(block);
-      }
-      area.append(tray);
-      return area;
-    }
-
     function stage(name, title, ...groups) {
       const section = node('section', 'classification-stage');
       section.dataset.classificationStage = name;
@@ -774,32 +1096,37 @@
       return section;
     }
 
-    const colors = Object.entries(colorNames).map(([color, label]) => group(mixed.filter(block => block.color === color), label));
+    const colors = Object.entries(blockColors).map(([color, label]) => classificationGroup(mixed.filter(block => block.color === color), label));
     const selected = blocks.filter(block => block.color === target);
-    const shapes = Object.entries(shapeNames).map(([shape, label]) => group(selected.filter(block => block.shape === shape), label));
+    const shapes = Object.keys(counts[target]).map(shape => classificationGroup(selected.filter(block => block.shape === shape), blockShapes[shape]));
     const figure = node('figure', 'block-classification');
     const stages = node('div', 'classification-stages');
-    stages.append(stage('mixed', '分类前', group(mixed)),
+    stages.append(stage('mixed', '分类前', classificationGroup(mixed)),
       stage('color', '先按颜色分', ...colors),
-      stage('shape', `${colorNames[target]}积木按形状分`, ...shapes));
+      stage('shape', `${blockColors[target]}积木按形状分`, ...shapes));
     figure.append(node('figcaption', '', '一个图形代表一块积木。'), stages);
     return figure;
   }
 
-  function renderFlagRoad({ length, gap, showExample, showAnswer, exampleStep, showOriginalHeading, highlightEnds }) {
+  function renderFlagRoad({ length, gap, showExample, showAnswer, exampleStep, showOriginalHeading, highlightEnds,
+    ends = [true, true], lamps = false, distanceUnknown = false }) {
     const figure = node('figure', 'review-flag-road');
     figure.toggleAttribute('data-example', showExample);
     figure.toggleAttribute('data-complete', showAnswer);
 
-    function road(distance, step, complete, mode) {
+    function road(distance, step, reveal, mode) {
       const track = node('div', 'flag-road-track');
       const segments = distance / step;
+      const complete = reveal || segments <= 2 || distanceUnknown;
       const practiceExample = mode === 'segments' || mode === 'flags';
       const marks = complete ? Array.from({ length: segments + 1 }, (_, index) => index * step) : [0, step, distance];
+      const object = lamps ? '灯' : '旗';
+      const endLabel = ends[1] ? '两端都放' : ends[0] ? '起点放，终点不放' : '两端都不放';
       track.setAttribute('role', 'img');
       track.setAttribute('aria-label', practiceExample ? `旗位在 ${marks.join('、')} 米处，相邻旗位之间是一段。` :
-        `从 0 米到 ${distance} 米，每隔 ${step} 米插旗，两端都插` +
-        (complete ? `，共 ${segments} 段、${segments + 1} 面旗` : '，中间部分旗位省略'));
+        distanceUnknown && !reveal ? `从第一面${object}到最后一面${object}，每隔 ${step} 米，总长度待求` :
+          `从 0 米到 ${distance} 米，每隔 ${step} 米放${object}，${endLabel}` +
+          (complete ? `，共 ${segments} 段、${segments - 1 + ends.filter(Boolean).length} ${lamps ? '盏灯' : '面旗'}` : `，中间部分${object}位省略`));
       const line = node('div', 'flag-road-line');
       if (complete) {
         for (let index = 0; index < segments; index++) {
@@ -817,10 +1144,12 @@
         const position = node('span', 'flag-road-position');
         position.style.setProperty('--flag-road-position', `${100 * mark / distance}%`);
         const point = node('span', 'flag-road-point');
+        point.toggleAttribute('data-empty', (mark === 0 && !ends[0]) || (mark === distance && !ends[1]));
         point.toggleAttribute('data-highlight', mode === 'flags' || (mode === 'ends' && (mark === 0 || mark === distance)));
         position.append(point);
         if (mark <= step || mark === distance) {
-          position.append(node('span', 'flag-road-distance', mark === distance ? `${mark} 米` : String(mark)));
+          const label = distanceUnknown && !reveal ? '？米' : `${mark} 米`;
+          position.append(node('span', 'flag-road-distance', mark === distance ? label : String(mark)));
         }
         track.append(position);
       }
@@ -846,24 +1175,41 @@
     }
     const original = node('div', 'flag-road-actual');
     if (showExample || showOriginalHeading) original.append(node('p', 'flag-road-heading', '回到原题'));
-    original.append(road(length, gap, showAnswer, highlightEnds ? 'ends' : undefined));
+    const mode = highlightEnds ? 'ends' : undefined;
+    if (lamps) original.append(node('p', 'flag-road-heading', '路的一侧'));
+    original.append(road(length, gap, showAnswer, mode));
+    if (lamps) original.append(node('p', 'flag-road-heading', '路的另一侧'), road(length, gap, showAnswer, mode));
     figure.append(original);
     return figure;
+  }
+
+  function flagIcon(color) {
+    const icon = node('span', 'review-period-flag');
+    icon.dataset.color = color;
+    icon.setAttribute('aria-hidden', 'true');
+    return icon;
+  }
+
+  function renderFlagCycle({ colors, counted }) {
+    const queue = node('ol', 'review-flag-queue');
+    queue.setAttribute('aria-label', '一组彩旗的排列顺序');
+    colors.forEach((color, index) => {
+      const item = node('li', 'review-flag-position');
+      item.toggleAttribute('data-counted', index < counted);
+      item.setAttribute('aria-label', `第 ${index + 1} 面，${color === 'red' ? '红旗' : '蓝旗'}${index < counted ? '，已数' : ''}`);
+      item.append(flagIcon(color), node('span', 'review-flag-number', String(index + 1)));
+      queue.append(item);
+    });
+    return queue;
   }
 
   function renderPeriodFlags({ redEvery, blueEvery, positions, complete }) {
     const figure = node('figure', 'review-period-flags');
     figure.toggleAttribute('data-complete', complete);
-    function flag(color) {
-      const icon = node('span', 'review-period-flag');
-      icon.dataset.color = color;
-      icon.setAttribute('aria-hidden', 'true');
-      return icon;
-    }
     const legend = node('figcaption', 'review-period-legend');
     for (const [color, label, interval] of [['red', '红旗', redEvery], ['blue', '蓝旗', blueEvery]]) {
       const entry = node('span');
-      entry.append(flag(color), node('span', '', `${label}每隔 ${interval} 个位置`));
+      entry.append(flagIcon(color), node('span', '', `${label}每隔 ${interval} 个位置`));
       legend.append(entry);
     }
     const queue = node('ol', 'review-flag-queue');
@@ -876,8 +1222,8 @@
       position.setAttribute('role', 'img');
       position.setAttribute('aria-label', [`第 ${number} 人`, ...names].join('，'));
       const flags = node('span', 'review-flag-pair');
-      if (red) flags.append(flag('red'));
-      if (blue) flags.append(flag('blue'));
+      if (red) flags.append(flagIcon('red'));
+      if (blue) flags.append(flagIcon('blue'));
       position.append(flags, node('span', 'review-flag-number', String(number)));
       item.append(position);
       queue.append(item);
@@ -963,6 +1309,46 @@
     return figure;
   }
 
+  function renderBoxTransfer({ before, from, amount, after, unit = '颗' }) {
+    const figure = node('figure', 'review-box-transfer');
+    figure.dataset.from = from;
+    figure.toggleAttribute('data-complete', Boolean(after));
+    const names = ['甲盒', '乙盒'];
+    const to = 1 - from;
+
+    function row(counts, movingBox, finished) {
+      const containers = node('div', 'review-transfer-row');
+      counts.forEach((count, index) => {
+        const box = node('div', 'review-transfer-box');
+        const tray = node('div', 'review-transfer-tray');
+        tray.setAttribute('role', 'img');
+        tray.setAttribute('aria-label', index === movingBox ? `其中 ${amount} ${unit}是橙色的` : '盒内物品');
+        for (let dot = 0; dot < count; dot++) {
+          const bead = node('span', 'review-transfer-bead');
+          const nearArrow = index === 0 ? dot >= count - amount : dot < amount;
+          bead.toggleAttribute('data-moving', index === movingBox && nearArrow);
+          tray.append(bead);
+        }
+        box.append(node('p', 'review-transfer-label', `${names[index]} ${count} ${unit}`), tray);
+        containers.append(box);
+      });
+      if (!finished) {
+        const arrow = node('div', 'review-transfer-arrow');
+        arrow.dataset.from = from;
+        arrow.setAttribute('role', 'img');
+        arrow.setAttribute('aria-label', `从${names[from]}移 ${amount} ${unit}到${names[to]}`);
+        arrow.append(node('span', 'review-transfer-amount', `${amount} ${unit}`), node('span', 'review-transfer-shaft'));
+        containers.insertBefore(arrow, containers.lastElementChild);
+      }
+      return containers;
+    }
+
+    if (after) figure.append(node('p', 'review-transfer-heading', '移动前'));
+    figure.append(row(before, from, false));
+    if (after) figure.append(node('p', 'review-transfer-heading', '移动后'), row(after, to, true));
+    return figure;
+  }
+
   function renderLabelBoxes({ labels, things, sourceBox, branches }) {
     const figure = node('figure', 'review-label-boxes');
     figure.dataset.labelStage = branches?.[0].contents ? 'explained' : branches ? 'outcomes' : 'labels';
@@ -1010,8 +1396,30 @@
     return figure;
   }
 
+  function renderVerticalCalculation({ top, bottom, operator }) {
+    const figure = node('figure', 'review-vertical-calculation');
+    figure.setAttribute('role', 'img');
+    figure.setAttribute('aria-label', `竖式，${top} ${operator === '＋' ? '加' : '减'} ${bottom}`);
+    const first = node('div', 'vertical-calculation-top');
+    const second = node('div', 'vertical-calculation-bottom');
+    first.append(node('span', 'vertical-calculation-number', top));
+    second.append(node('span', 'vertical-calculation-operator', operator), node('span', 'vertical-calculation-number', bottom));
+    figure.append(first, second);
+    return figure;
+  }
+
   function render(placeholder, diagram) {
     if (!diagram) return;
+    if (diagram.kind === 'review-vertical-calculation') {
+      placeholder.replaceChildren(renderVerticalCalculation(diagram));
+      window.PinyinAid.annotate(placeholder);
+      return;
+    }
+    if (diagram.kind === 'review-box-transfer') {
+      placeholder.replaceChildren(renderBoxTransfer(diagram));
+      window.PinyinAid.annotate(placeholder);
+      return;
+    }
     if (diagram.kind === 'review-flag-road') {
       placeholder.replaceChildren(renderFlagRoad(diagram));
       window.PinyinAid.annotate(placeholder);
@@ -1020,6 +1428,18 @@
     if (diagram.kind === 'block-classification') {
       placeholder.replaceChildren(renderBlockClassification(diagram));
       window.PinyinAid.annotate(placeholder);
+      return;
+    }
+    if (diagram.kind === 'review-classification-groups') {
+      const figure = node('figure', 'block-classification');
+      for (const { count, ...block } of diagram.sets) {
+        figure.append(classificationGroup(Array.from({ length: count }, () => block)));
+      }
+      placeholder.replaceChildren(figure);
+      return;
+    }
+    if (diagram.kind === 'review-flag-cycle') {
+      placeholder.replaceChildren(renderFlagCycle(diagram));
       return;
     }
     if (diagram.kind === 'review-period-flags') {
@@ -1062,24 +1482,29 @@
       window.PinyinAid.annotate(placeholder);
       return;
     }
-    if (diagram.kind === 'table') {
-      const table = document.createElement('table');
-      table.className = 'assessment-table';
-      const head = table.createTHead().insertRow();
-      for (const label of diagram.headers) {
-        const cell = document.createElement('th');
-        cell.scope = 'col';
-        cell.dataset.pinyin = '';
-        cell.textContent = label;
-        head.append(cell);
+    if (diagram.kind === 'table' || diagram.kind === 'campus-map') {
+      const isCampusMap = diagram.kind === 'campus-map';
+      const table = node('table', isCampusMap ? 'assessment-table assessment-campus-map' : 'assessment-table');
+      if (isCampusMap) table.setAttribute('aria-label', '校园图，上方是北');
+      if (diagram.headers) {
+        const head = table.createTHead().insertRow();
+        for (const label of diagram.headers) {
+          const cell = node('th', '', label);
+          cell.scope = 'col';
+          head.append(cell);
+        }
       }
       const body = table.createTBody();
       for (const values of diagram.rows) {
         const row = body.insertRow();
         for (const value of values) {
           const cell = row.insertCell();
-          cell.dataset.pinyin = '';
-          cell.textContent = value;
+          if (isCampusMap) {
+            if (value) cell.append(node('span', 'campus-map-place', value));
+          } else {
+            cell.dataset.pinyin = '';
+            cell.textContent = value;
+          }
         }
       }
       placeholder.replaceChildren(table);
@@ -1092,28 +1517,40 @@
       return;
     }
     const figure = figures[diagram.kind];
-    const { size, paint } = figure;
+    const { paint } = figure;
+    const size = typeof figure.size === 'function' ? figure.size(diagram) : figure.size;
     const label = typeof figure.label === 'function' ? figure.label(diagram) : figure.label;
     const canvas = document.createElement('canvas');
     canvas.className = diagram.kind === 'clock' ? 'diagram face' : 'diagram';
     canvas.classList.toggle('cake-overview', diagram.kind === 'review-cake');
+    if (diagram.kind === 'review-clock-reading') canvas.dataset.clockHand = diagram.focus;
+    if (diagram.kind === 'polygon' && diagram.focus) canvas.dataset.segmentFocus = diagram.focus;
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', label);
     [canvas.width, canvas.height] = size.map(value => value * 2);
     canvas.textContent = label;
     const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.scale(2, 2);
-      const style = getComputedStyle(placeholder);
-      const ink = style.color;
-      ctx.strokeStyle = ink;
-      ctx.fillStyle = ink;
+    const style = getComputedStyle(placeholder);
+    const repaint = current => {
+      if (!ctx) return;
+      ctx.setTransform(2, 0, 0, 2, 0, 0);
+      ctx.clearRect(0, 0, ...size);
+      ctx.save();
+      ctx.strokeStyle = ctx.fillStyle = style.color;
       ctx.font = '14px system-ui, sans-serif';
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      paint(ctx, diagram, style);
+      paint(ctx, current, style);
+      ctx.restore();
+    };
+    if (!diagram.rewind) repaint(diagram);
+    if (diagram.kind === 'review-departure-clock') {
+      const redraw = (minutes, parts) => repaint({ ...diagram, parts, rewind: { ...diagram.rewind, minutes } });
+      placeholder.replaceChildren(renderDepartureClock(diagram, canvas, redraw));
+      window.PinyinAid.annotate(placeholder);
+    } else {
+      placeholder.replaceChildren(canvas);
     }
-    placeholder.replaceChildren(canvas);
   }
 
   window.MathAssessmentDiagrams = Object.freeze({ render, drawOption });

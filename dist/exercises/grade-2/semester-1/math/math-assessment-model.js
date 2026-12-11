@@ -759,11 +759,12 @@
     const confirmed = round.questionIds.slice(0, round.current);
     const queued = round.questionIds.slice(round.current);
     state.history.push(segment(confirmed, round.startedAt, now, confirmed.length, {
-      ...round.adaptive, carried: undefined, reviewed: confirmed.length, advice: undefined
+      ...round.adaptive, carried: undefined, reviewed: confirmed.length, advice: undefined, undoSkip: undefined
     }));
     state.draft = segment(queued, now, null, 0, {
       carried: Math.max(0, carried - round.current) || undefined, reviewed: -1, stop: null, summary: null,
       source: round.adaptive.source, advice: round.adaptive.advice,
+      ...(round.adaptive.undoSkip ? { undoSkip: true } : {}),
       ...(topicFor(round) ? { topic: round.adaptive.topic } : {})
     }, round.deferred);
     return true;
@@ -977,6 +978,7 @@
     const question = bank.getQuestion(id);
     const status = grade(question, round.answers[id]);
     if (status === 'blank') return false;
+    delete round.adaptive.undoSkip;
     if (question.scenario && status === 'wrong') {
       const review = round.adaptive.seatReview ??= seatReview.empty();
       review.current = seatReview.startForQuestion(id, round.answers[id][0]);
@@ -1000,6 +1002,23 @@
       round.adaptive.carried = carried || undefined;
     }
     round.adaptive.reviewed = round.current - 1;
+    round.adaptive.undoSkip = true;
+    return true;
+  }
+
+  function canUndoSkip(round) {
+    return Boolean(isStream(round) && round.adaptive.undoSkip && round.deferred?.length && !pendingReview(round));
+  }
+
+  function undoSkip(round) {
+    if (!canUndoSkip(round)) return false;
+    const fixed = adaptiveFixedLength(round);
+    round.questionIds.splice(round.current, 0, round.deferred.pop());
+    if (!round.deferred.length) delete round.deferred;
+    // 保留已经显示的下一题和草稿，避免后台出题重新排列它们。
+    round.adaptive.carried = fixed + 1;
+    round.adaptive.reviewed = round.current - 1;
+    delete round.adaptive.undoSkip;
     return true;
   }
 
@@ -1010,6 +1029,7 @@
     const question = bank.getQuestion(id);
     const blank = emptyAnswers(question);
     const draft = round.answers[id] ?? blank;
+    delete round.adaptive.undoSkip;
     if (question.scenario) {
       const records = round.adaptive.seatReview ??= seatReview.empty();
       records.current = seatReview.startForQuestion(id, draft[0], undefined, 'help');
@@ -1146,6 +1166,7 @@
       if ((!resumed && !streaming) || !Number.isInteger(carried) || carried < 1 || carried > questionIds.length) return false;
     }
     if (adaptive.advice !== undefined && (!streaming || typeof adaptive.advice !== 'string' || !adaptive.advice.trim() || adaptive.advice.length > 280)) return false;
+    if (adaptive.undoSkip !== undefined && (adaptive.undoSkip !== true || !canUndoSkip(round))) return false;
     const limit = adaptiveLimitFor(round);
     if ((!streaming && questionIds.length > limit) || questionIds.length - adaptiveFixedLength(round) > adaptiveBuffer ||
         !Number.isInteger(adaptive.reviewed) || adaptive.reviewed < -1 || adaptive.reviewed > current ||
@@ -1251,6 +1272,6 @@
     profile, plan, seatDiagnostic, startRound, promoteDraft, submit, validData, validTimestamp, validAnswer, recordActivity, recordProbe, probeStatus,
     adaptiveRequest, adaptiveEvidence, applyAdaptivePlan, refreshBuffer, refillAdaptive, confirmAdaptive, finishAdaptive,
     isStream, startStream, switchPractice, practiceCatalog, practiceSections, practiceTopic, topicFor, archiveStream, practiceContext,
-    pendingReview, requestReview, returnFromHelp, deferQuestion,
+    pendingReview, requestReview, returnFromHelp, deferQuestion, canUndoSkip, undoSkip,
     previousPractice, isReviewRetest, scheduleReviewRetest });
 });

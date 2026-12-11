@@ -6,6 +6,8 @@
 })(globalThis, animalReplacement => {
   'use strict';
 
+  const expectedLabel = field => field.optionLabels?.[field.expected] ?? field.expected;
+
   const byType = {
     carry: '先把个位相加。满十就把一个十放到十位，个位留下还不到十的部分。',
     borrow: '个位不够减时，从十位拿出一个十，换成十个一再减。十位也要少一个十。',
@@ -104,7 +106,7 @@
       valid: value => Array.isArray(value) && value.length === fields.length && fields.every((field, i) => validField(field, value[i])),
       ready: value => value.every(text => text.trim()),
       correct: value => fields.every((field, i) => mark(field, value[i])),
-      expected: fields.map(field => String(field.expected)).join('、')
+      expected: fields.map(expectedLabel).join('、')
     };
   }
 
@@ -125,8 +127,8 @@
     const intermediate = step.id !== 'retry' && step.fields.every(field =>
       !question.fields.some(answer => answer.expected === field.expected));
     if (intermediate) frames.push({ title: '把这一步接回原题',
-      equation: step.fields.map(field => `${field.label}：${field.expected}`).join('，'),
-      why: '用这个结果，再试着回答原题。' });
+      ...(step.reconnect ?? { equation: step.fields.map(field => `${field.label}：${expectedLabel(field)}`).join('，'),
+        why: '用这个结果，再试着回答原题。' }) });
     return frames;
   }
 

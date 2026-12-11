@@ -78,7 +78,9 @@ test('每种问法及旧题都能生成与题面对应的图示数据', () => {
       if (value && typeof value === 'object') Object.values(value).forEach(checkValues);
     };
     checkValues(diagram);
-    if (question.diagram) assert.equal(diagram, question.diagram, question.id);
+    if (question.diagram?.kind === 'seating') {
+      assert.deepEqual(diagram, { ...question.diagram, reviewSeats: true, occupied: question.scenario?.occupied ?? 0 });
+    } else if (question.diagram) assert.equal(diagram, question.diagram, question.id);
   };
   for (const type of bank.streamTypes) {
     for (const variant of bank.formsFor(type.id)) {
@@ -90,6 +92,11 @@ test('每种问法及旧题都能生成与题面对应的图示数据', () => {
   assert.deepEqual(visuals.overview(ruler), { kind: 'review-ruler', known: 7, fromRight: true });
   const ribbon = bank.getQuestion('length-convert:param-v1:overlap-joined:20-22-4-1');
   assert.ok(visuals.overview(ribbon).rows[0].parts.some(part => part.text === '重叠？'));
+  for (let size = 2; size <= 7; size++) {
+    const question = bank.getQuestion(`angle:param-v1:right-corner-combination:${size}`);
+    assert.equal(question.fields[0].expected, '4 个');
+    assert.deepEqual(visuals.overview(question), { kind: 'review-grid', rows: 1, columns: size, markRightAngles: true });
+  }
 });
 
 test('所有题型的图示选项与原判分值一一对应，追问选项调序后图跟着选项走', () => {
@@ -121,11 +128,82 @@ test('所有题型的图示选项与原判分值一一对应，追问选项调�
     for (const id of type.ids) checkQuestion(bank.getQuestion(id));
   }
   for (const key of ['optimization/cut-intersections', 'clock/hand-position', 'view/flat-view-of-solid',
-    'angle/complete-corner', 'classification/regroup-rule', 'logic-deduction/weighing-light-ball']) assert.ok(illustrated.has(key), key);
+    'angle/complete-corner', 'classification/regroup-rule',
+    'direction/reverse-route-order']) assert.ok(illustrated.has(key), key);
 
   const cake = bank.getQuestion('optimization:param-v1:cake-cuts:4');
   const options = ['和第一刀平行', '沿第一刀重新切', '与第一刀的切线相交'];
   assert.deepEqual(visuals.forOptions(cake, 'cut-intersections', { options }).map(({ index }) => index), [2, 0, 1]);
+  const oldCakeOptions = ['和第一刀的切线相交', '和第一刀平行', '沿着第一刀原来的切线切'];
+  assert.deepEqual(visuals.forOptions(cake, 'cut-intersections', { options: oldCakeOptions }).map(({ index }) => index), [1, 2, 0]);
+  const route = bank.getQuestion('direction:param-v1:route-undo:0-4-2-0');
+  const oldRouteOptions = ['随便一段都行', '最后走的那一段', '最先走的那一段'];
+  assert.deepEqual(visuals.forOptions(route, 'reverse-route-order', { options: oldRouteOptions }).map(picture => picture.highlight),
+    ['both', 'second', 'first']);
+});
+
+test('比较关系与种类判断用原文字，候选射线、切法与真实回程路段继续有图', () => {
+  const field = options => ({ options });
+  const compare = field(['比直角小', '和直角一样大', '比直角大']);
+  const angle = bank.getQuestion('angle:right-60');
+  for (const step of ['angle-comparison', 'target-angle-size', 'check-ray-0', 'check-ray-1', 'check-ray-2']) {
+    assert.equal(visuals.forOptions(angle, step, compare), undefined);
+  }
+  const weighing = bank.getQuestion('logic-deduction:param-v1:weighing-light-ball:3-1');
+  assert.match(weighing.prompt, /左盘较轻/);
+  assert.equal(visuals.forOptions(weighing, undefined, weighing.fields[0]), undefined);
+  assert.equal(visuals.forOptions(weighing, 'exclude-label', field(['只有一种', '两种都有', '盒子里没有东西'])), undefined);
+  const corner = bank.getQuestion('angle:param-v1:complete-corner:3-0-1');
+  assert.ok(visuals.forOptions(corner, undefined, corner.fields[0]).every(picture => picture.kind === 'angle-rays' && picture.showLabel));
+  const trial = review.startForQuestion(corner.id, ['甲'], now);
+  const candidate = review.stepsFor(trial).find(step => step.id === 'check-ray-0');
+  assert.deepEqual(candidate.diagram, { kind: 'angle-rays', degrees: [corner.diagram.degrees[0]], rays: ['甲'], rotation: corner.diagram.rotation });
+  const route = bank.getQuestion('direction:param-v1:route-undo:0-4-2-0');
+  assert.deepEqual(visuals.forOptions(route, 'reverse-route-order', field(['去程第二段', '从哪里开始都行']))
+    .map(({ highlight, showLabel }) => [highlight, showLabel]), [['second', true], ['both', true]]);
+});
+
+test('排队第一问显示等待人数并能读取各版已保存的选项', () => {
+  const id = 'optimization:param-v1:queue-order:4-6-12-1';
+  for (const version of [1, 3, 4, 7]) {
+    const trial = { ...review.startForQuestion(id, ['1'], now), version };
+    const step = review.stepsFor(trial).find(item => item.id === 'short-first');
+    const [field] = step.fields;
+    assert.match(step.prompt, /第 1 人用机器的这 6 分钟/);
+    assert.deepEqual(Object.values(field.optionLabels).sort(), ['0 人', '1 人', '2 人']);
+    assert.equal(field.optionLabels[field.expected], '2 人');
+    const savedOption = version < 4 ? '第二个做的人' : '第二位';
+    assert.equal(field.optionLabels[savedOption], '1 人');
+    assert.ok(review.select(trial, 'short-first', 'local'));
+    assert.ok(review.update(trial, 0, savedOption));
+    assert.ok(review.validData(roundTrip({ current: trial, history: [] })));
+  }
+});
+
+test('珠子移动图两边的数量随题目方向变化，讲解才显示结果', () => {
+  for (const [first, second, amount] of [[15, 21, 11], [33, 31, 12], [15, 11, 11]]) {
+    for (const direction of [0, 1]) {
+      const question = bank.getQuestion(`state-tracking:param-v1:transfer-containers:${first}-${second}-${amount}-${direction}`);
+      const scene = visuals.overview(question);
+      assert.deepEqual(scene, { kind: 'review-box-transfer', before: [first, second], from: direction, amount });
+      const explained = visuals.overview(question, { showAnswer: true });
+      assert.deepEqual(explained.after, direction ? [first + amount, second - amount] : [first - amount, second + amount]);
+      assert.deepEqual(explained.after, question.fields.map(field => field.expected));
+    }
+  }
+});
+
+test('数外边和内部线段的新追问按顺序，旧版保留原先的选问结果', () => {
+  const id = 'segments:param-v1:all-segments:8-1-5';
+  const trial = review.startForQuestion(id, ['8'], now);
+  assert.equal(review.select(trial, 'inside-segments', 'local'), false);
+  answer(trial, 'outside-segments', correct);
+  assert.deepEqual(review.available(trial).map(step => step.id), ['inside-segments']);
+  assert.ok(review.validData(roundTrip({ current: trial, history: [] })));
+  const old = { current: { ...review.startForQuestion(id, ['8'], now), version: 7 }, history: [] };
+  assert.ok(review.select(old.current, 'inside-segments', 'local'));
+  assert.ok(review.update(old.current, 0, '4'));
+  assert.ok(review.validData(roundTrip(old)));
 });
 
 test('两步分类沿用原题的四种积木数量和指定颜色', () => {
@@ -175,10 +253,54 @@ test('最少份数追问把全部对象画成整份和余下两部分', () => {
           assert.equal(sets.reduce((total, group) => total + group.count * group.each, 0), capacity * full + remainder);
           assert.equal(sets.reduce((count, group) => count + group.count, 0), question.fields[0].expected);
           assert.deepEqual(sets.map(({ tone, count, each }) => [tone, count, each]),
-            remainder ? [['complete', full, capacity], ['remainder', 1, remainder]] : [['complete', full, capacity]]);
+            remainder ? [['complete', full, capacity], ['remainder-dots', 1, remainder]] : [['complete', full, capacity]]);
         }
       }
     }
+  }
+});
+
+test('已有容器的提示图完整画出原有份数、待装整份和剩余对象', () => {
+  for (const [shortage, full, left] of [[1, 0, 1], [8, 2, 0], [9, 2, 1]]) {
+    for (const context of [0, 1]) {
+      const question = bank.getQuestion(`minimum-needed:param-v1:add-capacity:4-4-${shortage}-${context}`);
+      const { sets } = visuals.overview(question);
+      assert.equal(sets.reduce((total, { count, each }) => total + count * each, 0), 16 + shortage);
+      assert.deepEqual(sets.map(({ tone, count, each }) => [tone, count, each]),
+        [['complete', 4, 4], ['complete', full, 4], ...(left ? [['remainder-dots', 1, left]] : [])]);
+      assert.equal(sets.slice(1).reduce((total, set) => total + set.count, 0), question.fields[0].expected);
+    }
+  }
+});
+
+test('先扣费和固定人数平均分在各自步骤使用同一种整份与尾点', () => {
+  const fee = bank.getQuestion('maximum-affordable:param-v1:pay-fee-first:4-2-1-6');
+  const shares = bank.getQuestion('equal-share:param-v1:share-with-left:5-2-3');
+  const cards = bank.getQuestion('problem-target:param-v1:leftover-only:4-2-1');
+  assert.deepEqual(visuals.overview(fee, { stepId: 'fixed-cost' }).cells, ['带 15 元', '门票 6 元', '小火车每次 4 元']);
+  assert.equal(visuals.overview(shares).sets[1].each, 0);
+  const portions = diagram => diagram.sets.map(({ tone, count, each }) => [tone, count, each]);
+  const expected = [['complete', 2, 4], ['remainder-dots', 1, 1]];
+  assert.deepEqual(portions(visuals.overview(fee)), expected);
+  assert.deepEqual(portions(visuals.overview(cards)), expected);
+  assert.deepEqual(portions(visuals.overview(shares, { showAnswer: true })), [['complete', 5, 2], ['remainder-dots', 1, 3]]);
+});
+
+test('分类依据变式只改变题目所问的特征，周期旗列只标出余量前缀', () => {
+  for (const [rule, feature] of ['color', 'shape', 'size'].entries()) {
+    const question = bank.getQuestion(`classification:param-v1:choose-rule:${rule}-3-5`);
+    const { sets } = visuals.overview(question);
+    assert.deepEqual(sets.map(set => set.count), [3, 5]);
+    assert.deepEqual(['color', 'shape', 'size'].filter(key => sets[0][key] !== sets[1][key]), [feature]);
+  }
+  for (const reverse of [0, 1]) {
+    const question = bank.getQuestion(`cycle-position:param-v1:count-through-position:4-3-${reverse}`);
+    const trial = review.startForQuestion(question.id, ['0'], now);
+    const pending = review.stepsFor(trial).find(step => step.id === 'remaining-reds');
+    const whole = visuals.overview(question);
+    assert.deepEqual(whole.colors, reverse ? ['blue', 'blue', 'red', 'red'] : ['red', 'red', 'blue', 'blue']);
+    assert.deepEqual(pending.diagram, { ...whole, counted: 3 });
+    assert.equal(whole.colors.slice(0, 3).filter(color => color === 'red').length, pending.fields[0].expected);
   }
 });
 
@@ -250,7 +372,7 @@ test('到整点的时长在钟面上分段标记，提示后提交才揭示待�
   assert.deepEqual(visuals.overview(question, { showAnswer: true }), { ...clock, remaining: 49 });
 });
 
-test('经过时间的时间轴依时间比例标整点，保留待求时刻', () => {
+test('经过时间的时间轴依时间比例标整点', () => {
   const timeline = (form, parameters) => visuals.overview(bank.getQuestion(`elapsed:param-v1:${form}:${parameters}`));
   assert.deepEqual(timeline('cross-hour', '8-55-20').points, [
     { label: '开始', value: '8:55', position: 0 },
@@ -258,14 +380,24 @@ test('经过时间的时间轴依时间比例标整点，保留待求时刻', ()
     { label: '结束', value: '9:15', position: 1 }
   ]);
   assert.deepEqual(timeline('same-hour', '8-11-14').points.map(point => point.value), ['8:11', '8:25']);
-  assert.deepEqual(timeline('latest-start', '9-10-20'), {
-    kind: 'review-timeline',
-    points: [
-      { label: '出发', value: '？', position: 0 },
-      { label: '到达', value: '9:10', position: 1 }
-    ],
-    duration: '步行 20 分钟'
-  });
+});
+
+test('倒推出发时刻先画已知钟面，解析跨整点时才分成两段', () => {
+  const sample = bank.getQuestion('elapsed:param-v1:latest-start:11-38-48');
+  assert.deepEqual(visuals.overview(sample), { kind: 'review-departure-clock', hour: 11, minute: 38,
+    arrivalLabel: '到达', departureLabel: '出发', durationLabel: '步行 48 分钟' });
+  for (const [id, expectedParts] of [
+    [sample.id, [[698, 660], [660, 650]]],
+    ['elapsed:param-v1:latest-start:9-25-15', [[565, 550]]],
+    ['elapsed:param-v1:latest-start:9-20-20', [[560, 540]]],
+    ['elapsed:param-v1:latest-start:8-0-12', [[480, 468]]],
+    ['elapsed:transfer-latest-start-8-5', [[485, 480], [480, 455]]]
+  ]) {
+    const question = bank.getQuestion(id);
+    const diagram = visuals.overview(question, { showAnswer: true });
+    assert.deepEqual(diagram.parts, expectedParts, id);
+    assert.equal(diagram.parts.at(-1)[1], question.fields[0].expected * 60 + question.fields[1].expected, id);
+  }
 });
 
 test('方格数长方形按宽高分类，逐个枚举每类的全部位置', () => {

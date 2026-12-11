@@ -495,7 +495,11 @@
     ];
     return [
       number('fixed-group-size', '读出每袋或每盒的固定个数', '按照原题，装满一袋或一盒要放几个？', b, {
-        targets: [0], signals: markSignal(question, 0, b), hint: '在题里找到「每几个装一袋或一盒」，先确定一份的大小。'
+        targets: [0], signals: markSignal(question, 0, b), hint: '在题里找到「每几个装一袋或一盒」，先确定一份的大小。',
+        ...(question.form === 'pack-blocks' ? {
+          label: '每盒块数',
+          reconnect: { equation: `每盒装 ${b} 块`, why: `用 ${a * b} ÷ ${b} 求能装几盒。` }
+        } : {})
       }),
       withStep(base, 'unknown-group-count', { targets: [0], hint: '按同样大小的份不断圈，数能圈几份。问的是圈的份数。' })
     ];

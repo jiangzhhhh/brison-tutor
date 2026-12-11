@@ -110,11 +110,45 @@ test('跳过队列最后一题后仍能保存并补充新题', () => {
   assert.deepEqual(round.questionIds, []);
   const restored = JSON.parse(JSON.stringify(state));
   assert.ok(model.validData(restored));
+  const undo = JSON.parse(JSON.stringify(restored));
+  assert.ok(model.undoSkip(undo.draft));
+  assert.deepEqual(undo.draft.questionIds, [id]);
+  assert.ok(model.validData(undo));
   assert.ok(model.refillAdaptive(restored.draft, restored.history, options));
   assert.ok(restored.draft.questionIds.length > 0);
   assert.ok(!restored.draft.questionIds.includes(id));
   assert.deepEqual(restored.draft.deferred, [id]);
   assert.ok(model.validData(restored));
+});
+
+test('回到上一题只撤回最近一次跳过，保留其他记录和已展示的下一题草稿', () => {
+  const first = 'order:param-v1:grouped-subtract:7-7-1';
+  const second = 'classification:param-v1:choose-rule:0-3-3';
+  const next = 'optimization:param-v1:queue-order:1-5-10-2';
+  const state = model.emptyState();
+  const round = state.draft = model.startStream(null, [], options);
+  round.questionIds = [first, second, next];
+  assert.ok(model.deferQuestion(round));
+  round.answers[second] = correct(second);
+  assert.ok(model.deferQuestion(round));
+  round.answers[next] = ['5'];
+  assert.ok(model.switchPractice(state, 'classification/choose-rule', options));
+  assert.equal(model.canUndoSkip(state.draft), false);
+  assert.ok(model.switchPractice(state, null, options));
+  assert.ok(model.undoSkip(round));
+  assert.equal(model.undoSkip(round), false);
+  assert.deepEqual(round.questionIds.slice(0, 2), [second, next]);
+  assert.deepEqual(round.deferred, [first]);
+  assert.deepEqual(round.answers[second], correct(second));
+  assert.deepEqual(round.answers[next], ['5']);
+  assert.ok(model.applyAdaptivePlan(round, model.adaptiveRequest(round, [], options), undefined));
+  assert.deepEqual(round.questionIds.slice(0, 2), [second, next]);
+  assert.ok(model.validData(JSON.parse(JSON.stringify(state))));
+  assert.ok(model.deferQuestion(round));
+  round.answers[next] = correct(next);
+  assert.ok(model.confirmAdaptive(round));
+  assert.equal(model.canUndoSkip(round), false);
+  assert.deepEqual(round.deferred, [first, second]);
 });
 
 test('点提示保留未提交草稿，从年龄差开始并单独记录复测证据', () => {

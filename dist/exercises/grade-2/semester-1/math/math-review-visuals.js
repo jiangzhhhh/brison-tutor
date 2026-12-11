@@ -9,14 +9,28 @@
   const flow = (...cells) => ({ kind: 'review-flow', cells });
   const table = (headers, ...rows) => ({ kind: 'table', headers, rows });
   const groups = (...sets) => ({ kind: 'review-groups', sets });
+  const seatGroup = (count, each, name, occupied = 0) => ({ count, each, name, occupied, tone: 'empty-seats', unit: '个座位' });
   const bars = (...rows) => ({ kind: 'review-bars', rows });
   const numberLine = (...points) => ({ kind: 'review-track', points });
   const grid = (rows, columns) => ({ kind: 'review-grid', rows, columns });
   const given = prompt => [...new Set(prompt.match(/\d+(?:[：:]\d+)?\s*(?:厘米|毫米|分钟|小时|米|分|时|秒|元|岁|条|辆|颗|支|个|块|张|份|本|盒|袋|排|层|只|人|回|次|天|页|刀|声|倍)?/gu)
     ?.map(value => value.trim()) ?? [])];
-  const columns = (a, b, symbol = '') => table(['十位', '个位'], [Math.floor(a / 10), a % 10],
-    ...(b === undefined ? [] : [[`${symbol} ${Math.floor(b / 10)}`, b % 10]]), ['□', '□']);
+  const verticalCalculation = (top, bottom, operator) => ({ kind: 'review-vertical-calculation', top, bottom, operator });
   const grouped = (count, each, name = '') => groups({ count, each, name });
+  const fullPortion = (count, each, name, unit = '个点') => ({ count, each, name, tone: 'complete', unit });
+  function coloredDistribution(count, each, remainder, name, unit = '个点') {
+    return groups(
+      fullPortion(count, each, name, unit),
+      ...(remainder ? [{ count: 1, each: remainder, tone: 'remainder-dots', unit }] : [])
+    );
+  }
+  const coloredPortions = (total, each, name = '整份', unit = '个点') =>
+    coloredDistribution(Math.floor(total / each), each, total % each, name, unit);
+  function addedCapacity(capacity, ready, shortage, seats) {
+    const unit = seats ? '人' : '本书';
+    const waiting = coloredPortions(shortage, capacity, seats ? '还要安排' : '还要装', unit);
+    return groups(fullPortion(ready, capacity, '已有', unit), ...waiting.sets);
+  }
   const countDots = (total, name) => grouped(1, total, name);
   const pairBars = (left, right, names = ['第一个量', '第二个量']) => bars(
     { name: names[0], parts: [{ size: left, text: String(left) }] },
@@ -27,7 +41,7 @@
     return values.length > 1 ? flow(...values) : flow(values[0], '换单位', `□ ${values[0].endsWith(small) ? large : small}`);
   };
   const fmtTime = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
-  const timeline = (points, duration) => ({ kind: 'review-timeline', points, ...(duration ? { duration } : {}) });
+  const timeline = points => ({ kind: 'review-timeline', points });
   const compass = ['北', '东', '南', '西'];
 
   function elapsedTimeline(start, end, showAnswer) {
@@ -45,10 +59,21 @@
     return timeline(points);
   }
 
-  const departureTimeline = (end, duration) => timeline([
-    { label: '出发', value: '？', position: 0 },
-    { label: '到达', value: fmtTime(end), position: 1 }
-  ], duration);
+  function departureClockParts(arrival, duration) {
+    if (!duration) return [];
+    const boundary = arrival - arrival % 60;
+    const departure = arrival - duration;
+    return departure < boundary && boundary < arrival ? [[arrival, boundary], [boundary, departure]] : [[arrival, departure]];
+  }
+
+  function departureClock(q, hour, minute, duration, showAnswer) {
+    const isWalking = Boolean(q.parameters);
+    const diagram = { kind: 'review-departure-clock', hour, minute,
+      arrivalLabel: isWalking ? '到达' : '开场', departureLabel: isWalking ? '出发' : '开始踢球',
+      durationLabel: isWalking ? `步行 ${duration} 分钟` : `共 ${duration} 分钟` };
+    if (showAnswer) diagram.parts = departureClockParts(hour * 60 + minute, duration);
+    return diagram;
+  }
 
   function comparison(q, a, b) {
     const values = q.prompt.match(/\d+/g).map(Number);
@@ -117,18 +142,12 @@
       case 'around-closed-path': return { kind: 'review-ring', gap: `${b} 米` };
       case 'length-to-cuts':
         return q.parameters[2] ? { kind: 'review-ring', gap: `${b} 米` } : numberLine('一端', `每段 ${b} 米`, '另一端');
-      case 'distance-from-flags':
       case 'cuts-and-time':
-        return q.form !== 'cuts-and-time' || q.parameters[2] === 2 ?
+        return q.parameters[2] === 2 ?
           numberLine(...Array.from({ length: a }, (_, index) => String(index + 1))) :
           numberLine('切开前', `${a} 段`, `每次 ${b} 分钟`);
       case 'recover-original-length':
         return numberLine('原木条', `锯 ${a} 次`, `每段 ${b} 米`);
-      case 'lamps-two-sides':
-        return table(['路的左侧', '路的右侧'], [`每隔 ${b} 米`, `每隔 ${b} 米`], ['两端都放', '两端都放']);
-      case 'one-end':
-      case 'no-ends':
-        return numberLine('0', String(b), '…', String(a * b));
       case 'separate-logs':
         return groups({ count: a, each: 0, name: '第一根' }, { count: b, each: 0, name: '第二根' });
       default: return numberLine('起点', `每隔 ${b} 米`, '终点');
@@ -136,7 +155,7 @@
   }
 
   function elapsed(q, a, b, c, showAnswer = false) {
-    if (q.form === 'latest-start') return departureTimeline(a * 60 + b, `步行 ${c} 分钟`);
+    if (q.form === 'latest-start') return departureClock(q, a, b, c, showAnswer);
     if (q.form === 'compare-calendar') return timeline([
       { label: '更早', position: 0 },
       { label: '到校', value: fmtTime(a * 60 + b * 5), position: 0.5 },
@@ -155,11 +174,7 @@
   }
 
   function prepareCycle(q) {
-    if (q.flagGroups) {
-      const width = q.flagGroups.width;
-      const red = Boolean(q.parameters[2]) ? index => index >= width - 2 : index => index < 2;
-      return flow(...Array.from({ length: width }, (_, index) => red(index) ? '红旗' : '蓝旗'), '再从头排');
-    }
+    if (q.flagGroups) return { kind: 'review-flag-cycle', colors: q.flagGroups.colors };
     const cycle = q.prompt.match(/「([^」]+)」/)?.[1].split('、') ?? [];
     return cycle.length ? flow(...cycle, '再从头排') : undefined;
   }
@@ -202,11 +217,12 @@
     `${['add-add', 'subtract-add'].includes(q.form) || q.form.includes('return-after') ? '＋' : '−'} ${c}`, '□');
 
   const visualizers = {
-    carry: (_q, a, b) => columns(a, b, '＋'),
-    borrow: (_q, a, b) => columns(a, b, '−'),
-    'no-carry-borrow': (q, a, b) => columns(a, b, q.form === 'plain-add' ? '＋' : '−'),
+    carry: (_q, a, b) => verticalCalculation(a, b, '＋'),
+    borrow: (_q, a, b) => verticalCalculation(a, b, '−'),
+    'no-carry-borrow': (q, a, b) => verticalCalculation(a, b, q.form === 'plain-add' ? '＋' : '−'),
     'within-twenty': (q, a, b) => flow(a, q.form.endsWith('add') ? '＋' : '−', b, '＝', '□'),
-    'place-value': (q, a, b) => q.form === 'carry-check' ? columns(a, b, q.parameters[2] ? '−' : '＋') : columns(a * 10 + b),
+    'place-value': (q, a, b) => q.form === 'carry-check' ? verticalCalculation(a, b, q.parameters[2] ? '−' : '＋') :
+      table(['十位', '个位'], [a, b], ['□', '□']),
     'same-add-sub': termFlow,
     'mixed-add-sub': termFlow,
     parentheses: q => flow(...q.prompt.split(/([（(][^）)]+[）)])/u).map(text => text.trim()).filter(Boolean), '□'),
@@ -226,17 +242,17 @@
     'equal-share': (q, a, b, c) => q.form === 'choose-division-question' ? facts(q, ['条件', '数量']) :
       groups({ count: 1, each: a * b + (c ?? 0), name: '还未分' }, { count: a, each: 0, name: '每人一格' }),
     'equal-groups': (q, a, b, c) => q.form === 'same-book-two-readers' ? facts(q, ['条件', '数量']) :
-      q.form === 'regroup-total' ? groups({ count: a, each: b, name: '原来' }, { count: 1, each: c, name: '改后每袋' }) :
-      groups({ count: 1, each: a * b, name: '全部' }, { count: 1, each: b, name: '每盒' }),
+      q.form === 'regroup-total' ? groups(fullPortion(a, b, '原来', '个'), { count: 1, each: c, name: '改后每袋' }) :
+      coloredPortions(a * b, b, `每盒 ${b} 块`, '块积木'),
     'two-step': (q, a, b, c) => q.form === 'total-used-and-left' ? flow(`原长 ${a}`, `用去 ${b}`, `再用去 ${c}`, '剩下？') : termFlow(q, a, b, c),
     'buy-together': (_q, a, b, c) => table(['要买', '单价'], [`${a} 支笔`, `${b} 元`], ['1 个文具盒', `${c} 元`]),
-    enough: (q, a, b, c) => q.form === 'remaining-capacity' ? grouped(a, b, '每点一个座位') :
-      groups({ count: a, each: b, name: '大桌' }, { count: c, each: b - 1, name: '小桌' }),
+    enough: (q, a, b, c) => q.form === 'remaining-capacity' ? groups(seatGroup(a, b, '每个圆代表一个空座位')) :
+      groups(seatGroup(a, b, '大桌'), seatGroup(c, b - 1, '小桌')),
     'unit-price': (_q, a, b, c, d) => table(['包装', '数量', '整包价'], ['甲', a, `${a * c} 元`], ['乙', b, `${b * d} 元`]),
     'length-unit': length,
     'length-convert': length,
     ruler: (q, a, b, c) => ({ kind: 'review-ruler', known: c ? a + b : a, fromRight: Boolean(c) }),
-    angle: (q, a) => grid(1, a),
+    angle: (q, a) => q.form === 'right-corner-combination' ? { ...grid(1, a), markRightAngles: true } : grid(1, a),
     segments: (q, a, b) => grid(a, b),
     intervals,
     clock: (q, a, b, c) => ({ kind: 'clock', hour: a, minute: b * 5, hide: c ? 'hour' : 'minute' }),
@@ -244,23 +260,18 @@
     arrangement,
     view: (_q, a, b) => ({ kind: 'review-solid', type: a, side: Boolean(b) }),
     'number-pattern': (q, a, b, c) => {
-      if (q.form === 'equal-jumps') return numberLine(...q.prompt.match(/[\d]+|□/gu));
       if (q.form === 'equal-target-around-ten') return pairBars(10, c ? 10 + b : 10 - b, ['先按 10 颗', '每串实际']);
       if (q.form === 'round-to-ten-product') return pairBars(10, a, ['先按 10 颗', '每组实际']);
       if (q.form === 'nearby-product') return grouped(1, a, '一组');
       return facts(q, ['位置', '读数']);
     },
-    'minimum-needed': (q, capacity, full, remainder) => {
-      if (q.form === 'add-capacity') return groups({ count: full, each: capacity, name: '已有' });
-      return groups(
-        { count: full, each: capacity, name: '整份', tone: 'complete' },
-        ...(remainder ? [{ count: 1, each: remainder, name: '余下', tone: 'remainder' }] : [])
-      );
+    'minimum-needed': (q, capacity, full, remainder, scenario) => {
+      if (q.form === 'add-capacity') return addedCapacity(capacity, full, remainder, Boolean(scenario));
+      return coloredPortions(capacity * full + remainder, capacity, '整份', ['颗球', '人', '个玉米'][scenario]);
     },
-    'maximum-affordable': (q, a, b, c, d) => q.form === 'full-packs-and-left' ?
-      groups({ count: 1, each: a * b + c, name: '全部' }, { count: 1, each: a, name: '每满一袋' }) :
-      q.form === 'pay-fee-first' ? flow(`带 ${a * b + c + d} 元`, `门票 ${d} 元`, `小火车每次 ${a} 元`) :
-        bars({ name: '预算', parts: [{ size: a * b + c, text: `${a * b + c} 元` }] }, { name: '每件', parts: [{ size: a, text: `${a} 元` }] }),
+    'maximum-affordable': (q, a, b, c) => q.form === 'full-packs-and-left' ?
+      coloredPortions(a * b + c, a, `每袋 ${a} 个`, '个面包') :
+      coloredPortions(a * b + c, a, q.form === 'pay-fee-first' ? `付门票后，每次用 ${a} 元` : `每件 ${a} 元`, '元'),
     'reverse-operation': (q, a, b, c, d) => q.form === 'half-and-extra' ?
       flow('原来？', `拿走一半再拿 ${b} 个`, '□', `拿走一半再拿 ${c} 个`, `最后 ${a} 个`) :
       q.form === 'undo-two-changes' ? flow('原来？', `${d ? '拿走' : '放进'} ${b}`, '□', `${d ? '放进' : '拿走'} ${c}`, `最后 ${a}`) :
@@ -272,10 +283,6 @@
     'combined-constraints': q => facts(q, ['条件', '数量']),
     'cycle-position': prepareCycle,
     'state-tracking': (q, a, b, c, d, e) => {
-      if (q.form === 'transfer-containers' || q.form === 'two-transfers') {
-        const fromB = q.form === 'transfer-containers' && d;
-        return flow(`甲盒 ${a}`, `${fromB ? '←' : '→'} 移 ${c}`, `乙盒 ${b}`, ...(q.form === 'two-transfers' ? [`再移回甲 ${d}`] : []));
-      }
       if (q.form === 'bus-stops') return flow(`原有 ${a} 人`, `第一站 ↓ ${b} ↑ ${c}`, `第二站 ↓ ${e} ↑ ${d}`);
       if (q.form === 'climb-last-step' && d === 3) return flow(`第一次爬 ${a} 米`, '下滑？', `第二次爬 ${a} 米`, '到顶');
       return { kind: 'review-climb', up: a, down: b };
@@ -289,14 +296,19 @@
         grouped(a, b, q.form === 'reverse-per-level' ? '每个框是一个盒，每个点是一袋' : '每个框是一个书架，每个点是一层'),
     'problem-target': (q, a, b, c, d) => q.form === 'compare-products' ?
       groups({ count: a, each: b, name: '一班' }, { count: c, each: d, name: '二班' }) :
-      q.form === 'leftover-only' ? groups({ count: 1, each: a * b + c, name: '全部' }, { count: 1, each: a, name: '每包' }) :
+      q.form === 'leftover-only' ? coloredPortions(a * b + c, a, `每包 ${a} 张`, '张卡片') :
       q.form === 'multiply-and-compare' ? groups({ count: a, each: b, name: '甲组' }, { count: 1, each: c, name: '乙比甲多' }) :
       groups({ count: a, each: b, name: '原有' }, { count: 1, each: c, name: '拿走' }),
     direction,
-    classification: (q, a, b, c) => flow(`○ × ${b}`, `□ × ${c}`),
+    classification(q, rule, a, b) {
+      const first = { color: 'red', shape: 'circle' };
+      const second = [{ color: 'blue' }, { shape: 'square' }, { size: 'small' }][rule];
+      return { kind: 'review-classification-groups', sets: [
+        { count: a, ...first, ...(rule === 2 ? { size: 'large' } : {}) }, { count: b, ...first, ...second }
+      ] };
+    },
     'logic-deduction': (_q, a, b) => ({ kind: 'review-balance', count: a / 3, situation: b }),
-    optimization: (q, a, b, c) => q.form === 'queue-order' ?
-      bars(...given(q.prompt).slice(0, 3).map(value => ({ name: '', parts: [{ size: Number.parseInt(value), text: value }] }))) :
+    optimization: (q, a, b, c) => q.form === 'queue-order' ? queueOrders(q) :
       q.form === 'take-stones' ? countDots(b * (a + 1) + c, '石子') : { kind: 'review-cake', cuts: a },
     'sum-and-difference': sumAndDifference
   };
@@ -304,8 +316,8 @@
   function legacyOverview(q, showAnswer) {
     const [a, b, c] = q.prompt.match(/\d+/g)?.map(Number) ?? [];
     switch (q.typeId) {
-      case 'carry': return columns(a, b, '＋');
-      case 'borrow': return columns(a, b, '−');
+      case 'carry': return verticalCalculation(a, b, '＋');
+      case 'borrow': return verticalCalculation(a, b, '−');
       case 'product': return grouped(b, a);
       case 'quotient': return groups({ count: 1, each: a, name: '全部' }, { count: b, each: 0, name: '平均分' });
       case 'same-add-sub':
@@ -322,12 +334,16 @@
       case 'given-difference': return comparison(q, a, b);
       case 'equal-total': return grouped(b, a);
       case 'equal-share': return groups({ count: 1, each: a, name: '还未分' }, { count: b, each: 0, name: '每人一格' });
-      case 'equal-groups': return groups({ count: 1, each: a, name: '全部' }, { count: 1, each: b, name: '每袋' });
+      case 'equal-groups': return coloredPortions(a, b, `每袋 ${b} 个`, '个橘子');
       case 'two-step':
         return q.form === 'used-and-left' ? flow(`原长 ${a}`, `用去 ${b}`, `再用去 ${c}`, '剩下？') :
           flow(a, `− ${b}`, '□', `${q.form === 'returned' ? '＋' : '−'} ${c}`, '□');
       case 'buy-together': return table(['要买', '单价'], [`${c} 本笔记本`, `${a} 元`], ['1 支笔', `${b} 元`]);
-      case 'enough': return grouped(a, b, '每点一个座位');
+      case 'enough': {
+        if (q.form === 'more-tables') return addedCapacity(b, a, q.probe.expected, true);
+        const occupied = q.form === 'remaining-seats' ? c : 0;
+        return groups(seatGroup(a, b, occupied ? '点线圆代表空座位' : '每个圆代表一个空座位', occupied));
+      }
       case 'unit-price': {
         const [, , , fourth] = q.prompt.match(/\d+/g).map(Number);
         return table(['包装', '数量', '整包价'], ['第一种', a, `${b} 元`], ['第二种', c, `${fourth} 元`]);
@@ -340,8 +356,11 @@
           numberLine('0', `每隔 ${b} 米`, `${a} 米`);
       case 'elapsed': {
         const start = a * 60 + b;
-        return q.form === 'latest-start' ? departureTimeline(start, given(q.prompt).slice(2).join(' ＋ ')) :
-          elapsedTimeline(start, start + q.fields[0].expected, showAnswer);
+        if (q.form === 'latest-start') {
+          const duration = [...q.prompt.matchAll(/(\d+)\s*分钟/g)].reduce((sum, [, value]) => sum + Number(value), 0);
+          return departureClock(q, a, b, duration, showAnswer);
+        }
+        return elapsedTimeline(start, start + q.fields[0].expected, showAnswer);
       }
       case 'arrangement':
         return q.form === 'one-to-one' ? grid(3, 3) : arrangement({ form: q.form === 'clothes' ? 'outfits' : q.form }, a, b, c);
@@ -349,16 +368,47 @@
     }
   }
 
-  function overview(question, { showAnswer = false, showBranches = false, showExample = false } = {}) {
+  function overview(question, { showAnswer = false, showBranches = false, showExample = false, showNeighborGap = false, stepId } = {}) {
     if (question.diagram?.kind === 'review-label-boxes' && (showBranches || showAnswer)) return boxBranches(question.diagram, showAnswer);
+    if (question.diagram?.kind === 'seating') return { ...question.diagram, reviewSeats: true, occupied: question.scenario?.occupied ?? 0 };
     if (question.diagram) return question.diagram;
-    if (question.typeId === 'intervals' && ['flags-from-distance', 'flags'].includes(question.form)) {
-      const [length, gap] = question.parameters
-        ? [question.parameters[0] * question.parameters[1], question.parameters[1]]
-        : question.prompt.match(/\d+/g).map(Number);
-      return { kind: 'review-flag-road', length, gap, showExample, showAnswer };
+    if (question.form === 'pay-fee-first' && stepId === 'fixed-cost') {
+      const [price, full, remainder, fee] = question.parameters;
+      return flow(`带 ${price * full + remainder + fee} 元`, `门票 ${fee} 元`, `小火车每次 ${price} 元`);
+    }
+    if (question.form === 'share-with-left' && showAnswer) {
+      const [people, each, remainder] = question.parameters;
+      return coloredDistribution(people, each, remainder, '每人一份', '张贴纸');
+    }
+    if (question.form === 'equal-jumps') {
+      return { ...numberLine(...question.prompt.match(/\d+|□/gu)), equalSpacing: true, showNeighborGap };
+    }
+    if (question.typeId === 'intervals') {
+      const { form } = question;
+      const flagRoad = ['flags-from-distance', 'flags', 'one-end', 'no-ends'];
+      const lamps = ['lamps-two-sides', 'lamp-ends'].includes(form);
+      const distanceUnknown = ['distance-from-flags', 'distance'].includes(form);
+      if (flagRoad.includes(form) || lamps || distanceUnknown) {
+        const [first, gap] = question.parameters ?? question.prompt.match(/\d+/g).map(Number);
+        const length = question.parameters ? (first - Number(distanceUnknown)) * gap : distanceUnknown ? (first - 1) * gap : first;
+        const extra = form === 'one-end' ? { ends: [true, false] } : form === 'no-ends' ? { ends: [false, false] } :
+          lamps ? { lamps: true } : distanceUnknown ? { distanceUnknown: true } : {};
+        return { kind: 'review-flag-road', length, gap, showExample, showAnswer, ...extra };
+      }
     }
     if (!question.parameters) return legacyOverview(question, showAnswer);
+    if (question.form === 'transfer-containers') {
+      const [first, second, amount, from] = question.parameters;
+      return { kind: 'review-box-transfer', before: [first, second], from, amount,
+        ...(showAnswer ? { after: question.fields.map(field => field.expected) } : {}) };
+    }
+    if (question.form === 'two-transfers') {
+      const [first, second, out, back] = question.parameters;
+      const returning = stepId === 'second-transfer' || stepId === 'retry';
+      const before = returning ? [first - out, second + out] : [first, second];
+      return { kind: 'review-box-transfer', before, from: returning ? 1 : 0, amount: returning ? back : out,
+        unit: '个球', ...(showAnswer ? { after: returning ? [first - out + back, second + out - back] : [first - out, second + out] } : {}) };
+    }
     if (question.form === 'meet-two-periods') {
       const [redEvery, blueEvery, total] = question.parameters;
       return {
@@ -377,7 +427,6 @@
         { count: 1, each: remainder, name: `余 ${remainder} 颗，第一次取走`, tone: 'remainder', unit: '颗石子' }
       );
     }
-    if (question.form === 'queue-order' && showAnswer) return queueOrders(question);
     if (question.typeId === 'elapsed') {
       const [hour, minute, duration] = question.parameters;
       return elapsed(question, hour, minute, duration, showAnswer);
@@ -402,6 +451,9 @@
 
   function forStep(question, step) {
     if (step.diagram) return step.diagram;
+    if (question.flagGroups && step.id === 'remaining-reds') {
+      return { kind: 'review-flag-cycle', colors: question.flagGroups.colors, counted: question.flagGroups.remainder };
+    }
     if (question.form !== 'two-and-four-legs') return;
     const [hens, rabbits] = question.parameters;
     const { states } = animalReplacement.build(hens + rabbits, 2 * hens + 4 * rabbits);
@@ -410,44 +462,42 @@
     if (step.id === 'rabbit-replacements') return grouped(1, rabbits * 2, '多出的腿');
   }
 
-  const indexed = (kind, options) => option => {
-    const index = options.indexOf(option);
+  const indexed = (kind, options, aliases = []) => option => {
+    const index = Math.max(options.indexOf(option), aliases.indexOf(option));
     if (index !== -1) return { kind, index };
   };
+  const labeled = describe => (option, question) => {
+    const figure = describe(option, question);
+    if (figure) return { ...figure, showLabel: true };
+  };
   const shape = option => {
-    const name = { 圆形: 'circle', 三角形: 'triangle', 长方形: 'rectangle',
-      圆形底面: 'circle', 长方形面: 'rectangle', 高高的一条侧边: 'edge' }[option];
+    const name = { 圆形: 'circle', 三角形: 'triangle', 长方形: 'rectangle' }[option];
     if (name) return { kind: 'shape', name };
   };
-  const relative = indexed('direction', ['正上方', '正右边', '正下方', '正左边']);
-  const ends = option => {
-    const match = /^(?:最)?([左右])(?:边)?$/.exec(option);
-    if (match) return { kind: 'ends', index: Number(match[1] === '右') };
-  };
-  const angle = indexed('angle', ['比直角小', '和直角一样大', '比直角大']);
-  const scale = indexed('scale', ['没上秤的球', '左盘上的球', '右盘上的球']);
   const color = option => {
     const name = { 红: 'red', 黄: 'yellow', 蓝: 'blue', 绿: 'green' }[option.replace(/色$/, '')];
     if (name) return { kind: 'color', name, showLabel: true };
   };
+  const reverseRouteOption = (option, question) => {
+    if (question.form !== 'route-undo') return;
+    const highlight = {
+      去程第一段: 'first', 最先走的那一段: 'first', 去程第二段: 'second', 最后走的那一段: 'second',
+      从哪里开始都行: 'both', 随便一段都行: 'both'
+    }[option];
+    if (!highlight) return;
+    const { directions, distances } = direction(question, ...question.parameters);
+    return { kind: 'route-segment', directions, distances, highlight };
+  };
   const reviewChoices = {
-    'optimization/cut-intersections': indexed('cake-cuts', ['沿第一刀重新切', '与第一刀的切线相交', '和第一刀平行']),
-    'optimization/short-first': indexed('queue', ['第一位', '第二位', '第三位']),
-    'angle/angle-comparison': angle,
-    'angle/target-angle-size': angle,
+    'optimization/cut-intersections': indexed('cake-cuts', ['沿第一刀重新切', '与第一刀的切线相交', '和第一刀平行'],
+      ['沿着第一刀原来的切线切', '和第一刀的切线相交', '和第一刀平行']),
     'angle/outline-shape': shape,
-    'clock/clock-hand-role': indexed('clock-hand', ['管小时的短针', '管分钟的长针']),
-    'intervals/first-cut': indexed('cut-rope', ['仍然是一条', '已经是两段']),
-    'ruler/endpoint-direction': ends,
-    'view/opposite-view': ends,
-    'view/question-side': ends,
-    'view/face-location': indexed('box-side', ['上边', '右边', '下边', '左边']),
-    'view/viewpoint': indexed('viewpoint', ['正上方', '正侧面']),
-    'view/top-outline-of-solid': shape,
-    'direction/map-relative-position': relative,
-    'direction/opposite-axis': indexed('direction-pair', ['两个方向相对', '两个方向相同', '两个方向拐直角']),
-    'classification/regroup-rule': indexed('grid-cells', ['同一行', '同一列', '沿对角线']),
-    'logic-deduction/exclude-label': indexed('box-contents', ['只有一种', '两种都有', '盒子里没有东西']),
+    'intervals/first-cut': labeled(indexed('cut-rope', ['仍然是一条', '已经是两段'])),
+    'view/face-location': labeled(indexed('box-side', ['上边', '右边', '下边', '左边'])),
+    'direction/map-relative-position': labeled(indexed('direction', ['正上方', '正右边', '正下方', '正左边'])),
+    'direction/reverse-route-order': labeled(reverseRouteOption),
+    'classification/regroup-rule': labeled(indexed('grid-cells', ['同一行', '同一列', '沿对角线'],
+      ['同一行的两个数', '同一列的两个数', '对角的两个数'])),
     'select-conditions/table-row': color
   };
 
@@ -466,7 +516,6 @@
     },
     'view/flat-view-of-solid': shape,
     'clock/hand-position': clockPosition,
-    'logic-deduction/weighing-light-ball': scale,
     'cycle-position/middle-position': color,
     'cycle-position/last-position': color,
     'cycle-position/repeated-colors': color
@@ -476,12 +525,11 @@
     if (!field.options) return;
     const original = !stepId || stepId === 'retry';
     const key = `${question.typeId}/${original ? question.form : stepId}`;
-    const describe = original ? originalChoices[key] : reviewChoices[key] ??
-      (question.typeId === 'angle' && /^check-ray-\d+$/.test(stepId) ? angle : undefined);
+    const describe = original ? originalChoices[key] : reviewChoices[key];
     if (!describe) return;
     const choices = field.options.map(option => describe(option, question));
     if (choices.every(Boolean)) return choices;
   }
 
-  return Object.freeze({ overview, forStep, forOptions });
+  return Object.freeze({ overview, forStep, forOptions, departureClockParts });
 });

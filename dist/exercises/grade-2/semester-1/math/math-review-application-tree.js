@@ -246,10 +246,7 @@
 
   function cyclePosition(q) {
     if (q.form === 'count-through-position') {
-      const { width, total, full, remainder, fullRed, remainderRed } = q.flagGroups;
-      const lastTwoRed = Boolean(q.parameters[2]);
-      const strip = Array.from({ length: width }, (_, index) =>
-        (lastTwoRed ? index >= width - 2 : index < 2) ? '红' : '蓝');
+      const { width, total, full, remainder, fullRed, remainderRed, colors } = q.flagGroups;
       return [
         numeric('flag-full-groups', '求完整组数', `从第 1 面数到第 ${total} 面，每 ${width} 面一组。能数完多少个完整组？`,
           full, '每凑到一整组就做个记号，下一组没有数完时先停下。'),
@@ -257,12 +254,12 @@
           remainder, '从数过的总面数里扣掉整组的旗。', { requires: ['flag-full-groups'] }),
         numeric('full-group-reds', '合计整组内的红旗', `只数 ${full} 个完整组。每组都按下面这一组排列，共有几面红旗？`, fullRed,
           '先只数一组里几面红旗，再把一样多的红旗合起来。', {
-            requires: ['flag-full-groups'], diagram: table(['一组旗的颜色'], [[strip.join('、')]])
+            requires: ['flag-full-groups']
           }),
         numeric('remaining-reds', '从组首数零头内的红旗', `剩下的 ${remainder} 面是下一组中的旗。它们里面有几面红旗？`,
           remainderRed, '从下一组第一面开始数满指定面数，再只数其中的红旗。', {
             requires: ['flag-remainder'], signals: [signal(0, fullRed)],
-            diagram: table(['下一组的完整排列'], [[strip.join('、')]])
+            diagram: { kind: 'review-flag-cycle', colors, counted: remainder }
           }),
         numeric('combine-reds', '合计整组与零头的红旗', '已经分别数过整组和余下部分的红旗。两部分合起来一共有几面红旗？',
           fullRed + remainderRed, '只把两部分的红旗数相加，组数、蓝旗都不用加。',
@@ -657,8 +654,8 @@
     switch (q.form) {
       case 'queue-order':
         return [
-          choose('short-first', '找会让两个人等待的时长', '排在第几位的同学，他做的时间会让后面两个人一起等？', '第一位',
-            ['第一位', '第二位', '第三位'], '按顺序写出每个人开始前，要等哪几个人做完。'),
+          choose('short-first', '找两个人都在等谁', '看「题目顺序」这张图。第 2 人和第 3 人一开始都在等谁做完？', '第一位',
+            ['第一位', '第二位', '第三位'], '看第 2 人和第 3 人的虚线，找它们开头那一段和谁的实线对齐。'),
           choose('choose-shortest', '先安排用时最短的人', '第一位的用时算进两个人的等待里。为了让总等待最少，第一位应选谁？',
             '用时最短的人', ['用时最短的人', '用时最长的人', '选谁都一样'], '被重复等待的这一项，尽量用三个数字中最小的。',
             { requires: ['short-first'] }),

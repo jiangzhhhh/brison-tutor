@@ -5,7 +5,7 @@ description: 为数学题型设计、优化或核验参数化的分步追问、�
 
 # 参数化数学追问
 
-读原题、题库注册表、现有题型的答案生成器和作答界面。开始时确认题型范围、共享参数和存储约定。设计示例和任务分派时使用[题型优化 Prompt](../../../materials/grade-2/semester-1/math/math-assessment/review-optimization-prompt.md)。在这个仓库修改 Review 时，按其中的节点接口和验收要求实现。
+读原题、题库注册表、现有题型的答案生成器和作答界面。开始时确认题型范围、共享参数和存储约定。设计示例和任务分派时使用[题型优化 Prompt](../../../materials/grade-2/semester-1/math/math-assessment/review-optimization-prompt.md)。在这个仓库修改 Review 时，按其中的节点接口和验收要求实现，并查阅[图例与教学交互](../../../materials/grade-2/semester-1/math/math-assessment/review-visual-methods.md)，核对同类新旧入口是否复用已有图例。
 
 ## 设计节点
 

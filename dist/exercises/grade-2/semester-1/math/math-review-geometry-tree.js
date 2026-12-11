@@ -233,7 +233,7 @@
           return [choose(`check-ray-${index}`, '单独核对一条候选射线', `只看实线和虚线「${name}」。这两边夹成的角比起直角怎样？`,
             angleComparison[angle < 90 ? 0 : angle === 90 ? 1 : 2], angleComparison,
             '用手指沿两条线比划，把一条边和书角的一边对齐，看看另一边落在哪里。',
-            { diagram: { kind: 'angle', degrees: angle, rotation }, signals: [signal(0, name)] })];
+            { diagram: { kind: 'angle-rays', degrees: [angle], rays: [name], rotation }, signals: [signal(0, name)] })];
         });
         return [choose('target-angle-size', '先确定要找的角和直角的关系', '题里要画出的角和直角相比是什么关系？',
           angleComparison[target], angleComparison, '先想一想书角的大小，用它来比较题目要求画的角。'), ...candidates];
@@ -253,7 +253,7 @@
       default: {
         const { degrees, rotation } = q.diagram;
         return [
-          choose('angle-comparison', '用直角比较张开大小', '图里的角和直角相比是什么关系？',
+          choose('angle-comparison', '用直角比较张开大小', '图里的角比直角小、和直角一样大，还是比直角大？',
             angleComparison[degrees < 90 ? 0 : degrees === 90 ? 1 : 2], angleComparison,
             '把想象中的书角移到顶点，让一条边重合，再比较另一条边的位置。'),
           choose('rotated-angle', '旋转角后大小保持不变', '把上面整个图转了一下。张开的大小变了吗？', '不变', larger,
@@ -313,7 +313,7 @@
     switch (q.form) {
       case 'distance': case 'distance-from-flags':
         return [countGaps(a - 1, '从第一面旗走到最后一面旗，一共跨过几个间隔？',
-          { diagram: { kind: 'array', rows: 1, columns: a }, signals: [signal(0, a * b)] }), totalFromGaps(a - 1)];
+          { signals: [signal(0, a * b)] }), totalFromGaps(a - 1)];
       case 'flags': case 'flags-from-distance': case 'one-end': case 'no-ends': case 'position-among-runners':
       case 'lamps-two-sides': case 'lamp-ends': {
         const count = q.form === 'flags' ? a - 1 : a;
@@ -437,9 +437,15 @@
         const duration = data ? data[2] : [...q.prompt.matchAll(/(\d+)\s*分钟/g)].reduce((sum, [, value]) => sum + Number(value), 0);
         const [endHour, endMinute] = data ?? [...q.prompt.match(/(\d+)\s*时\s*(\d+)\s*分/)].slice(1).map(Number);
         const nextHour = duration > endMinute;
+        const deadline = `${endHour} 时 ${endMinute} 分`;
         return [
-          choose('time-direction', '截止时刻向前推', '出发时刻在题里给出的到达时刻的前面还是后面？', '前面', ['前面', '后面'],
-            '画一条从早到晚的线；把必须到达的时刻放在路线结束的地方。', { targets: [0, 1] }),
+          {
+            id: 'time-direction', title: '截止时刻向前推',
+            prompt: data ? `小雨要在 ${deadline} 到学校。她出发的时间比这个时间更早，还是更晚？` :
+              `电影在 ${deadline} 开场。小安开始踢球的时间比开场时间更早，还是更晚？`,
+            fields: [{ label: '选择答案', expected: '前面', options: ['前面', '后面'], optionLabels: { 前面: '更早', 后面: '更晚' } }],
+            hint: '先在钟面上找到题里给出的时间。要找更早的时刻，就沿分针走动的反方向数。', targets: [0, 1]
+          },
           choose('back-across-hour', '判断往前推是否跨回整点', `从 ${endHour} 时 ${endMinute} 分往前推 ${duration} 分钟，会比 ${endHour} 时整还早吗？`,
             nextHour ? '会' : '不会', yesNo, '先数出到本小时整点的分钟，再看还需不需要向前走。',
             { requires: ['time-direction'], targets: [0], signals: nextHour ? [signal(0, endHour)] : [] }),

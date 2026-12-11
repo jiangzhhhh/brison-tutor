@@ -238,7 +238,9 @@
 
   function drawOptions(container) {
     for (const canvas of container.querySelectorAll('canvas[data-option-figure]')) {
-      window.MathAssessmentDiagrams.drawOption(canvas, JSON.parse(canvas.dataset.optionFigure));
+      const drawn = window.MathAssessmentDiagrams.drawOption(canvas, JSON.parse(canvas.dataset.optionFigure));
+      canvas.hidden = !drawn;
+      canvas.parentElement.querySelector('.option-fallback')?.toggleAttribute('hidden', drawn);
     }
   }
 
@@ -249,11 +251,12 @@
         maxlength="3" inputmode="numeric" autocomplete="off" value="${escape(values[index])}"></label>`;
       const figures = reviewVisuals.forOptions(original, stepId, field);
       const options = field.options.map((option, position) => {
+        const label = field.optionLabels?.[option] ?? option;
         const figure = figures?.[position];
         const picture = figure ? `<canvas data-option-figure="${escape(JSON.stringify(figure))}" aria-hidden="true"></canvas>` : '';
-        const text = !figure || figure.showLabel ? pinyin(option) : '';
+        const text = !figure || figure.showLabel ? pinyin(label) : `<span class="option-fallback" hidden>${pinyin(label)}</span>`;
         return `<label class="option${figure ? ' option-picture' : ''}"><input type="radio" name="${group}-${index}"
-          data-answer="${index}" value="${escape(option)}"${figure ? ` aria-label="${escape(option)}"` : ''}${values[index] === option ? ' checked' : ''}>
+          data-answer="${index}" value="${escape(option)}"${figure ? ` aria-label="${escape(label)}"` : ''}${values[index] === option ? ' checked' : ''}>
           ${picture}${text}</label>`;
       }).join('');
       const compact = figures && item.fields.length === 1;
@@ -267,9 +270,11 @@
     view = 'adaptive';
     const round = state.draft;
     const question = bank.getQuestion(round.questionIds[round.current]);
+    const previous = model.canUndoSkip(round) ? button('undo-skip', '回到上一题') : '';
     if (!question) {
       const message = round.deferred?.length ? '当前没有新题。' : '正在准备下一题。';
-      mount(card(`${practiceHeading('数学练习')}<p role="status" data-pinyin>${message}</p>`), true);
+      mount(card(`${practiceHeading('数学练习', undefined, previous ? `<div class="assessment-question-actions">${previous}</div>` : '')}
+        <p role="status" data-pinyin>${message}</p>`), true);
       return;
     }
     const number = state.history.filter(model.isStream).reduce((count, item) => count + item.current, round.current + 1);
@@ -277,7 +282,8 @@
     const title = retest ? '换题复测' : `第 ${number} 题`;
     const topic = model.topicFor(round);
     const scope = topic ? `<p class="muted practice-scope" data-pinyin>${escape(topic.title)}</p>` : '';
-    mount(card(`${practiceHeading(title, adaptiveQuestionSource(round), button('defer-question', '暂时跳过'))}${scope}${questionText(question)}
+    const navigation = `<div class="assessment-question-actions">${previous}${button('defer-question', '暂时跳过')}</div>`;
+    mount(card(`${practiceHeading(title, adaptiveQuestionSource(round), navigation)}${scope}${questionText(question)}
       <form id="adaptive-answer-form">${answerFields(question, round.answers[question.id] ?? model.emptyAnswers(question))}
       <p class="feedback" id="adaptive-answer-notice" role="alert" data-pinyin></p>
       <div class="actions"><button type="submit" class="primary" data-pinyin>确认答案</button>
@@ -542,12 +548,19 @@
     const frame = protocol.walkthroughFrame?.(trial);
     const showingHint = Boolean(frame || trial.coaching);
     const scene = app.querySelector('.seat-scene');
+    if (question.form === 'pay-fee-first' && Boolean(scene.querySelector('.review-flow')) !== (active?.id === 'fixed-cost')) {
+      draw(scene, { diagram: reviewVisuals.overview(question, { stepId: active?.id }) });
+    }
+    if (question.form === 'share-with-left' && showingHint && !scene.querySelector('[data-tone="complete"]')) {
+      draw(scene, { diagram: reviewVisuals.overview(question, { showAnswer: true }) });
+    }
     app.querySelector('#walkthrough-back').hidden = !frame || frame.index === 0;
     const road = scene.querySelector('.review-flag-road');
     if (road) {
-      const showExample = trial.trigger === 'help' || showingHint;
+      const showExample = ['flags', 'flags-from-distance'].includes(question.form) && (trial.trigger === 'help' || showingHint);
       const countedSegments = trial.attempts.some(attempt => attempt.stepId === 'interval-count' && attempt.correct.every(Boolean));
-      const showAnswer = showingHint || countedSegments;
+      const distanceUnknown = ['distance', 'distance-from-flags'].includes(question.form);
+      const showAnswer = showingHint || (countedSegments && !distanceUnknown);
       if (flagRoad) {
         const step = active ?? protocol.available(trial)[0];
         const diagram = reviewVisuals.overview(question, { showAnswer });
@@ -562,6 +575,54 @@
     if (question.form === 'take-stones' && showingHint) {
       if (!scene.querySelector('[data-tone="remainder"]')) draw(scene, { diagram: reviewVisuals.overview(question, { showAnswer: true }) });
     }
+    if (question.form === 'equal-jumps') {
+      const showNeighborGap = active?.id === 'pattern-step';
+      if (Boolean(scene.querySelector('.review-track-gap')) !== showNeighborGap) {
+        draw(scene, { diagram: reviewVisuals.overview(question, { showNeighborGap }) });
+      }
+    }
+    if (question.form === 'transfer-containers' && showingHint && !scene.querySelector('.review-box-transfer[data-complete]')) {
+      draw(scene, { diagram: reviewVisuals.overview(question, { showAnswer: true }) });
+    }
+    if (question.form === 'two-transfers') {
+      const stepId = active?.id ?? protocol.evaluate(trial)?.stepId;
+      const diagram = reviewVisuals.overview(question, { stepId, showAnswer: showingHint });
+      const figure = scene.querySelector('.review-box-transfer');
+      if (!figure || figure.dataset.from !== String(diagram.from) || figure.hasAttribute('data-complete') !== showingHint) {
+        draw(scene, { diagram });
+      }
+    }
+    if (question.typeId === 'segments' && question.diagram?.kind === 'polygon') {
+      const stepId = active?.id ?? (frame && protocol.evaluate(trial)?.stepId);
+      const focus = { 'outside-segments': 'outside', 'inside-segments': 'inside' }[stepId];
+      if (scene.querySelector('canvas')?.dataset.segmentFocus !== focus) {
+        draw(scene, { diagram: { ...question.diagram, focus } });
+      }
+    }
+    if (question.diagram?.kind === 'clock') {
+      const stepId = active?.id ?? (showingHint && protocol.evaluate(trial)?.stepId);
+      const focus = { 'read-hour': 'hour', 'read-minute': 'minute' }[stepId];
+      if (scene.querySelector('canvas')?.dataset.clockHand !== focus) {
+        const diagram = focus ? { ...question.diagram, kind: 'review-clock-reading', focus } : question.diagram;
+        draw(scene, { diagram });
+      }
+    }
+    if (question.form === 'latest-start') {
+      const interactive = active?.id === 'departure-minute';
+      if (Boolean(scene.querySelector('.departure-clock-dial')) !== interactive) {
+        const diagram = reviewVisuals.overview(question);
+        if (interactive) {
+          diagram.rewind = {
+            minutes: trial.current.rewindMinutes ?? 0,
+            limit: questionReview.departureRewindLimit,
+            onChange(minutes) {
+              if (records.current === trial && questionReview.updateDepartureRewind(trial, minutes)) save();
+            }
+          };
+        }
+        draw(scene, { diagram });
+      }
+    }
     if (question.form === 'meet-two-periods' && showingHint && !scene.querySelector('.review-period-flags[data-complete]')) {
       draw(scene, { diagram: reviewVisuals.overview(question, { showAnswer: true }) });
     }
@@ -571,10 +632,9 @@
       shapeStage.hidden = !showingHint && !colorConfirmed;
       if (!shapeStage.hidden) window.PinyinAid.annotate(shapeStage);
     }
-    if (question.form === 'queue-order' && showingHint) {
-      if (!scene.querySelector('.review-queue')) draw(scene, { diagram: reviewVisuals.overview(question, { showAnswer: true }) });
-      scene.querySelector('.review-queue').toggleAttribute('data-show-totals', Boolean(trial.coaching?.result));
-    }
+    const queue = scene.querySelector('.review-queue');
+    queue?.toggleAttribute('data-show-totals', Boolean(trial.coaching?.result));
+    queue?.toggleAttribute('data-count-first-wait', active?.id === 'short-first');
     if (question.form === 'incorrect-labels') {
       const showBranches = trial.attempts.some(attempt => attempt.stepId === 'exclude-label' && attempt.correct.every(Boolean));
       const stage = showingHint ? 'explained' : showBranches ? 'outcomes' : 'labels';
@@ -593,7 +653,7 @@
       const result = trial.coaching.result;
       if (result && question.typeId === 'elapsed') {
         const diagram = reviewVisuals.overview(question, { showAnswer: true });
-        if (diagram?.kind === 'review-elapsed-clock') draw(app.querySelector('.seat-scene'), { diagram });
+        if (['review-elapsed-clock', 'review-departure-clock'].includes(diagram?.kind)) draw(scene, { diagram });
       }
       const replay = { ...plan.step, diagram: reviewVisuals.forStep(question, plan.step) };
       const content = result ?
@@ -951,8 +1011,10 @@
 
   app.addEventListener('click', event => {
     const option = event.target;
-    if (view === 'adaptive' && option.closest('[data-action="defer-question"]')) {
-      if (model.deferQuestion(state.draft)) {
+    const skipAction = option.closest('[data-action="defer-question"], [data-action="undo-skip"]')?.dataset.action;
+    if (view === 'adaptive' && skipAction) {
+      const updateOrder = skipAction === 'undo-skip' ? model.undoSkip : model.deferQuestion;
+      if (updateOrder(state.draft)) {
         adaptiveOrderRevision++;
         save();
         resumeAdaptive();

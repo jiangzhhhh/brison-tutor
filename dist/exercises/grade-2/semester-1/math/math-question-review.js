@@ -16,14 +16,18 @@
   const allocationVersion = 9;
   const ageVersion = 10;
   const flagRoadVersion = 11;
+  const segmentCountVersion = 12;
+  const departureRewindLimit = 60;
   const isAnimalQuestion = question => question?.form === 'two-and-four-legs';
   const isRectangleQuestion = question => question?.form === 'rectangles-on-grid';
   const isAgeQuestion = question => question?.form === 'age-difference' && question.parameters?.length === 3;
   const isAgeTrial = trial => trial.version === ageVersion;
   const isFlagRoadQuestion = question => question?.typeId === 'intervals' && ['flags', 'flags-from-distance'].includes(question.form);
   const isFlagRoadTrial = trial => trial.version === flagRoadVersion;
+  const isSegmentCountQuestion = question => question?.typeId === 'segments' &&
+    question.diagram?.kind === 'polygon' && question.diagram.diagonals > 0 && question.form !== 'interior';
   const isDifferenceTrial = trial => trial.version === difference.version;
-  const isGuidedTrial = trial => [guidedVersion, rectangleVersion, allocationVersion, flagRoadVersion].includes(trial.version);
+  const isGuidedTrial = trial => [guidedVersion, rectangleVersion, allocationVersion, flagRoadVersion, segmentCountVersion].includes(trial.version);
   const isTreeTrial = trial => trial.version === version || trial.version === animalVersion || isGuidedTrial(trial);
   const guidesOriginal = trial => isDifferenceTrial(trial) || isGuidedTrial(trial);
   const empty = () => ({ current: null, history: [] });
@@ -46,10 +50,24 @@
     const question = bank.getQuestion(questionId);
     const reviewVersion = isAgeQuestion(question) ? ageVersion : difference.supports(question) ? difference.version : isAnimalQuestion(question) ? animalVersion :
       isRectangleQuestion(question) ? rectangleVersion : guidance.allocationFor(question) ? allocationVersion :
-        isFlagRoadQuestion(question) ? flagRoadVersion : guidedVersion;
+        isFlagRoadQuestion(question) ? flagRoadVersion : isSegmentCountQuestion(question) ? segmentCountVersion : guidedVersion;
     return { version: reviewVersion, questionId, original: [...original],
       startedAt: now, finishedAt: null, current: null, attempts: [], finding: null,
       ...(trigger === 'help' ? { trigger } : {}) };
+  }
+
+  function presentStep(question, step) {
+    if (question.form !== 'queue-order' || step?.id !== 'short-first') return step;
+    const [short, middle, long, rotation] = question.parameters;
+    const firstDuration = [short, middle, long][rotation];
+    const [field] = step.fields;
+    // 旧答案按位置保存，保留原值。三个位置开始做时分别有 2、1、0 人等待。
+    const optionLabels = Object.fromEntries(field.options.map((option, position) => [option, `${2 - position} 人`]));
+    return { ...step,
+      prompt: `第 1 人用机器的这 ${firstDuration} 分钟，有几个人在等？`,
+      hint: '看「题目顺序」这张图。沿着第 1 人做的第一段往下看，数一数有几条虚线。',
+      fields: [{ ...field, label: '等待人数', optionLabels }]
+    };
   }
 
   function stepsFor(trial) {
@@ -64,11 +82,14 @@
     if (steps.at(-1)?.id !== 'retry') {
       steps.push({ id: 'retry', title: '再答原题', prompt: '看上面的原题，再答这一问。', fields: retry });
     }
-    return steps.map((step, index) => ({ ...step, fields: step.fields.map(field => {
-      if (!field.options) return field;
-      const start = (offset + index) % field.options.length;
-      return { ...field, options: [...field.options.slice(start), ...field.options.slice(0, start)] };
-    }) }));
+    return steps.map((baseStep, index) => {
+      const step = presentStep(question, baseStep);
+      return { ...step, fields: step.fields.map(field => {
+        if (!field.options) return field;
+        const start = (offset + index) % field.options.length;
+        return { ...field, options: [...field.options.slice(start), ...field.options.slice(0, start)] };
+      }) };
+    });
   }
 
   function evaluate(trial) {
@@ -100,7 +121,7 @@
   function available(trial) {
     if (trial.current || evaluate(trial)) return [];
     const steps = stepsFor(trial);
-    if (isAgeTrial(trial) || isFlagRoadTrial(trial)) {
+    if (isAgeTrial(trial) || isFlagRoadTrial(trial) || trial.version === segmentCountVersion) {
       const passed = new Set(trial.attempts.filter(attempt => attempt.correct.every(Boolean)).map(attempt => attempt.stepId));
       return steps.filter(step => !passed.has(step.id)).slice(0, 1);
     }
@@ -133,11 +154,19 @@
     return true;
   }
 
+  function updateDepartureRewind(trial, minutes) {
+    if (trial.current?.stepId !== 'departure-minute' || questionFor(trial)?.form !== 'latest-start' ||
+        !Number.isInteger(minutes) || minutes < 0 || minutes > departureRewindLimit) return false;
+    trial.current.rewindMinutes = minutes;
+    return true;
+  }
+
   function complete(trial) {
     const attempt = trial.current;
     if (!attempt?.answers.every(filled)) return false;
-    const step = stepsFor(trial).find(item => item.id === attempt.stepId);
-    trial.attempts.push({ ...attempt, correct: step.fields.map((field, index) => fieldCorrect(field, attempt.answers[index])) });
+    const { stepId, source, answers } = attempt;
+    const step = stepsFor(trial).find(item => item.id === stepId);
+    trial.attempts.push({ stepId, source, answers, correct: step.fields.map((field, index) => fieldCorrect(field, answers[index])) });
     trial.current = null;
     return true;
   }
@@ -163,6 +192,7 @@
       ...(isRectangleQuestion(question) ? [rectangleVersion] : []),
       ...(isAgeQuestion(question) ? [ageVersion] : []),
       ...(isFlagRoadQuestion(question) ? [flagRoadVersion] : []),
+      ...(isSegmentCountQuestion(question) ? [segmentCountVersion] : []),
       ...(guidance.allocationFor(question) ? [allocationVersion] : []),
       ...(isAnimalQuestion(question) ? [animalVersion] : []), ...(difference.supports(question) ? [difference.version] : [])]
       .includes(trial.version) || question.scenario ||
@@ -173,6 +203,7 @@
     const replay = { ...startForQuestion(question.id, trial.original, trial.startedAt, trial.trigger), version: trial.version };
     const validAttempt = (attempt, submitted) => {
       if (!exists(attempt) || !select(replay, attempt.stepId, attempt.source)) return false;
+      if (attempt.rewindMinutes !== undefined && (submitted || !updateDepartureRewind(replay, attempt.rewindMinutes))) return false;
       const length = replay.current.answers.length;
       if (!Array.isArray(attempt.answers) || attempt.answers.length !== length ||
           !attempt.answers.every((answer, index) => update(replay, index, answer))) return false;
@@ -217,8 +248,9 @@
       const step = guidance.agePractice(question).steps.find(step => step.id === id);
       if (step) return step;
     }
-    return (difference.supports(question) ? difference.steps(question).find(step => step.id === id) : undefined) ??
+    const step = (difference.supports(question) ? difference.steps(question).find(step => step.id === id) : undefined) ??
       tree.build(question, probes.steps(question, 3), isAnimalQuestion(question)).find(step => step.id === id);
+    return presentStep(question, step);
   }
   function walkthroughFor(trial, question) {
     if (isAgeTrial(trial)) return [];
@@ -266,5 +298,5 @@
 
   return Object.freeze({ empty, questionFor, startForQuestion, stepsFor, evaluate, available, select, update, complete, finish,
     requestContext, validData, coachingFor, diagnosticStep, walkthroughFrame, moveWalkthrough, isAgeTrial, isFlagRoadTrial,
-    registeredTypes: tree.registeredTypes });
+    updateDepartureRewind, departureRewindLimit, registeredTypes: tree.registeredTypes });
 });

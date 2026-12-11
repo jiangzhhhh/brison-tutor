@@ -258,7 +258,7 @@
       if (q.form === 'count-corners') return [pick('angle-comparison', '在三角形里找大于直角的角', '图中的三角形，有没有比直角更大的角？',
         q.parameters[0] === 2 ? '有' : '没有', '有', '没有')];
       const degrees = q.diagram.degrees;
-      return [pick('angle-comparison', '用直角比较张开的大小', '图中这个角和直角比起来怎样？',
+      return [pick('angle-comparison', '用直角比较张开的大小', '图里的角比直角小、和直角一样大，还是比直角大？',
         comparison[degrees === 90 ? 1 : degrees < 90 ? 0 : 2], ...comparison)];
     },
     segments: q => {
@@ -301,7 +301,8 @@
       return [pick('clock-hand-role', '区分时针和分针', '钟面的长针主要告诉我们什么？', '分', '时', '日期')];
     },
     elapsed: q => {
-      if (q.form === 'latest-start') return [pick('time-direction', '从截止时刻向前推', '已知到达时刻和路上所需时间，最晚出发时刻在到达时刻的哪一边？',
+      if (q.form === 'latest-start') return [pick('time-direction', '从截止时刻向前推', q.parameters ?
+        '小雨出发的时间比到学校的时间更早，还是更晚？' : '小安开始踢球的时间比电影开场的时间更早，还是更晚？',
         '更早', '更晚', '一样')];
       if (q.form === 'activity-with-break') return [pick('count-active-time', '分清活动与休息', '算两次练习一共用的时间，两次之间的休息时间算进去吗？', '不算', '算')];
       if (q.form === 'compare-calendar') return [pick('time-direction', '判断事件先后', '原题要找的活动是在到校之前还是之后？',
@@ -496,7 +497,8 @@
         `对手一次最多取 ${a} 颗。若想他无论怎么取，你都能补上剩下的，这一轮取几颗最合适？`, a + 1, '每轮合计')];
       if (q.form === 'cake-cuts') return [pick('cut-intersections', '理解怎样切出更多块', '第二刀怎样切，更有可能让新块数最多？',
         '和第一刀的切线相交', '沿着第一刀原来的切线切', '和第一刀平行')];
-      return [pick('short-first', '找等待时间由哪些用时决定', '谁的用时会让另外两人都等？', '第一个做的人', '第二个做的人', '最后一个做的人')];
+      return [pick('short-first', '找两个人都在等谁', '看「题目顺序」这张图。第 2 人和第 3 人一开始都在等谁做完？',
+        '第一个做的人', '第二个做的人', '最后一个做的人')];
     },
     'sum-and-difference': q => {
       switch (q.form) {

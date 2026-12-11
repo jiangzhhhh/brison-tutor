@@ -330,7 +330,8 @@
         const start = width * cycles + rest;
         const fullRed = cycles * 2;
         const remainderRed = reverse ? 1 : 2;
-        const flagGroups = { width, total: start, full: cycles, remainder: rest, fullRed, remainderRed };
+        const colors = Array.from({ length: width }, (_, index) => (reverse ? index >= width - 2 : index < 2) ? 'red' : 'blue');
+        const flagGroups = { width, total: start, full: cycles, remainder: rest, fullRed, remainderRed, colors };
         return result(`彩旗每 ${width} 面组成一组，每组${red}是红旗，其余是蓝旗。从头数前 ${start} 面中有多少面红旗？`,
           fullRed + remainderRed, `完整的 ${cycles} 组有 ${fullRed} 面红旗，最后数过的 ${rest} 面里有 ${remainderRed} 面红旗。`,
           '红旗数量', { flagGroups });
@@ -506,7 +507,7 @@
         const ring = range(0, 3).map(dir => places[(index + 1 + (dir + spin) % 4) % 5]);
         return choice(`这张校园图上方是北。相对${center}，${ring[target]}在哪一面？`, winds, winds[target],
           `从${center}看，图上方是北，右边是东，下方是南，左边是西。`,
-          table(['左', '中', '右'], [['', ring[0], ''], [ring[3], center, ring[1]], ['', ring[2], '']]));
+          { diagram: { kind: 'campus-map', rows: [['', ring[0], ''], [ring[3], center, ring[1]], ['', ring[2], '']] } });
       }, true);
     add('direction', 'route-undo', '返回时反转方向和路线顺序', [range(0, 3), range(2, 8), range(2, 8), bits],
       (dir, a, b, side) => {
