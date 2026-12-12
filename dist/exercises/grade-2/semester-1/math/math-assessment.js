@@ -9,6 +9,7 @@
   const seatReview = window.MathSeatReview;
   const questionReview = window.MathQuestionReview;
   const reviewVisuals = window.MathReviewVisuals;
+  const { render: renderDiagram, drawOption } = window.MathAssessmentDiagrams;
   const examUI = window.MathAssessmentExamUI;
   const examSources = window.MathAssessmentSources;
   const coaching = window.ReviewCoaching;
@@ -43,8 +44,7 @@
   ]);
   const notice = document.getElementById('storage-error');
   const adaptiveErrorCodes = new Set(['authorization', 'balance', 'rate_limit', 'timeout', 'network', 'truncated', 'result', 'http']);
-  const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
-  const pinyin = value => `<span data-pinyin>${escape(value)}</span>`;
+  const { escape, pinyin, renderFields, drawOptions } = window.MathAnswerControls;
   const button = (action, label, style = 'secondary', extra = '') =>
     `<button type="button" class="${style}" data-action="${action}" ${extra}>${pinyin(label)}</button>`;
   const heading = text => `<h2 tabindex="-1" data-pinyin>${escape(text)}</h2>`;
@@ -160,7 +160,7 @@
     guideOverlay = undefined;
     app.innerHTML = html;
     window.PinyinAid.annotate(document);
-    drawOptions(app);
+    drawOptions(app, drawOption);
     if (focus) app.querySelector('h2')?.focus();
   }
 
@@ -205,7 +205,7 @@
   }
 
   function draw(container, question) {
-    if (question.diagram) window.MathAssessmentDiagrams.render(container.querySelector('[data-diagram]'), question.diagram);
+    if (question.diagram) renderDiagram(container.querySelector('[data-diagram]'), question.diagram);
   }
 
   function statText(counts) {
@@ -309,38 +309,13 @@
     return bank.getQuestion(state.draft.questionIds[state.draft.current]);
   }
 
-  function drawOptions(container) {
-    for (const canvas of container.querySelectorAll('canvas[data-option-figure]')) {
-      const drawn = window.MathAssessmentDiagrams.drawOption(canvas, JSON.parse(canvas.dataset.optionFigure));
-      canvas.hidden = !drawn;
-      canvas.parentElement.querySelector('.option-fallback')?.toggleAttribute('hidden', drawn);
-    }
-  }
-
   function answerFields(item, values, group = 'answer', original = item) {
     const stepId = original === item ? undefined : item.id;
     if (!stepId || stepId === 'retry') {
-      const examFields = examUI.renderAnswer(original, values, { escape, pinyin, group }, item.fields);
+      const examFields = examUI.renderAnswer(original, values, item.fields);
       if (examFields) return examFields;
     }
-    return `<div class="fields">${item.fields.map((field, index) => {
-      if (!field.options) return `<label class="numeric">${pinyin(field.label)}<input type="text" data-answer="${index}"
-        maxlength="3" inputmode="numeric" autocomplete="off" value="${escape(values[index])}"></label>`;
-      const figures = reviewVisuals.forOptions(original, stepId, field);
-      const options = field.options.map((option, position) => {
-        const label = field.optionLabels?.[option] ?? option;
-        const figure = figures?.[position];
-        const picture = figure ? `<canvas data-option-figure="${escape(JSON.stringify(figure))}" aria-hidden="true"></canvas>` : '';
-        const text = !figure || figure.showLabel ? pinyin(label) : `<span class="option-fallback" hidden>${pinyin(label)}</span>`;
-        return `<label class="option${figure ? ' option-picture' : ''}"><input type="radio" name="${group}-${index}"
-          data-answer="${index}" value="${escape(option)}"${figure ? ` aria-label="${escape(label)}"` : ''}${values[index] === option ? ' checked' : ''}>
-          ${picture}${text}</label>`;
-      }).join('');
-      const compact = figures && item.fields.length === 1;
-      return `<fieldset${figures ? ' class="picture-field"' : ''}>
-        <legend${compact ? ' class="picture-legend"' : ''} data-pinyin>${escape(field.label)}</legend>
-        <div class="options">${options}</div></fieldset>`;
-    }).join('')}</div>`;
+    return renderFields(item.fields, values, { group, figuresFor: field => reviewVisuals.forOptions(original, stepId, field) });
   }
 
   function renderAdaptive() {
@@ -574,7 +549,7 @@
       slider.replaceChildren(slide);
     }
     window.PinyinAid.annotate(slide);
-    drawOptions(slide);
+    drawOptions(slide, drawOption);
     if (diagram) draw(slide, { diagram });
     if (previous) slide.querySelector('h3').focus({ preventScroll: true });
   }

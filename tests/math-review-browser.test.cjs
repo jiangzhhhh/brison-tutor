@@ -375,6 +375,12 @@ async function rectangles(browser, width) {
       assert.equal(moved.position, `位置2/${count}`);
       assert.notEqual(moved.shape, state.shape);
     }
+    if (wide === 3 && high === 1) {
+      const next = '.seat-slide:last-child .review-rectangle-controls button:last-child';
+      assert.equal(await browser.evaluate(selector => document.querySelector(selector).getAttribute('aria-disabled'), next), 'true');
+      await click(browser, next);
+      assert.equal((await pageState(browser)).position, '位置2/2', '方格类内翻页到末尾时应保持原位');
+    }
     if (wide === 2 && high === 1) {
       await until(browser, state => state.review?.walkthrough === 1, '分类索引没有保存');
       await browser.reload();

@@ -1,16 +1,13 @@
 (() => {
   'use strict';
 
-  function renderAnswer(question, values, { escape, pinyin }, fields = question.fields) {
+  const { numberInput, selectInput, pinyin } = window.MathAnswerControls;
+
+  function renderAnswer(question, values, fields = question.fields) {
     if (!question.exam || fields.length !== question.fields.length) return;
 
-    const label = index => escape(fields[index].label);
-    const input = index => `<input type="text" data-answer="${index}" aria-label="${label(index)}"
-      maxlength="3" inputmode="numeric" autocomplete="off" value="${escape(values[index] ?? '')}">`;
-    const select = (index, placeholder) => `<select data-answer="${index}" aria-label="${label(index)}" data-pinyin>
-      <option value="">${placeholder}</option>
-      ${fields[index].options.map(option => `<option value="${escape(option)}"${values[index] === option ? ' selected' : ''}>${escape(option)}</option>`).join('')}
-      </select>`;
+    const input = index => numberInput(index, values[index], fields[index].label);
+    const select = (index, placeholder) => selectInput(index, fields[index], values[index], placeholder);
 
     const { kind, top, bottom, operator } = question.exam;
     const digits = number => [...String(number)].map(digit => `<span>${digit}</span>`).join('');

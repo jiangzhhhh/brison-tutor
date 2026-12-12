@@ -67,20 +67,20 @@ test('同一积木立体图的前、左、右视图按观察者视角配对', ()
 });
 
 test('竖式和配对保留草稿值，纸笔作图提供自查示意', () => {
-  const moduleWindow = {};
-  const source = readFileSync(require.resolve(base + 'math-assessment-exam-ui.js'), 'utf8');
-  vm.runInNewContext(source, { window: moduleWindow });
-  const ui = moduleWindow.MathAssessmentExamUI;
-  const helpers = { escape: String, pinyin: String };
-  const vertical = ui.renderAnswer(bank.getQuestion(examples[0][0]), ['53', '1'], helpers);
+  const context = vm.createContext({ window: {} });
+  for (const name of ['math-answer-controls.js', 'math-assessment-exam-ui.js']) {
+    vm.runInContext(readFileSync(require.resolve(base + name), 'utf8'), context);
+  }
+  const ui = context.window.MathAssessmentExamUI;
+  const vertical = ui.renderAnswer(bank.getQuestion(examples[0][0]), ['53', '1']);
   assert.match(vertical, /class="exam-vertical-top"><span>3<\/span><span>5<\/span>/);
   assert.match(vertical, /data-answer="1"[^>]+value="1"/);
   assert.match(vertical, /data-answer="0"[^>]+value="53"/);
 
-  const equation = ui.renderAnswer(bank.getQuestion(examples[2][0]), examples[2][1], helpers);
+  const equation = ui.renderAnswer(bank.getQuestion(examples[2][0]), examples[2][1]);
   assert.deepEqual([...equation.matchAll(/data-answer="(\d)"/g)].map(match => match[1]), ['1', '3', '0', '2']);
   assert.match(equation, /value="×" selected/);
-  const matched = ui.renderAnswer(bank.getQuestion(examples[3][0]), examples[3][1], helpers);
+  const matched = ui.renderAnswer(bank.getQuestion(examples[3][0]), examples[3][1]);
   assert.deepEqual([...matched.matchAll(/value="([A-C])" selected/g)].map(match => match[1]), ['B', 'C', 'A']);
 
   const segment = ui.renderPromptSupport(bank.getQuestion(examples[4][0]));

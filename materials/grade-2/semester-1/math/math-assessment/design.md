@@ -41,6 +41,8 @@
 | 竖式、列式、视图和纸笔作图 | [作答形式与追问](../../../../../dist/exercises/grade-2/semester-1/math/math-assessment-exam-formats.js)、[页面控件](../../../../../dist/exercises/grade-2/semester-1/math/math-assessment-exam-ui.js) | [真题作答形式](../../../../../tests/math-exam-formats.test.cjs)检查逐格判分、草稿恢复、视图方向和画角步骤 |
 | 页面交互及 Agent 边界 | [练习页面](../../../../../dist/exercises/grade-2/semester-1/math/math-assessment.html)、[Agent 接入](../../../../../docs/grading.md) | [Chrome 回归](../../../../../tests/math-review-browser.test.cjs)检查跳过与撤销、换题复测、旧进度恢复、专项路径，以及模拟 Agent 下的推荐和引导 |
 
+原题、追问和真题版式共用[作答控件](../../../../../dist/exercises/grade-2/semester-1/math/math-answer-controls.js)。控件沿用各作答格的索引，页面统一处理输入和保存。图形选项绘制失败时显示文字。增加图例时，先在[追问图例数据](../../../../../dist/exercises/grade-2/semester-1/math/math-review-visuals.js)复用已有的 `diagram.kind`。页面从同一个入口渲染[结构化图例](../../../../../dist/exercises/grade-2/semester-1/math/math-assessment-figures.js)和 [Canvas 图例](../../../../../dist/exercises/grade-2/semester-1/math/math-assessment-diagrams.js)。方格位置和排队图共用翻页控件，分别使用到边停止和循环翻页。
+
 从仓库根目录运行以下命令。测试使用 Node.js 24。浏览器回归需要 Chrome 或 Chromium，可通过 `CHROME_BIN` 指定可执行文件，缺少浏览器时相关用例会显示跳过。Agent 浏览器测试使用模拟响应。
 
 ```sh
