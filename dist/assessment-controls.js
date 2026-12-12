@@ -6,6 +6,13 @@
   })[character]);
   const pinyin = value => `<span data-pinyin>${escape(value)}</span>`;
 
+  function practiceHeader(title, { skip, undo } = {}) {
+    const button = (action, label) => `<button type="button" class="secondary" data-action="${escape(action)}">${pinyin(label)}</button>`;
+    const navigation = skip || undo ? `<div class="assessment-question-actions" role="group" aria-label="题目导航">${
+      undo ? button('undo-skip', '回到上一题') : ''}${skip ? button(skip, '暂时跳过') : ''}</div>` : '';
+    return `<div class="assessment-view-header">${title}${navigation}</div>`;
+  }
+
   function textInput({ index, id, className, label, value, maxLength, inputMode, multiline = false }) {
     const name = label === undefined ? '' : ` aria-label="${escape(label)}"`;
     const answer = index === undefined ? 'data-answer' : `data-answer="${index}"`;
@@ -61,5 +68,5 @@
     }
   }
 
-  window.AssessmentControls = Object.freeze({ escape, pinyin, textInput, numberInput, selectInput, renderFields, drawOptions });
+  window.AssessmentControls = Object.freeze({ escape, pinyin, practiceHeader, textInput, numberInput, selectInput, renderFields, drawOptions });
 })();

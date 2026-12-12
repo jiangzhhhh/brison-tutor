@@ -13,6 +13,10 @@ body { margin: 0; }
 .assessment button.secondary { border-color: var(--project-border); }
 .assessment button:disabled { opacity: .55; }
 .assessment button.secondary:hover:not(:disabled) { background: var(--project-soft); }
+.assessment .assessment-view-header { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.assessment .assessment-view-header h2 { margin: 0; }
+.assessment .assessment-question-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-inline-start: auto; }
+.assessment .assessment-question-actions button { min-block-size: 44px; padding-inline: 10px; font-size: 14px; }
 .assessment .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 20px; }
 .assessment .actions .push { margin-inline-start: auto; }
 .assessment .status-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }

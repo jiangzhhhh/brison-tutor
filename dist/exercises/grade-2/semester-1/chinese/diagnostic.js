@@ -9,7 +9,7 @@
   const review = window.ChineseDiagnosticReview;
   const pilot = window.ChineseReadingPilot;
   const coaching = window.ReviewCoaching;
-  const { escape: esc, pinyin, textInput } = window.AssessmentControls;
+  const { escape: esc, pinyin, practiceHeader, textInput } = window.AssessmentControls;
   const app = document.getElementById('diagnostic-view');
   const notice = document.getElementById('storage-notice');
   const statusLink = document.getElementById('learning-status-link');
@@ -185,24 +185,23 @@
     void schedulePlan();
   }
 
-  const undoButton = () => state.undoSkip ? action('undo-skip', '回到上一题') : '';
-
   function renderExhausted() {
     view = 'exhausted';
-    mount(card(`${heading('这组暂时没有可出的题')}<div class="actions">${undoButton()}
+    mount(card(`${practiceHeader(heading('这组暂时没有可出的题'), { undo: state.undoSkip })}<div class="actions">
       <a class="secondary" href="#practice" data-pinyin>返回专项练习</a></div>`));
   }
 
   function questionHeading(question) {
     const { label } = flow.displayForm(question);
     const source = question.examSource ?? window.ChineseDiagnosticSources.forType(question.type);
-    return `<div class="diagnostic-title"><h2 class="diagnostic-heading" tabindex="-1">${icon()}${pinyin(`第 ${state.records.length + 1} 题`)}</h2>
+    const title = `<div class="diagnostic-title"><h2 class="diagnostic-heading" tabindex="-1">${icon()}${pinyin(`第 ${state.records.length + 1} 题`)}</h2>
       <details class="diagnostic-question-source"><summary aria-label="查看题名和出处">?</summary>
         <div class="diagnostic-question-source-body"><p data-pinyin>${esc(label)}</p>${
           pilot.validId(question.id) ? '<small data-pinyin>Agent 复测题</small>' : ''}${
           source && (question.examSource || !pilot.validId(question.id)) ?
             `<small data-pinyin>${question.examSource ? '真题变式参考' : '题型参考'}：${esc(source.location)}</small>` : ''}</div>
       </details></div>`;
+    return practiceHeader(title, { undo: state.undoSkip, skip: 'skip' });
   }
 
   function renderCurrent() {
@@ -214,7 +213,7 @@
       ${material(question)}<form id="practice-form"><div id="answer-controls">${answerControl(question, item.answer, item.options)}</div>
       <p class="feedback" role="alert" id="response-notice"></p>
       <div class="actions"><button type="submit" class="primary" data-pinyin>确认答案</button>
-        ${undoButton()}${action('skip', '暂时跳过')}${action('help', '提示')}</div></form>`));
+        ${action('help', '提示')}</div></form>`));
     log('question-shown', { id: item.id, source: state.source, form: question.form });
   }
 

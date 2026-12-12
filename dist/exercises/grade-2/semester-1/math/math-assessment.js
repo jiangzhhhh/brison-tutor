@@ -44,7 +44,7 @@
   ]);
   const notice = document.getElementById('storage-error');
   const adaptiveErrorCodes = new Set(['authorization', 'balance', 'rate_limit', 'timeout', 'network', 'truncated', 'result', 'http']);
-  const { escape, pinyin, renderFields, drawOptions } = window.AssessmentControls;
+  const { escape, pinyin, practiceHeader, renderFields, drawOptions } = window.AssessmentControls;
   const button = (action, label, style = 'secondary', extra = '') =>
     `<button type="button" class="${style}" data-action="${action}" ${extra}>${pinyin(label)}</button>`;
   const heading = text => `<h2 tabindex="-1" data-pinyin>${escape(text)}</h2>`;
@@ -54,7 +54,7 @@
   };
   const agentStatus = () => adaptiveClient ? 'ready' : adaptiveUnavailable === 'key_missing' ? 'local' : 'unavailable';
   const agentStatusLabel = status => agentStatusLabels[status] ?? keyStatusLabels[adaptiveUnavailable] ?? 'API Key 不可用';
-  function practiceHeading(text, status, action = '', { name, references } = {}) {
+  function practiceHeading(text, status, navigation, { name, references } = {}) {
     const title = status ? `<h2 class="assessment-question-heading" tabindex="-1"><span data-agent-status="${status}" role="img"
       aria-label="${agentStatusLabel(status)}" title="${agentStatusLabel(status)}"></span>${pinyin(text)}</h2>` : heading(text);
     const namedTitle = name || references ? `<div class="assessment-question-title">${title}
@@ -65,7 +65,7 @@
         ${name ? `<strong class="question-name-text" data-pinyin>${escape(name)}</strong>` : ''}${references ?? ''}
       </div>
     </div>` : title;
-    return `<div class="assessment-view-header">${namedTitle}${action}</div>`;
+    return practiceHeader(namedTitle, navigation);
   }
   const card = content => `<section class="card">${content}</section>`;
   let state = model.emptyState();
@@ -322,10 +322,10 @@
     view = 'adaptive';
     const round = state.draft;
     const question = bank.getQuestion(round.questionIds[round.current]);
-    const previous = model.canUndoSkip(round) ? button('undo-skip', '回到上一题') : '';
+    const undo = model.canUndoSkip(round);
     if (!question) {
       const message = round.deferred?.length ? '当前没有新题。' : '正在准备下一题。';
-      mount(card(`${practiceHeading('数学练习', undefined, previous ? `<div class="assessment-question-actions">${previous}</div>` : '')}
+      mount(card(`${practiceHeading('数学练习', undefined, { undo })}
         <p role="status" data-pinyin>${message}</p>`), true);
       return;
     }
@@ -334,7 +334,7 @@
     const title = retest ? '换题复测' : `第 ${number} 题`;
     const topic = model.topicFor(round);
     const scope = topic ? `<p class="muted practice-scope" data-pinyin>${escape(topic.title)}</p>` : '';
-    const navigation = `<div class="assessment-question-actions">${previous}${button('defer-question', '暂时跳过')}</div>`;
+    const navigation = { undo, skip: 'defer-question' };
     // 座位比较的专项名称包含作答结果，题目名只显示统一的问法。
     const questionName = question.form === 'seating-compare' ? '看图判断座位够不够' :
       bank.describeForm(question)?.label ?? bank.streamTypes.find(type => type.id === question.typeId)?.title;

@@ -3087,7 +3087,7 @@ test('语文综合与专项在窄屏上保留草稿、追问和评阅', {
 }, async t => {
   const chinese = 'exercises/grade-2/semester-1/chinese';
   const browser = await startBrowser(t, { pagePath: `${chinese}/diagnostic.html` });
-  await browser.resize(320);
+  await browser.resize(920);
   const key = 'brison-tutor:progress:chinese-diagnostic:v1';
   const read = () => browser.evaluate(key => JSON.parse(localStorage.getItem(key)), key);
   const scopeLink = '#practice/read-reason/combine-clues';
@@ -3098,8 +3098,30 @@ test('语文综合与专项在窄屏上保留草稿、追问和评阅', {
   }, message);
   const dom = selector => browser.evaluate(selector => Boolean(document.querySelector(selector)), selector);
   const selectValue = (values, answer) => click(browser, `#answer-controls [data-choice="${values.indexOf(answer)}"]`);
+  const questionActions = () => browser.evaluate(() => {
+    const header = document.querySelector('.assessment-view-header');
+    const navigation = header.querySelector('.assessment-question-actions');
+    const form = document.querySelector('#practice-form');
+    const buttons = [...navigation.querySelectorAll('button')];
+    return {
+      navigation: buttons.map(button => button.dataset.action),
+      answerActions: [...form.querySelectorAll('.actions button')].map(button => button.dataset.action ?? button.type),
+      aboveForm: header.getBoundingClientRect().bottom <= form.getBoundingClientRect().top,
+      rightAligned: Math.abs(header.getBoundingClientRect().right - navigation.getBoundingClientRect().right) < 1,
+      besideTitle: header.querySelector('h2').getBoundingClientRect().right < navigation.getBoundingClientRect().left,
+      fits: document.documentElement.scrollWidth <= innerWidth && buttons.every(button => button.getBoundingClientRect().height >= 44)
+    };
+  });
+  const assertActions = async ({ undo = false, wide = false } = {}) => {
+    const { besideTitle, ...layout } = await questionActions();
+    assert.deepEqual(layout, { navigation: undo ? ['undo-skip', 'skip'] : ['skip'], answerActions: ['submit', 'help'],
+      aboveForm: true, rightAligned: true, fits: true });
+    if (wide) assert.ok(besideTitle);
+  };
   const original = await wait(record => record?.data.current, '综合入口未开始');
   const comprehensive = original.data.current.id;
+  await assertActions({ wide: true });
+  await browser.resize(320);
 
   await click(browser, '#practice-link');
   await waitFor(() => dom('.diagnostic-library'), '专项入口未出现');
@@ -3112,19 +3134,26 @@ test('语文综合与专项在窄屏上保留草稿、追问和评阅', {
   const variant = await browser.evaluate(id => window.ChineseDiagnostic.getQuestion(id), first.id);
   assert.equal(variant.form, 'combine-clues');
   assert.equal(scoped.data.practiceDrafts.comprehensive.current.id, comprehensive);
+  await assertActions();
   const wrong = first.options.find(option => option !== variant.correct && option !== variant.readingOutcome);
   await selectValue(first.options, wrong);
   await browser.reload();
   assert.equal((await read()).data.current.answer, wrong);
-  await click(browser, '[data-action="skip"]');
+  await browser.evaluate(() => document.querySelector('.assessment-question-actions [data-action="skip"]').focus());
+  await browser.press('Enter', 'Enter', 13);
   const skipped = await wait(record => record.data.current?.id !== first.id && record.data.undoSkip, '没有进入下一题');
   const following = skipped.data.current;
+  assert.equal(skipped.data.records.length, 0);
   await selectValue(following.options, following.options[0]);
-  await click(browser, '[data-action="undo-skip"]');
+  await browser.reload();
+  await assertActions({ undo: true });
+  await browser.evaluate(() => document.querySelector('.assessment-question-actions [data-action="undo-skip"]').focus());
+  await browser.press('Enter', 'Enter', 13);
   const restored = await wait(record => record.data.current?.id === first.id, '撤销未回到原题');
   assert.equal(restored.data.current.answer, wrong);
   assert.equal(restored.data.carried[0].answer, following.options[0]);
   assert.equal(restored.data.exposures[first.id], 1);
+  await assertActions();
 
   await click(browser, '#practice-form button[type="submit"]');
   const reviewed = await wait(record => record.data.records[0]?.diagnostic.selection, '错答没有进入阅读追问');
@@ -3172,6 +3201,17 @@ test('语文综合与专项在窄屏上保留草稿、追问和评阅', {
   assert.ok(await dom('[data-action="export"]'));
   await go('#');
   await wait(record => record.data.current?.id === comprehensive, '返回综合没有恢复原题');
+
+  await go('#practice/read-detail/cover');
+  await wait(record => record.data.scope === 'read-detail/cover' && record.data.current, '读封面专项未出题');
+  await click(browser, '.assessment-question-actions [data-action="skip"]');
+  await wait(record => record.data.deferred?.length === 1 && record.data.current, '跳过后未展示第二道封面题');
+  await click(browser, '.assessment-question-actions [data-action="skip"]');
+  await wait(record => record.data.deferred?.length === 2 && !record.data.current, '跳完后仍有题');
+  assert.ok(await dom('.assessment-question-actions [data-action="undo-skip"]'));
+  assert.equal(await dom('.assessment-question-actions [data-action="skip"]'), false);
+  await click(browser, '.assessment-question-actions [data-action="undo-skip"]');
+  await wait(record => record.data.current?.shown && record.data.deferred?.length === 1, '没有从无新题页面恢复上一题');
 });
 
 for (const oldVersion of ['1.1', '1.2', '1.3']) {
