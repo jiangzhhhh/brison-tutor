@@ -306,8 +306,9 @@
     const step = steps(item).find(step => step.id === last.id);
     return {
       step: { ...step, stem: step.id === 'retry' ? '按这个方法，再答一次。' : step.stem },
-      hint: guidance.hintFor(question, last.id),
+      hint: question.hints?.[last.id] ?? guidance.hintFor(question, last.id),
       expected: step.kind === 'order' ? step.options.join(' → ') : step.correct,
+      explanation: last.id === 'retry' ? question.explanation : undefined,
       empty: step.kind === 'order' ? [] : step.kind === 'text' ? '' : null,
       valid: value => validAnswer(step, value), ready: value => ready(step, value), correct: value => correct(step, value)
     };
@@ -331,5 +332,11 @@
         !available(item).some(step => step.id === record.selection.id))) return false;
     return record.finding === null && (record.draft === null || validAnswer(pickStep(item), record.draft));
   }
-  return Object.freeze({ steps, start, confirm, update, choose, available, valid, pickStep, coachingFor, types: Object.keys(mapped) });
+  function firstHint(item) {
+    const question = M.getQuestion(item.id);
+    const step = steps(item)[0];
+    return question.hints?.[step.id] ?? guidance.hintFor(question, step.id);
+  }
+
+  return Object.freeze({ steps, start, confirm, update, choose, available, valid, pickStep, coachingFor, firstHint, types: Object.keys(mapped) });
 });

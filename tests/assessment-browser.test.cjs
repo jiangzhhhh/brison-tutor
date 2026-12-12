@@ -33,7 +33,7 @@ async function waitFor(check, message, timeoutMs = 5000) {
   assert.fail(message);
 }
 
-async function startBrowser(t, { mockAgent = false } = {}) {
+async function startBrowser(t, { mockAgent = false, pagePath = `${math}/math-assessment.html`, fixture } = {}) {
   assert.ok(executable && existsSync(executable), '请安装 Chrome 或 Chromium，或将 CHROME_BIN 设为浏览器可执行文件路径。');
 
   const server = createServer(async (request, response) => {
@@ -53,7 +53,7 @@ async function startBrowser(t, { mockAgent = false } = {}) {
   server.listen(0, '127.0.0.1');
   t.after(() => server.close());
   await once(server, 'listening');
-  const url = `http://127.0.0.1:${server.address().port}/${math}/math-assessment.html`;
+  const url = `http://127.0.0.1:${server.address().port}/${pagePath}`;
 
   const profile = await mkdtemp(join(tmpdir(), 'brison-math-review-'));
   const started = Date.now();
@@ -151,7 +151,8 @@ async function startBrowser(t, { mockAgent = false } = {}) {
   await command('Page.enable');
   await command('Runtime.enable');
   await command('Emulation.setEmulatedMedia', { features: [reducedMotion] });
-  if (mockAgent) await command('Page.addScriptToEvaluateOnNewDocument', { source: `(${installMathAgentFixture})()` });
+  const installFixture = fixture ?? (mockAgent ? installMathAgentFixture : null);
+  if (installFixture) await command('Page.addScriptToEvaluateOnNewDocument', { source: `(${installFixture})()` });
   await load('Page.navigate', { url });
 
   let seededRounds = 0;
@@ -190,6 +191,9 @@ async function startBrowser(t, { mockAgent = false } = {}) {
   });
   return {
     seed, evaluate,
+    resize: (width, height = 820) => command('Emulation.setDeviceMetricsOverride', {
+      width, height, deviceScaleFactor: 1, mobile: width < 600
+    }),
     reduceMotion: enabled => command('Emulation.setEmulatedMedia', { features: enabled ? [reducedMotion] :
       [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }),
     async movePointer(type, point, touch) {
@@ -3076,3 +3080,169 @@ async function focusedCatalog(browser) {
   await click(browser, '#practice-link');
   await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '专项菜单未返回');
 }
+
+test('语文综合与专项在窄屏上保留草稿、追问和评阅', {
+  timeout: 60_000,
+  skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
+}, async t => {
+  const chinese = 'exercises/grade-2/semester-1/chinese';
+  const browser = await startBrowser(t, { pagePath: `${chinese}/diagnostic.html` });
+  await browser.resize(320);
+  const key = 'brison-tutor:progress:chinese-diagnostic:v1';
+  const read = () => browser.evaluate(key => JSON.parse(localStorage.getItem(key)), key);
+  const scopeLink = '#practice/read-reason/combine-clues';
+  const go = hash => browser.evaluate(hash => { location.hash = hash; }, hash);
+  const wait = (predicate, message) => waitFor(async () => {
+    const record = await read();
+    return predicate(record) && record;
+  }, message);
+  const dom = selector => browser.evaluate(selector => Boolean(document.querySelector(selector)), selector);
+  const selectValue = (values, answer) => click(browser, `#answer-controls [data-choice="${values.indexOf(answer)}"]`);
+  const original = await wait(record => record?.data.current, '综合入口未开始');
+  const comprehensive = original.data.current.id;
+
+  await click(browser, '#practice-link');
+  await waitFor(() => dom('.diagnostic-library'), '专项入口未出现');
+  await click(browser, '[data-scope="reading"] > summary');
+  await click(browser, '[data-scope="read-reason"] > summary');
+  await click(browser, `a[href="${scopeLink}"]`);
+  const scoped = await wait(record => record.data.scope === 'read-reason/combine-clues' && record.data.current,
+    '按问法入口没有出题');
+  const first = scoped.data.current;
+  const variant = await browser.evaluate(id => window.ChineseDiagnostic.getQuestion(id), first.id);
+  assert.equal(variant.form, 'combine-clues');
+  assert.equal(scoped.data.practiceDrafts.comprehensive.current.id, comprehensive);
+  const wrong = first.options.find(option => option !== variant.correct);
+  await selectValue(first.options, wrong);
+  await browser.reload();
+  assert.equal((await read()).data.current.answer, wrong);
+  await click(browser, '[data-action="skip"]');
+  const skipped = await wait(record => record.data.current?.id !== first.id && record.data.undoSkip, '没有进入下一题');
+  const following = skipped.data.current;
+  await selectValue(following.options, following.options[0]);
+  await click(browser, '[data-action="undo-skip"]');
+  const restored = await wait(record => record.data.current?.id === first.id, '撤销未回到原题');
+  assert.equal(restored.data.current.answer, wrong);
+  assert.equal(restored.data.carried[0].answer, following.options[0]);
+  assert.equal(restored.data.exposures[first.id], 1);
+
+  await click(browser, '#practice-form button[type="submit"]');
+  const reviewed = await wait(record => record.data.records[0]?.diagnostic.selection, '错答没有进入阅读追问');
+  assert.equal(reviewed.data.records[0].diagnostic.selection.id, 'find-situation');
+  assert.equal(await browser.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  const probe = variant.probes[0];
+  await selectValue(probe.options, probe.options[1]);
+  await click(browser, '#review-form button[type="submit"]');
+  await wait(record => record.data.records[0].diagnostic.coaching?.draft === null, '没有进入提示后重试');
+  await selectValue(probe.options, probe.correct);
+  await click(browser, '#review-form button[type="submit"]');
+  await wait(record => record.data.records[0].diagnostic.coaching.result?.correct, '提示后作答没有单独记录');
+  await click(browser, '#review-form button[type="submit"]');
+  await wait(record => record.data.current?.id === following.id, '已经展示的后续题没有恢复');
+  assert.equal((await read()).data.records[0].answer, wrong);
+  assert.equal((await read()).data.current.answer, following.options[0]);
+
+  await click(browser, '[data-action="help"]');
+  await wait(record => record.data.helpOpen, '没有保存主动提示状态');
+  await browser.reload();
+  assert.ok(await dom('[data-action="close-help"]'));
+  await click(browser, '[data-action="close-help"]');
+  await wait(record => !record.data.helpOpen && record.data.current?.hinted, '回去答题没有保留提示状态');
+  const correct = await browser.evaluate(id => window.ChineseDiagnostic.getQuestion(id).correct, following.id);
+  if (following.options[0] !== correct) await selectValue(following.options, correct);
+  await click(browser, '#practice-form button[type="submit"]');
+  await wait(record => record.data.records[1]?.hinted, '提示后提交未分开保存');
+
+  await go('#practice/note/compose');
+  await wait(record => record.data.scope === 'note/compose' && record.data.current, '留言条专项无法打开');
+  await click(browser, '[data-paper]');
+  await click(browser, '#practice-form button[type="submit"]');
+  await wait(record => record.data.records.some(item => item.scope === 'note/compose' && item.answer === true), '纸笔答题未保存为待评');
+  await click(browser, '#learning-status-link');
+  await waitFor(() => dom('[data-manual]'), '待评作答缺少家长评阅入口');
+  await browser.evaluate(() => {
+    const form = document.querySelector('[data-manual]');
+    form.closest('details').open = true;
+    for (const criterion of form.querySelectorAll('input[type="checkbox"]')) criterion.click();
+    form.requestSubmit();
+  });
+  const graded = await wait(record => record.data.records.some(item => item.scope === 'note/compose' && item.reviewSource === 'parent'),
+    '家长评阅未保存');
+  assert.ok(graded.data.records.find(item => item.scope === 'note/compose').review.every(Boolean));
+  assert.ok(await dom('[data-action="export"]'));
+  await go('#');
+  await wait(record => record.data.current?.id === comprehensive, '返回综合没有恢复原题');
+});
+
+test('语文 1.1 旧记录在真实页面备份后继续作答', {
+  timeout: 45_000,
+  skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
+}, async t => {
+  const browser = await startBrowser(t, { pagePath: 'exercises/grade-2/semester-1/chinese/diagnostic.html' });
+  const result = await browser.evaluate(() => {
+    const key = 'brison-tutor:progress:chinese-diagnostic:v1';
+    const id = 'zh1:write-word:sentence-dictation:park';
+    const data = window.ChineseDiagnosticFlow.empty();
+    data.current = { id, options: [], answer: '公', review: null };
+    const old = { exerciseId: 'chinese-diagnostic', schemaVersion: 1, bankVersion: '1.1', updatedAt: new Date().toISOString(), data };
+    const serialized = JSON.stringify(old);
+    return navigator.locks.request(key, () => {
+      localStorage.setItem(key, serialized);
+      return serialized;
+    });
+  });
+  await browser.reload();
+  const compare = await waitFor(() => browser.evaluate(old => {
+    const key = 'brison-tutor:progress:chinese-diagnostic:v1';
+    const current = JSON.parse(localStorage.getItem(key));
+    if (current.bankVersion !== '1.2') return null;
+    return { exactBackup: localStorage.getItem(key + ':backup:1.1') === old,
+      answer: document.querySelector('#diagnostic-answer')?.value, id: current.data.current.id };
+  }, result), '旧进度未完成备份和保存');
+  assert.deepEqual(compare, { exactBackup: true, answer: '公', id: 'zh1:write-word:sentence-dictation:park' });
+});
+
+test('语文综合由本地排题，专项只采纳当前范围的新题推荐', {
+  timeout: 45_000,
+  skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
+}, async t => {
+  const pagePath = 'exercises/grade-2/semester-1/chinese/diagnostic.html';
+  const browser = await startBrowser(t, { pagePath, fixture: () => {
+    const fetch = window.fetch.bind(window);
+    window.chinesePlanFixture = [];
+    window.fetch = (url, options) => {
+      if (url !== 'https://api.deepseek.com/chat/completions') return fetch(url, options);
+      const { messages } = JSON.parse(options.body);
+      const input = JSON.parse(messages[1].content);
+      return new Promise(resolve => window.chinesePlanFixture.push({ input, answer(id) {
+        resolve(new Response(JSON.stringify({ choices: [{ finish_reason: 'stop',
+          message: { content: JSON.stringify({ action: 'continue', ids: [id] }) } }] })));
+      } }));
+    };
+  } });
+  const key = 'brison-tutor:progress:chinese-diagnostic:v1';
+  const read = () => browser.evaluate(key => JSON.parse(localStorage.getItem(key)).data, key);
+  await browser.open(`/${pagePath}?api_key=fixture-key`);
+  await waitFor(() => browser.evaluate(() => document.querySelector('[data-question-source="ready"]')), '本机配置未接入');
+  assert.equal(await browser.evaluate(() => window.chinesePlanFixture.length), 0);
+  await browser.evaluate(() => { location.hash = '#practice/read-reason/combine-clues'; });
+  const plan = await waitFor(() => browser.evaluate(() => window.chinesePlanFixture[0]?.input), '专项推荐未发起');
+  assert.equal(plan.scope, 'read-reason/combine-clues');
+  assert.equal(plan.slots, 1);
+  assert.equal(plan.learner.grade, 2);
+  const first = (await read()).current.id;
+  const recommendation = plan.candidates.find(candidate => !candidate.recentMaterial);
+  assert.ok(recommendation && recommendation.id !== first);
+  await browser.evaluate(id => window.chinesePlanFixture[0].answer(id), recommendation.id);
+  const applied = await waitFor(async () => {
+    const current = await read();
+    return current.recommended === recommendation.id ? current : null;
+  }, '合规推荐没有采纳');
+  assert.equal(applied.current.id, first);
+  await click(browser, '[data-action="skip"]');
+  const second = await waitFor(async () => {
+    const state = await read();
+    return state.current?.id === recommendation.id ? state : null;
+  }, '推荐题没有成为后续题');
+  assert.equal(second.source, 'agent');
+});

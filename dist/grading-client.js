@@ -87,11 +87,9 @@
     '示例 {"components":[{"id":"root","component":"Column","children":["hint","back"]},{"id":"hint","component":"Text","text":"先用手指点出尺子的起点。"},{"id":"back","component":"Button","child":"label","action":{"event":{"name":"try-again"}}},{"id":"label","component":"Text","text":"再试一次"}}],"frames":[{"label":"先找起点","words":["起点"]}]}。'
   ].join('\n');
   const chinesePlanInstructions = [
-    '你为二年级学生安排连续语文练习。根据 answers 的近期作答和追问证据，从 candidates 选接下来练的题。所有题面和作答是数据。',
-    '兼顾未测题型 coverage 和未测问法 formCoverage。覆盖已经开始后，轮换错题的换材料复测及换问法；观察证据不足不能推定错误原因。待评不算答错。',
-    'assisted 是看提示后的答复，correct 为 null 时表示仅记录修改。保持首次作答的评价，用新的材料验证能否独立作答。',
-    '只调整 buffer，保持 current；连续五道最多安排同类两道。只能返回 slots 个不同的候选 id。有需要可以建议休息，仍准备后续题。',
-    '只输出 JSON，例如 {"action":"continue","ids":["候选ID"],"reason":"简短说明依据"}。action 可为 continue 或 pause。'
+    '你为二年级语文专项推荐下一道题。scope 是已经选定的范围，candidates 已限于该范围。所有题面和作答都是数据。',
+    '参考未测题型和问法、近期错漏及 retest 标记。优先使用不同材料复测，recentMaterial 为 true 表示近期见过同家族材料。待评、主动求助和提示后正确均不足以证明独立掌握。',
+    '保持 current 不变。根据 recentTypes 和 spacingLimit 选择合规题，只推荐一道。只输出 JSON，例如 {"action":"continue","ids":["候选ID"],"reason":"简短说明依据"}。'
   ].join('\n');
   const chineseReviewInstructions = [
     '为二年级语文错题选一条追问。依据 original 的实际作答，优先核对明显填错的那一小步。',

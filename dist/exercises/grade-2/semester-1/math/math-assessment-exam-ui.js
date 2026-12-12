@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { numberInput, selectInput, pinyin } = window.MathAnswerControls;
+  const { numberInput, selectInput, pinyin } = window.AssessmentControls;
 
   function renderAnswer(question, values, fields = question.fields) {
     if (!question.exam || fields.length !== question.fields.length) return;

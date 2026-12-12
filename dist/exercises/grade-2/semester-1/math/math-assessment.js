@@ -44,7 +44,7 @@
   ]);
   const notice = document.getElementById('storage-error');
   const adaptiveErrorCodes = new Set(['authorization', 'balance', 'rate_limit', 'timeout', 'network', 'truncated', 'result', 'http']);
-  const { escape, pinyin, renderFields, drawOptions } = window.MathAnswerControls;
+  const { escape, pinyin, renderFields, drawOptions } = window.AssessmentControls;
   const button = (action, label, style = 'secondary', extra = '') =>
     `<button type="button" class="${style}" data-action="${action}" ${extra}>${pinyin(label)}</button>`;
   const heading = text => `<h2 tabindex="-1" data-pinyin>${escape(text)}</h2>`;

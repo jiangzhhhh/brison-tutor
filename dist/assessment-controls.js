@@ -6,10 +6,18 @@
   })[character]);
   const pinyin = value => `<span data-pinyin>${escape(value)}</span>`;
 
-  function numberInput(index, value, label) {
+  function textInput({ index, id, className, label, value, maxLength, inputMode, multiline = false }) {
     const name = label === undefined ? '' : ` aria-label="${escape(label)}"`;
-    return `<input type="text" data-answer="${index}"${name}
-      maxlength="3" inputmode="numeric" autocomplete="off" value="${escape(value ?? '')}">`;
+    const answer = index === undefined ? 'data-answer' : `data-answer="${index}"`;
+    const attributes = `${answer}${name}${id ? ` id="${escape(id)}"` : ''}${className ? ` class="${escape(className)}"` : ''}
+      maxlength="${maxLength}"`;
+    if (multiline) return `<textarea ${attributes}>${escape(value ?? '')}</textarea>`;
+    return `<input type="text" ${attributes}${inputMode ? ` inputmode="${escape(inputMode)}"` : ''}
+      autocomplete="off" value="${escape(value ?? '')}">`;
+  }
+
+  function numberInput(index, value, label) {
+    return textInput({ index, value, label, maxLength: 3, inputMode: 'numeric' });
   }
 
   function selectInput(index, field, value, placeholder) {
@@ -53,5 +61,5 @@
     }
   }
 
-  window.MathAnswerControls = Object.freeze({ escape, pinyin, numberInput, selectInput, renderFields, drawOptions });
+  window.AssessmentControls = Object.freeze({ escape, pinyin, textInput, numberInput, selectInput, renderFields, drawOptions });
 })();

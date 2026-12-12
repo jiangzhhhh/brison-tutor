@@ -8,9 +8,13 @@
   const flow = window.ChineseDiagnosticFlow;
   const review = window.ChineseDiagnosticReview;
   const coaching = window.ReviewCoaching;
+  const { escape: esc, pinyin, textInput } = window.AssessmentControls;
   const app = document.getElementById('diagnostic-view');
   const notice = document.getElementById('storage-notice');
   const statusLink = document.getElementById('learning-status-link');
+  const practiceLink = document.getElementById('practice-link');
+  const practiceHash = id => id ? `#practice/${id}` : '#';
+  const expanded = new Set();
   const labels = { correct: '答对', partial: '部分正确', wrong: '答错', pending: '待评' };
 
   function validRecord(raw) {
@@ -18,7 +22,7 @@
       const record = JSON.parse(raw);
       if (record.exerciseId !== exercise.id || record.schemaVersion !== schemaVersion ||
           !Number.isFinite(Date.parse(record.updatedAt))) return false;
-      if (record.bankVersion === bankVersion) return flow.validState(record.data);
+      if ([bankVersion, '1.1'].includes(record.bankVersion)) return flow.validState(record.data);
       return record.bankVersion === '1.0' && M.validData(record.data);
     } catch {
       return false;
@@ -29,28 +33,25 @@
   if (navigator.locks) bridge.withWriteLock = callback => navigator.locks.request(currentKey, callback);
   if (bridge.isManagementFrame) return;
 
-  const esc = value => String(value).replace(/[&<>"']/g, char => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  })[char]);
-  const pinyin = value => `<span data-pinyin>${esc(value)}</span>`;
   const blank = value => esc(value).replace(/□/gu, '<span class="question-blank" role="img" aria-label="待填空格"></span>');
   const heading = title => `<h2 tabindex="-1" data-pinyin>${esc(title)}</h2>`;
   const card = content => `<section class="card">${content}</section>`;
+  const action = (name, label) => `<button type="button" class="secondary" data-action="${name}" data-pinyin>${label}</button>`;
   const log = (action, detail = {}) => console.log('[语文连续练习]', { at: new Date().toISOString(), action, ...detail });
 
   let state = flow.empty();
   let lastSaved = null;
-  let backupRequired = false;
+  let backupVersion;
   let blocked = false;
   let queued = false;
   let view;
   let shownReview = null;
   let grading = null;
-  let pendingPlan = false;
-  let lastPlan;
+  let pendingPlan;
   let pendingSummary;
   const pendingReview = new WeakSet();
   let client;
+  let planner;
   let unavailable = 'API Key 未配置';
   let cooldownUntil = 0;
 
@@ -69,8 +70,8 @@
         return;
       }
       const record = JSON.parse(lastSaved);
-      backupRequired = record.bankVersion === '1.0';
-      state = backupRequired ? flow.migrate(record.data) : record.data;
+      if (record.bankVersion !== bankVersion) backupVersion = record.bankVersion;
+      state = record.bankVersion === '1.0' ? flow.migrate(record.data) : record.data;
       if (!flow.validState(state)) {
         blocked = true;
         state = flow.empty();
@@ -91,14 +92,14 @@
         return;
       }
       const raw = JSON.stringify({ exerciseId: exercise.id, schemaVersion, bankVersion, updatedAt: new Date().toISOString(), data: state });
-      if (backupRequired) {
-        const key = `${currentKey}:backup:1.0`;
+      if (backupVersion) {
+        const key = `${currentKey}:backup:${backupVersion}`;
         if (localStorage.getItem(key) === null) localStorage.setItem(key, lastSaved);
         if (localStorage.getItem(key) !== lastSaved || !validRecord(raw)) throw new Error('升级校验未通过');
       }
       localStorage.setItem(currentKey, raw);
       lastSaved = raw;
-      backupRequired = false;
+      backupVersion = undefined;
       notice.hidden = true;
     } catch {
       inform('进度保存失败，离开页面后可能丢失。');
@@ -149,15 +150,14 @@
     const long = question.kind === 'open';
     const paper = !followup && (question.kind === 'open' || question.allowPaper);
     return `${!question.paperOnly && answer !== true ? `<label class="answer-label" for="diagnostic-answer">${pinyin(long ? '输入你的作答' : '输入答案')}</label>
-        ${long ? `<textarea id="diagnostic-answer" class="diagnostic-answer" maxlength="${M.textLimit}" data-answer>${esc(value)}</textarea>` :
-          `<input id="diagnostic-answer" class="diagnostic-answer" type="text" autocomplete="off" maxlength="${M.textLimit}" data-answer value="${esc(value)}">`}` : ''}
+        ${textInput({ id: 'diagnostic-answer', className: 'diagnostic-answer', value, maxLength: M.textLimit, multiline: long })}` : ''}
       ${paper || question.paperOnly ? `<label class="paper-choice"><input type="checkbox" data-paper ${answer === true ? 'checked' : ''}>
         ${pinyin(question.oral ? '已完成口头作答' : '已在纸上写好')}</label>` : ''}`;
   }
 
   function icon() {
-    const source = !client ? 'unavailable' : state.source === 'agent' ? 'agent' : 'local';
-    const label = source === 'unavailable' ? unavailable : source === 'agent' ? 'Agent 出题' : '本地出题';
+    const source = !client ? 'unavailable' : state.source === 'agent' ? 'agent' : 'ready';
+    const label = source === 'unavailable' ? unavailable : source === 'agent' ? 'Agent 推荐' : 'Agent 已就绪 · 本地出题';
     return `<span class="diagnostic-source" data-question-source="${source}" title="${esc(label)}" aria-label="${esc(label)}" role="img"></span>`;
   }
 
@@ -165,9 +165,30 @@
     const item = flow.activeReview(state);
     if (item) return renderReview(item);
     if (grading) return renderGrading();
+    if (state.helpOpen) return renderHelp();
+    if (!state.current && !state.carried.length && !state.recommended) flow.apply(state, flow.plannerRequest(state));
     if (flow.next(state)) save();
+    if (!state.current) return renderExhausted();
+    if (flow.show(state)) save();
     renderCurrent();
     void schedulePlan();
+  }
+
+  const undoButton = () => state.undoSkip ? action('undo-skip', '回到上一题') : '';
+
+  function renderExhausted() {
+    view = 'exhausted';
+    mount(card(`${heading('这组暂时没有可出的题')}<div class="actions">${undoButton()}
+      <a class="secondary" href="#practice" data-pinyin>返回专项练习</a></div>`));
+  }
+
+  function questionHeading(question) {
+    const { label } = flow.displayForm(question);
+    const source = window.ChineseDiagnosticSources.forType(question.type);
+    return `<div class="diagnostic-title"><h2 class="diagnostic-heading" tabindex="-1">${icon()}${pinyin(`第 ${state.records.length + 1} 题`)}</h2>
+      <details class="diagnostic-question-source"><summary aria-label="查看题名和出处">?</summary>
+        <div class="diagnostic-question-source-body"><p data-pinyin>${esc(label)}</p>${source ? `<small data-pinyin>题型参考：${esc(source.location)}</small>` : ''}</div>
+      </details></div>`;
   }
 
   function renderCurrent() {
@@ -175,11 +196,20 @@
     shownReview = null;
     const item = state.current;
     const question = M.getQuestion(item.id);
-    mount(card(`<h2 class="diagnostic-heading" tabindex="-1">${icon()}${pinyin(`第 ${state.records.length + 1} 题`)}</h2>
+    mount(card(`${questionHeading(question)}
       ${material(question)}<form id="practice-form"><div id="answer-controls">${answerControl(question, item.answer, item.options)}</div>
       <p class="feedback" role="alert" id="response-notice"></p>
-      <div class="actions"><button type="submit" class="primary" data-pinyin>确认答案</button></div></form>`));
+      <div class="actions"><button type="submit" class="primary" data-pinyin>确认答案</button>
+        ${undoButton()}${action('skip', '暂时跳过')}${action('help', '提示')}</div></form>`));
     log('question-shown', { id: item.id, source: state.source, form: question.form });
+  }
+
+  function renderHelp() {
+    view = 'help';
+    const item = state.current;
+    mount(card(`${heading('再想一步')}${material(M.getQuestion(item.id))}
+      <p class="review-guidance" data-pinyin>${esc(review.firstHint(item))}</p>
+      <div class="actions">${action('close-help', '回去答题')}</div>`));
   }
 
   function renderGrading() {
@@ -277,26 +307,20 @@
     if (view === 'review' && shownReview === item) renderReview(item);
   }
 
-  const requestKey = () => `${state.revision}|${state.current?.id}`;
   async function schedulePlan() {
-    if (pendingPlan || view !== 'practice' || lastPlan === requestKey() || bridge.invalidated) return;
+    if (!planner || !client || Date.now() < cooldownUntil || !flow.scopeFor(state) || state.carried.length ||
+        view !== 'practice' || bridge.invalidated) return;
     const request = flow.plannerRequest(state);
     if (!request.slots) return;
-    const key = lastPlan = requestKey();
-    pendingPlan = true;
-    log('plan-input', { current: request.current, candidates: request.candidates, last: request.answers.at(-1) });
-    const decision = await callAgent('plan', api => api.planAssessment(request));
-    if (!bridge.invalidated && flow.apply(state, request, decision)) {
+    const key = `${request.scope}|${request.revision}|${request.current}`;
+    if (pendingPlan === key) return;
+    pendingPlan = key;
+    const selection = { ...request, slots: 1 };
+    const decision = await callAgent('plan', () => planner.planAssessment(selection));
+    if (!bridge.invalidated && decision && view === 'practice' && flow.apply(state, request, decision)) {
       save();
-      statusLink.toggleAttribute('data-pause-suggested', Boolean(state.advice));
-      if (view === 'practice') {
-        const marker = app.querySelector('.diagnostic-source');
-        if (marker && !client) marker.outerHTML = icon();
-      }
-      log('plan-applied', { source: state.nextSource, action: decision?.action, selected: state.buffer, reason: decision?.reason });
+      log('plan-applied', { scope: request.scope, selected: state.recommended });
     }
-    pendingPlan = false;
-    if (key !== requestKey() && view === 'practice') void schedulePlan();
   }
 
   async function callAgent(operation, use) {
@@ -370,41 +394,53 @@
   const summaryText = summary => summary ? `<p data-pinyin>${esc(summary.overview)}</p><ul class="rows">
     ${summary.findings.map(row => `<li><h3 data-pinyin>${esc(row.observation)}</h3><p data-pinyin>${esc(row.practice)}</p></li>`).join('')}</ul>` : '';
 
+  function evidenceText({ evidence, counts }, label = flow.evidenceLabel(evidence)) {
+    const attempts = evidence.attempted ? ` · 无提示答对 ${evidence.correct}/${evidence.attempted} · ${evidence.samples.size} 份不同材料` : '';
+    const assisted = evidence.assisted ? ` · 提示后提交 ${evidence.assisted} 次` : '';
+    const pending = counts.pending ? ` · 待评 ${counts.pending} 题` : '';
+    const partial = counts.partial ? ` · 部分正确 ${counts.partial} 题` : '';
+    return `${label} · 展示 ${evidence.shown} 次${attempts}${partial}${pending}${assisted}`;
+  }
+
   function renderStatus(focus = true) {
     view = 'status';
-    const { groups, total } = flow.report(state);
+    const { groups, total, assisted } = flow.report(state);
     const sections = blocks(groups);
     const pending = state.records.map((item, index) => [item, index]).filter(([item]) => flow.status(item) === 'pending');
     const history = state.records.map((item, index) => [item, index]).filter(([item]) => flow.status(item) !== 'pending').slice(-12).reverse();
-    const remaining = groups.filter(row => !row.counts.total).length;
+    const remaining = groups.filter(row => !row.evidence.attempted).length;
+    const currentScope = flow.scopeFor(state);
     mount([
       card(`${heading('学习情况')}<p data-pinyin>${countsText(total)} · ${remaining} 类未测</p>${band(total)}
-        ${state.advice ? `<p data-pinyin>可以休息一下。 ${esc(state.advice)}</p>` : ''}
+        ${assisted ? `<p data-pinyin>提示后提交 ${assisted} 次</p>` : ''}
         <div id="diagnostic-summary" aria-live="polite">${summaryText(state.summary)}</div>
-        <div class="actions"><a href="#" class="primary" data-pinyin>继续练习</a></div>`),
+        <div class="actions"><a href="${practiceHash(currentScope?.id)}" class="primary" data-pinyin>继续练习</a>
+        ${state.records.length || state.exposures ? action('export', '导出练习记录') : ''}</div>`),
       card(`${heading('板块表现')}<ul class="performance-groups">${sections.map(section => {
         const rows = groups.filter(row => row.section === section);
         const counts = sumCounts(rows);
         return `<li><h3 data-pinyin>${esc(section)}</h3>${band(counts)}
-          <small data-pinyin>已测 ${rows.filter(row => row.counts.total).length} / ${rows.length} 类 · ${countsText(counts)}</small></li>`;
+          <small data-pinyin>已测 ${rows.filter(row => row.evidence.attempted).length} / ${rows.length} 类 · ${countsText(counts)}</small></li>`;
       }).join('')}</ul>`),
       pending.length ? card(`${heading('待评作答')}${pending.map(([item, index]) => assessPanel(item, index)).join('')}`) : '',
       card(`${heading('题型分布')}${sections.map(section => {
         const rows = groups.filter(row => row.section === section);
         return `<details data-group="${esc(section)}"><summary data-pinyin>${esc(section)} · ${countsText(sumCounts(rows))}</summary>
           <ul class="rows">${rows.map(row => `<li><h3 data-pinyin>${esc(row.label)}</h3><small data-pinyin>
-            ${row.counts.total ? countsText(row.counts) : '未测'}</small><details class="variant-distribution"><summary data-pinyin>
-            已测 ${row.forms.filter(form => form.counts.total).length} / ${row.forms.length} 种问法</summary>
+            ${evidenceText(row, row.evidence.attempted && row.forms.some(form => !form.evidence.attempted) ? '问法待补' : undefined)}</small>
+            <details class="variant-distribution"><summary data-pinyin>
+            已测 ${row.forms.filter(form => form.evidence.attempted).length} / ${row.forms.length} 种问法</summary>
             <ul class="rows">${row.forms.map(form => `<li><p data-pinyin>${esc(form.label)}</p><small data-pinyin>
-              ${form.counts.total ? countsText(form.counts) : '未测'}</small></li>`).join('')}</ul></details></li>`).join('')}</ul></details>`;
+              ${evidenceText(form)}</small></li>`).join('')}</ul></details></li>`).join('')}</ul></details>`;
       }).join('')}`),
       history.length ? card(`${heading('近期作答')}${history.map(([item]) => `<details><summary data-pinyin>
-        ${esc(flow.displayForm(M.getQuestion(item.id)).label)} · ${labels[flow.status(item)]}</summary>${material(M.getQuestion(item.id))}
+        ${esc(flow.displayForm(M.getQuestion(item.id)).label)} · ${item.hinted ? '提示后 · ' : ''}${labels[flow.status(item)]}</summary>${material(M.getQuestion(item.id))}
         <p class="diagnostic-original" data-pinyin>${esc(answerText(item))}</p>
         ${item.diagnostic?.finding ? `<p data-pinyin>追问记录 · ${esc(item.diagnostic.finding.label)}</p>` : ''}
         ${item.diagnostic?.coaching?.done ? `<p data-pinyin>看提示后 · ${item.diagnostic.coaching.result.correct === null ?
           '已修改' : item.diagnostic.coaching.result.correct ? '答对' : '仍需练习'}</p>` : ''}
         ${item.note ? `<p class="diagnostic-original" data-pinyin>${esc(item.note)}</p>` : ''}
+        ${M.getQuestion(item.id).explanation ? `<p class="diagnostic-original" data-pinyin>${esc(M.getQuestion(item.id).explanation)}</p>` : ''}
         ${item.evidence ? `<ul class="rows">${item.evidence.map(detail => `<li data-pinyin>${esc(detail)}</li>`).join('')}</ul>` : ''}</details>`).join('')}`) : ''
     ].join(''), focus);
     statusLink.setAttribute('aria-current', 'page');
@@ -416,7 +452,7 @@
     if (!client || pendingSummary === revision) return;
     pendingSummary = revision;
     const value = await callAgent('summary', api => api.summarizeAssessment({
-      subject: 'chinese', streaming: true, total, answers: flow.observations(state),
+      subject: 'chinese', streaming: true, total, answers: flow.observations(state).filter(answer => !answer.hinted),
       history: groups.map(row => ({ type: row.label, counts: row.counts, forms: row.forms
         .filter(form => form.counts.total).map(form => ({ name: form.label, counts: form.counts })) }))
     }));
@@ -432,12 +468,56 @@
     if (pendingSummary === revision) pendingSummary = undefined;
   }
 
+  function renderPracticeMenu() {
+    view = 'menu';
+    const link = (id, label) => `<a class="secondary" href="${practiceHash(id)}" data-pinyin>${esc(label)}</a>`;
+    mount(card(`${heading('专项练习')}<div class="diagnostic-library">${flow.sections.map(section =>
+      `<details data-scope="${section.id}"><summary data-pinyin>${section.label}</summary>
+        <div class="actions">${link(section.id, '本板块随机练')}</div>
+        <ul class="rows">${flow.types.filter(type => type.section === section.label).map(type =>
+          `<li><details data-scope="${type.id}"><summary data-pinyin>${esc(type.label)}</summary>
+            <div class="actions">${link(type.id, '本题型随机练')}</div>
+            <ul class="diagnostic-form-links">${M.variants.formsFor(type.id).map(form =>
+              `<li>${link(`${type.id}/${form.id}`, form.label)}</li>`).join('')}</ul>
+          </details></li>`).join('')}</ul>
+      </details>`).join('')}</div><div class="actions"><a href="#" class="primary" data-pinyin>继续综合练习</a></div>`));
+    for (const disclosure of app.querySelectorAll('[data-scope]')) {
+      const id = disclosure.dataset.scope;
+      disclosure.open = expanded.has(id);
+      disclosure.addEventListener('toggle', () => {
+        if (disclosure.open) expanded.add(id);
+        else expanded.delete(id);
+      });
+    }
+  }
+
   function openRoute() {
+    const practicing = location.hash === '#practice' || location.hash.startsWith('#practice/');
+    if (practicing) practiceLink.setAttribute('aria-current', 'page');
+    else practiceLink.removeAttribute('aria-current');
     if (location.hash === '#learning-status' || location.hash.startsWith('#history') || location.hash === '#result') renderStatus();
     else {
       statusLink.removeAttribute('aria-current');
+      const scope = flow.scopeNamed(location.hash.slice('#practice/'.length));
+      if (practicing && !scope) return renderPracticeMenu();
+      if (flow.switchScope(state, scope?.id)) save();
       launchPractice();
     }
+  }
+
+  function exportPractice() {
+    const { total, assisted } = flow.report(state);
+    const report = { exerciseId: exercise.id, bankVersion, total, assisted, exposures: state.exposures ?? {},
+      records: state.records.map(item => {
+        const question = M.getQuestion(item.id);
+        return { ...item, type: question.type, form: flow.displayForm(question).id, result: flow.status(item) };
+      }) };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'chinese-practice-records.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function changeAnswer(answer) {
@@ -453,6 +533,16 @@
   }
 
   app.addEventListener('click', event => {
+    const control = event.target.closest('[data-action]');
+    if (control && !control.closest('[inert]')) {
+      const operations = { skip: flow.skip, 'undo-skip': flow.undoSkip, help: flow.openHelp, 'close-help': flow.closeHelp };
+      if (control.dataset.action === 'export') exportPractice();
+      else if (operations[control.dataset.action]?.(state)) {
+        save();
+        launchPractice();
+      }
+      return;
+    }
     const button = event.target.closest('[data-choice]');
     if (!button || button.closest('[inert]') || !['practice', 'review'].includes(view)) return;
     const item = view === 'practice' ? state.current : shownReview;
@@ -545,15 +635,18 @@
 
   try {
     const apiKey = window.BrisonGrading.consumeApiKey(location, history, document, entry => log(entry.action, entry));
-    if (apiKey) client = window.BrisonGrading.createClient({ apiKey, timeoutMs: 8000,
-      onTrace: entry => log(entry.action, entry) });
+    if (apiKey) {
+      const learner = { grade: exercise.grade, semester: exercise.semester };
+      const onTrace = entry => log(entry.action, entry);
+      client = window.BrisonGrading.createClient({ apiKey, learner, timeoutMs: 8000, onTrace });
+      planner = window.BrisonGrading.createClient({ apiKey, learner, timeoutMs: 3500, onTrace });
+    }
   } catch {
     unavailable = 'API Key 不可用';
   }
   log('agent-ready', { enabled: Boolean(client) });
   load();
-  if (backupRequired) save();
-  statusLink.toggleAttribute('data-pause-suggested', Boolean(state.advice));
+  if (backupVersion) save();
   window.addEventListener('hashchange', openRoute);
   openRoute();
 })();

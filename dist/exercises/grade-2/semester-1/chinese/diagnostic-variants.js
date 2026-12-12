@@ -1,7 +1,8 @@
 ((root, factory) => {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./diagnostic-bank.js'));
-  else root.ChineseDiagnosticVariants = factory(root.ChineseDiagnosticBank);
-})(globalThis, bank => {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(require('./diagnostic-bank.js'), require('./diagnostic-reading.js'));
+  } else root.ChineseDiagnosticVariants = factory(root.ChineseDiagnosticBank, root.ChineseDiagnosticReading);
+})(globalThis, (bank, reading) => {
   'use strict';
 
   const additions = [
@@ -237,6 +238,26 @@
     choice(`这句话的方框应该填什么？\n${sentence.includes('□') ? sentence : sentence + '□'}`, mark, ['。','？','！','：','、'], {
       probes: [probe('sentence-purpose', '先辨认语气或结构', '方框这里需要表达什么？', classify, ...punctuation.map(row => row[3]))] }));
 
+  const speech = [
+    ['books', '小雨', '我先收书本', '等会儿再收纸笔'],
+    ['plants', '小安', '我先把土松一松', '然后给小苗浇水'],
+    ['class', '小林', '我们先把桌子排齐', '再一起扫地'],
+    ['library', '小文', '我先去找这本书', '找到后再去登记']
+  ];
+  for (const [id, label, between] of [
+    ['speech-before', '提示语在前时选标点', false], ['speech-between', '提示语在中间时选标点', true]
+  ]) {
+    register('punctuation', id, label, rowsFor(speech), ([person, first, second]) => {
+      const context = between ? `“${first}，”${person}说□“${second}。”` : `${person}说□“${first}，${second}。”`;
+      const position = between ? '两段话的中间' : '整段话的前面';
+      return choice('方框里应该填什么标点？', between ? '，' : '：', ['，', '：', '。'], { context,
+        probes: [probe('speech-position', '先看提示语在说话内容的哪里', `“${person}说”在什么位置？`,
+          position, '两段话的中间', '整段话的前面', '整段话的后面')],
+        hints: { 'speech-position': '先用手指沿着引号找出说的两段话，再看看“说”字在哪里。' }
+      });
+    });
+  }
+
   const sentenceFrames = [
     ['ordering', '先……再……', '回到家', '两个动作的先后顺序', '我先洗手，再坐下吃饭。'],
     ['cause', '因为……所以……', '天气有变化', '前面说明原因，后面写结果', '因为风很大，所以我们关上窗户。'],
@@ -290,6 +311,19 @@
     ['rain','雨淋湿了书包。','书包被雨淋湿了。','雨被书包淋湿了。','衣服被雨淋湿了。'],
     ['ball','小雨找到了皮球。','皮球被小雨找到了。','小雨被皮球找到了。','跳绳被小雨找到了。']
   ]), ([context, correct, ...other]) => choice('选一句带「被」、意思和原句相同的话。', correct, other, { context }));
+
+  register('sentence-rewrite', 'keep-essential', '去掉修饰语并保留人物、动作和对象', rowsFor([
+    ['window', '值日生', '在午休后', '轻轻地', '关上了', '教室的', '窗户', '门'],
+    ['umbrella', '小文', '在校门口', '赶紧', '收起了', '蓝色的', '雨伞', '书包'],
+    ['book', '小雨', '在读书角', '轻轻地', '合上了', '新借的', '故事书', '画册'],
+    ['cup', '小林', '在厨房里', '仔细地', '洗干净了', '白色的', '杯子', '勺子']
+  ]), ([person, place, manner, action, description, object, distractor]) =>
+    choice('哪一句去掉了修饰的话，并保留了谁做了什么？', `${person}${action}${object}。`,
+      [`${person}${action}${distractor}。`, `${object}${action}${person}。`, `${person}。`], {
+        context: `${person}${place}${manner}${action}${description}${object}。`,
+        probes: [probe('essential-object', '核对动作落在哪个事物上', `原句里，${person}${action}什么？`, object, distractor, person)],
+        hints: { 'essential-object': '先圈出做动作的人，再找动作后面写的事物。表示颜色、时间的话可以先遮起来。' }
+      }));
 
   const scenes = [
     ['seed', '花坛边', '一株小苗', '有些歪', '扶正它', '插了一根小竹条', '小苗站直了'],
@@ -389,8 +423,45 @@
       ['称呼是王老师', `正文写清${required}`, `署名是${name}，日期是${date}`, '称呼、正文、署名、日期按课堂格式排列'],
       { manualRubric: 3, probes: [probe('note-purpose', '写清留言的事项', '正文要保留哪条信息？', required, ...noteTasks.map(row => row[2]))] }));
 
-  const getQuestion = id => questions.get(id);
+  register('read-reference', 'competing-people', '两个候选人物都在时用动作线索判断指代', rowsFor([
+    ['books', '小宁', '小青', '登记借还情况', '把还回来的书放上书架', '书架很快整理好了'],
+    ['garden', '小兰', '小静', '给花坛除草', '给小苗浇水', '水慢慢渗进泥土里'],
+    ['table', '小雪', '小禾', '把椅子推回去', '用布擦桌子', '桌面干净了'],
+    ['paper', '小叶', '小白', '发彩笔', '把画纸一张张分下去', '每个同学都有了一张画纸']
+  ]), ([first, second, firstAction, secondAction, result]) => {
+    const firstLine = `${first}负责${firstAction}。`;
+    const secondLine = `${second}负责${secondAction}。`;
+    const resultLine = `一会儿，${result}。`;
+    return choice('短文里的「她」指谁？', second, [first], {
+      passage: `${secondLine}${firstLine}她做完手上的事以后，${resultLine}`,
+      probes: [probe('who-did-it', '用发生的变化核对前文的动作', '哪句话写出的动作能直接带来这个变化？',
+        secondLine, firstLine, resultLine)],
+      hints: { 'who-did-it': '先读变成什么样，再向前找谁做了能让它变成这样的事。' }
+    });
+  });
+
+  // 旧顺序题继续用于回看与续答，新题在原文中明确标出先后。
+  const oldOrder = 'zh1:read-order:events:flowerpot';
+  const newOrder = `${oldOrder}-sequenced`;
+  const oldQuestion = questions.get(oldOrder);
+  questions.set(newOrder, { ...oldQuestion, id: newOrder, parameters: 'flowerpot-sequenced',
+    passage: oldQuestion.passage.replace('他给花浇了水，并和同桌约好轮流照看。', '他先给花浇了水，再和同桌约好轮流照看。') });
+  const orderForm = forms.get('read-order').find(form => form.id === 'events');
+  orderForm.ids = orderForm.ids.map(id => id === oldOrder ? newOrder : id);
+
+  const finiteIds = new Set([...forms.values()].flatMap(group => group.flatMap(form => form.ids)));
+  const finiteSize = finiteIds.size;
+  for (const form of reading.forms) forms.get(form.type).push(form);
+  const getQuestion = id => questions.get(id) ?? reading.getQuestion(id);
+  const availableForPractice = id => finiteIds.has(id) || Boolean(reading.getQuestion(id));
   const formsFor = type => forms.get(type) ?? [];
+  const candidatesFor = (form, random) => form.generated ? reading.candidates(form.id, random) : form.ids;
+  const materialKey = question => {
+    const scene = question.passage && /^(seed|book|kite|ball)-/u.exec(question.parameters);
+    const family = question.family.replace(/-(normal|reverse)$/u, '');
+    return scene ? `legacy-reading-scene:${scene[1]}` : question.passage ? family : `${question.type}:${family}`;
+  };
   const formsCount = [...forms.values()].reduce((sum, group) => sum + group.length, 0);
-  return Object.freeze({ types, formsFor, getQuestion, formsCount, size: questions.size });
+  const size = finiteSize + reading.forms.reduce((sum, form) => sum + form.ids.length, 0);
+  return Object.freeze({ types, formsFor, getQuestion, availableForPractice, candidatesFor, materialKey, formsCount, size, finiteSize });
 });

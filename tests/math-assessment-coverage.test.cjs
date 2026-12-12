@@ -70,7 +70,7 @@ test('数学追问的脚本共用版本化地址，避免浏览器混用新旧�
   const coupled = ['math-assessment-variants.js', 'math-review-guidance.js', 'math-seat-review.js',
     'math-review-tree.js', 'math-difference-review.js', 'math-question-review.js',
     'math-assessment-model.js', 'math-review-visuals.js', 'math-assessment-figures.js', 'math-assessment-diagrams.js',
-    'math-answer-controls.js', 'math-assessment-exam-ui.js', 'math-assessment.js',
+    'assessment-controls.js', 'math-assessment-exam-ui.js', 'math-assessment.js',
     'math-practice-journal.js', 'math-review-a2ui.js', 'grading-client.js'];
   const versions = coupled.map(name => urls.find(url => url.pathname.endsWith('/' + name))?.searchParams.get('v'));
   assert.ok(versions[0], '同一套数学追问脚本应使用带版本的地址');

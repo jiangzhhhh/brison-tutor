@@ -68,8 +68,8 @@ test('同一积木立体图的前、左、右视图按观察者视角配对', ()
 
 test('竖式和配对保留草稿值，纸笔作图提供自查示意', () => {
   const context = vm.createContext({ window: {} });
-  for (const name of ['math-answer-controls.js', 'math-assessment-exam-ui.js']) {
-    vm.runInContext(readFileSync(require.resolve(base + name), 'utf8'), context);
+  for (const file of ['../dist/assessment-controls.js', base + 'math-assessment-exam-ui.js']) {
+    vm.runInContext(readFileSync(require.resolve(file), 'utf8'), context);
   }
   const ui = context.window.MathAssessmentExamUI;
   const vertical = ui.renderAnswer(bank.getQuestion(examples[0][0]), ['53', '1']);

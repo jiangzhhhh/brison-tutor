@@ -39,7 +39,7 @@ jobs:
         run: |
           unit_tests=()
           for file in tests/*.test.cjs; do
-            if [[ "$file" != tests/math-review-browser.test.cjs ]]; then
+            if [[ "$file" != tests/assessment-browser.test.cjs ]]; then
               unit_tests+=("$file")
             fi
           done
@@ -70,7 +70,7 @@ jobs:
           EOF
           sudo apparmor_parser -r "$profile"
           "$CHROME_BIN" --version
-          node --test tests/math-review-browser.test.cjs
+          node --test tests/assessment-browser.test.cjs
       - name: Configure Pages
         uses: actions/configure-pages@v6
       - name: Upload website
