@@ -32,16 +32,17 @@
 | 标点应用 | `brison-tutor:progress:punctuation:v3` | `schemaVersion: 3` | `2.1` | 本练习命名空间 |
 | 标点应用 · 分类练习 | `brison-tutor:progress:punctuation-classified:v2` | `schemaVersion: 2` | `2.1` | `brison-tutor:progress:punctuation-classified:` |
 | 中文阅读专项 · 随机闯关 | `brison-tutor:progress:reading-quest:v1` | `schemaVersion: 1` | `1.0` | `brison-tutor:progress:reading-quest:` |
+| 数学期末综合练习 | `brison-tutor:progress:math-assessment:v1` | `schemaVersion: 1` | `1.4` | `brison-tutor:progress:math-assessment:` |
 | 中文阅读专项 · 分类练习 | `brison-tutor:progress:reading-quest-classified:v1` | `schemaVersion: 1` | `1.0` | `brison-tutor:progress:reading-quest-classified:` |
-| 乘除意义与运算顺序 | `brison-tutor:progress:arithmetic-foundations:v3` | `schemaVersion: 3` | `1.1` | 本练习命名空间 |
-| 乘除意义与运算顺序 · 分类练习 | `brison-tutor:progress:arithmetic-foundations-classified:v1` | `schemaVersion: 1` | `1.1` | `brison-tutor:progress:arithmetic-foundations-classified:` |
+| 乘除意义与运算顺序 | `brison-tutor:progress:arithmetic-foundations:v3` | `schemaVersion: 3` | `1.2` | 本练习命名空间 |
+| 乘除意义与运算顺序 · 分类练习 | `brison-tutor:progress:arithmetic-foundations-classified:v1` | `schemaVersion: 1` | `1.2` | `brison-tutor:progress:arithmetic-foundations-classified:` |
 | 应用题分类练习 | `brison-tutor:progress:math-focus:v1` | `schemaVersion: 1` | `2026-11-21.1` | `brison-tutor:progress:math-focus:` |
 | 应用题随机闯关 | `brison-tutor:progress:math-streak:v1` | `schemaVersion: 1` | `2026-11-21.1` | `brison-tutor:progress:math-streak:` |
 | 长度与距离 · 分类练习 | `brison-tutor:progress:math-length:v1` | `schemaVersion: 1` | `2026-11-29.2` | `brison-tutor:progress:math-length:` |
 | 长度与距离 · 随机闯关 | `brison-tutor:progress:math-length-streak:v1` | `schemaVersion: 1` | `2026-11-29.2` | `brison-tutor:progress:math-length-streak:` |
 | 交换数位找规律 | `brison-tutor:progress:reversed-digits:v1` | `schemaVersion: 1` | `1.6` | `brison-tutor:progress:reversed-digits:` |
-| 数学思维 · 分类练习 | `brison-tutor:progress:math-thinking:v1` | `schemaVersion: 1` | `1.1` | `brison-tutor:progress:math-thinking:` |
-| 数学思维 · 随机闯关 | `brison-tutor:progress:math-thinking-streak:v1` | `schemaVersion: 1` | `1.1` | `brison-tutor:progress:math-thinking-streak:` |
+| 数学思维 · 分类练习 | `brison-tutor:progress:math-thinking:v1` | `schemaVersion: 1` | `1.2` | `brison-tutor:progress:math-thinking:` |
+| 数学思维 · 随机闯关 | `brison-tutor:progress:math-thinking-streak:v1` | `schemaVersion: 1` | `1.2` | `brison-tutor:progress:math-thinking-streak:` |
 | 三个错标签 · 旧记录 | `brison-tutor:progress:fruit-labels:v1` | `schemaVersion: 1` | `1.0` | `brison-tutor:progress:fruit-labels:` |
 
 数学思维两种模式分别保存草稿和作答结果，共用同一题库。分类练习保存每题的步骤和历次提交。随机闯关只抽变式，每类连续独立答对两道不同的题后达标，重练会保留已通关轮次。三个错标签动画退役后的记录仍可通过原地址由进度管理读取和清理。
@@ -100,17 +101,17 @@
 
 `1.6` 以有步骤题每一步首次提交都正确作为连对依据。提示继续单独记录，答错订正会中断连对。恢复旧版时根据原作答重新计算，已达标的练习切换后续未开始题目的类型。
 
-数学期末综合练习沿用 `brison-tutor:progress:math-assessment:v1`，结构版本为 1。题库 1.2 补齐二上课内和专项问法，沿用旧题 ID 和评分。首写 1.2 时先校验并备份 1.0 或 1.1 原记录。流式草稿的 `blueprint` 为 `stream-1`。每次确认立即保存；`current` 表示当前这批已确认数量，队列保存已显示题和缓冲题。累计记录分批存入 `history`，分批仅用于存储，页面继续做题。
+数学期末综合练习沿用 `brison-tutor:progress:math-assessment:v1`，结构版本为 1，当前题库为 1.4。题库 1.2 补齐二上课内和专项问法，沿用旧题 ID 和评分。流式草稿的 `blueprint` 为 `stream-1`。`current` 指向 `questionIds` 中下一道正式题。提交答案或进入主动求助时索引前移，尚未完成的追问单独保存。填入的草稿和提交的答案即时保存。通常在该批处理 24 道且没有待完成的追问时，将已处理记录存入 `history`，再从原有缓冲继续出题。专项题池用完时可提前归档进入下一批。
 
 数学综合练习 1.3、乘除意义与运算顺序 1.2 和数学思维 1.2 接入[二年级上册数学出题约束](math-practice-constraints.md)。首次升级前备份可校验的旧进度。已有作答和追问用原题 ID 与原评分恢复，尚未开始的不合规题改为表内除法变式。
 
-数学综合练习 1.4 增加真题来源和作答问法。早期按真题配额组题的记录以 `adaptive.exam` 标记。恢复这类综合草稿时，先用当前键的 `:backup:full-bank:` 前缀备份，再从完整题库继续出题。已答、当前题、草稿、追问和延期题照常恢复，历史批次保留原有标记。专项流使用原有主题。纸笔题记录页面上提交的长度或角的类型，纸上的图由孩子对照参考图自查。
+数学综合练习 1.4 增加真题来源和作答问法。早期按真题配额组题的记录以 `adaptive.exam` 标记。恢复这类综合草稿时，用 `<当前键>:backup:full-bank:<批次开始时间>` 备份，再从完整题库继续出题。已答、当前题、草稿、追问和延期题照常恢复，历史批次保留原有标记。专项流使用原有主题。纸笔题记录页面上提交的长度或角的类型，纸上的图由孩子对照参考图自查。
 
-旧轮次和旧题 ID 仍可恢复。打开练习时，旧草稿会迁入连续练习，保留当前题、已答和部分填写的答案。写入前在当前键的 `:backup:stream:` 前缀下备份旧记录。原有已交卷记录用于累计统计和出题。迁移后仍按原题版本判分。
+旧轮次和旧题 ID 仍可恢复。旧整卷草稿迁入连续练习时保留当前题、已答和部分填写的答案，写入前以 `<当前键>:backup:stream:<批次开始时间>` 备份。题库升级时另以 `<当前键>:backup:<原题库版本>` 备份通过校验的旧记录。备份后校验新记录，再写回当前键。原有已交卷记录用于累计统计和出题，迁移后仍按原题版本判分。
 
 综合练习与各专项共用累计作答统计。活动题流保存在 `draft`，切换专项时以主题为键把原题流保存在 `practiceDrafts`，包括当前答案和错题追问。用除法编题、分步运算和交换数位继续读取原有进度键，旧应用题与长度练习记录仍可在进度管理中查阅。
 
-「学习情况」读取已确认的作答和历史。Agent 简评缓存到 `data.streamSummary`，累计作答数改变后重新生成。座位题原答、追问和归因保存在 `adaptive.seatReview`，独立试做存在 `data.seatReview`。旧题定义继续按原 ID 读取。
+「学习情况」读取已确认的作答和历史。掌握状态按历史、各专项草稿和当前草稿中已提交的无提示作答计算，展示次数和随机轮抽另使用事件记录。Agent 简评缓存到 `data.streamSummary`，按累计作答数匹配，切换范围或完成追问时清除。座位题原答、追问和归因保存在 `adaptive.seatReview`，独立试做存在 `data.seatReview`。旧题定义继续按原 ID 读取。
 
 `data.practiceJournal` 是可选的版本 1 事件记录，和数学进度一起保存和清理。每条事件含顺序号、时间、浏览器会话、练习范围、批次、题目 ID、动作和元信息。记录题目展示、提交、跳过和撤销、求助、追问步骤和结果、提示后重答、复测、Agent 请求和取舍。输入草稿和按键不写入事件。旧记录保留原有题型统计，从升级后开始积累事件。「学习情况」可导出 JSON，导出的计数由事件重算。主动求助和引导后的重答单独记录，和独立复测分别计数。
 
@@ -135,6 +136,8 @@
 鸡兔同笼的新版追问使用 `version: 5`，逐次替换的画面由原题参数还原，`walkthrough` 只保存当前步。主动求助直接进入图解，答错先记录独立追问再演示。旧版鸡兔同笼追问仍按已保存的版本恢复。
 
 已知差求数量的四种生成问法使用追问 v6，方格数长方形使用追问 v8，最少安置和再添桌图解使用追问 v9，年龄倍数使用 v10，其余普通生成问法使用 v7，座位专项使用 v3，鸡兔同笼使用 v5 图解。方格题按 `walkthrough` 恢复到已浏览的分类或合计页，类内位置可以重新逐个查看。最少安置题按 `walkthrough` 恢复余下的人或物是否已移入最后一份。旧追问按保存的版本重放。通用提示后重答使用 `coaching` 记录，年龄倍数三步练习完成记为提示后答对，换题复测保存为新实例的首次作答。
+
+灯笼追问使用 v13。真题作答形式的追问使用 v14，分步画角使用 v17，仍可恢复 v14 的画角追问。摆两位数的双列数字卡追问使用 v16，已保存的 v15 数字卡追问仍按原版恢复。有 Agent 引导时，当前追问的 `agentGuide` 保存画面、演示步骤和返回状态，支持刷新后继续。
 
 语文期末综合练习沿用 `brison-tutor:progress:chinese-diagnostic:v1`，结构版本 1，题库版本 1.1。当前题的 ID、选项顺序和草稿存于 `current`，待出题 ID 存于 `buffer`，首次确认的作答和后续评阅存于 `records`。错题追问的所选步骤、草稿、已提交追问和归因存于对应记录的 `diagnostic`。首次作答和追问分开计数，未评阅的开放题保持待评。
 

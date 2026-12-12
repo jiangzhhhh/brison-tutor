@@ -4,6 +4,8 @@
 
 [数学学生卷](math/final-assessment.md) · [语文学生卷](chinese/final-assessment.md)
 
+纸笔抽查完成后，可打开[数学期末综合练习](../../../dist/exercises/grade-2/semester-1/math/math-assessment.html)按题型续练，或在「学习情况」查看浏览器练习记录。
+
 文本阅卷接口可以用虚拟作答单独试用。[Agent 阅卷接入](../../../docs/grading.md)
 
 ## 测前准备

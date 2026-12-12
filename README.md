@@ -27,6 +27,8 @@
 
 数学期末综合练习的「专项练习」可按板块混练，也可按题型或具体问法选练。应用题在「解决问题」板块，另有[纸笔题](materials/grade-2/semester-1/math/word-problems/practice.md)与[答案](materials/grade-2/semester-1/math/word-problems/answers.md)。标点应用和中文阅读专项可分类选题，也可切换到「随机闯关」。
 
+数学期末复习另有[纸笔摸底学生卷](materials/grade-2/semester-1/math/final-assessment.md)和[家长手册](materials/grade-2/semester-1/final-assessment.md)。互动版的代码入口、出题规则和回归命令见[数学综合练习设计](materials/grade-2/semester-1/math/math-assessment/design.md)。
+
 ## 添加练习
 
 纸面与口头训练：
