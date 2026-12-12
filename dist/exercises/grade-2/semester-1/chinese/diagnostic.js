@@ -7,6 +7,7 @@
   const M = window.ChineseDiagnostic;
   const flow = window.ChineseDiagnosticFlow;
   const review = window.ChineseDiagnosticReview;
+  const pilot = window.ChineseReadingPilot;
   const coaching = window.ReviewCoaching;
   const { escape: esc, pinyin, textInput } = window.AssessmentControls;
   const app = document.getElementById('diagnostic-view');
@@ -22,7 +23,7 @@
       const record = JSON.parse(raw);
       if (record.exerciseId !== exercise.id || record.schemaVersion !== schemaVersion ||
           !Number.isFinite(Date.parse(record.updatedAt))) return false;
-      if ([bankVersion, '1.1'].includes(record.bankVersion)) return flow.validState(record.data);
+      if ([bankVersion, '1.2', '1.1'].includes(record.bankVersion)) return flow.validState(record.data);
       return record.bankVersion === '1.0' && M.validData(record.data);
     } catch {
       return false;
@@ -50,6 +51,8 @@
   let pendingPlan;
   let pendingSummary;
   const pendingReview = new WeakSet();
+  const requestedHints = new WeakSet();
+  const requestedRetests = new WeakSet();
   let client;
   let planner;
   let unavailable = 'API Key 未配置';
@@ -72,7 +75,7 @@
       const record = JSON.parse(lastSaved);
       if (record.bankVersion !== bankVersion) backupVersion = record.bankVersion;
       state = record.bankVersion === '1.0' ? flow.migrate(record.data) : record.data;
-      if (!flow.validState(state)) {
+      if (!flow.validState(state) || !pilot.restore(state.pilotQuestions)) {
         blocked = true;
         state = flow.empty();
         inform('无法恢复上次进度，本次作答不会保存。');
@@ -128,8 +131,11 @@
   function material(question) {
     const aid = question.noPinyin ? '' : 'data-pinyin';
     const source = question.passage || question.context;
+    const passage = question.readingLines ?
+      question.readingLines.map((line, index) => `<span data-reading-line="${index}">${blank(line)}</span>`).join('') :
+      source && blank(source);
     return `${question.image ? `<img class="diagnostic-image" src="${esc(question.image)}" alt="${esc(question.imageAlt)}">` : ''}
-      ${source ? `<div class="diagnostic-passage" ${aid}>${blank(source)}</div>` : ''}
+      ${passage ? `<div class="diagnostic-passage" ${aid}>${passage}</div>` : ''}
       <p class="question diagnostic-question" ${aid}>${blank(question.stem)}</p>`;
   }
 
@@ -156,8 +162,10 @@
   }
 
   function icon() {
-    const source = !client ? 'unavailable' : state.source === 'agent' ? 'agent' : 'ready';
-    const label = source === 'unavailable' ? unavailable : source === 'agent' ? 'Agent 推荐' : 'Agent 已就绪 · 本地出题';
+    const generated = pilot.validId(state.current?.id);
+    const source = generated ? 'agent' : !client ? 'unavailable' : state.source === 'agent' ? 'agent' : 'ready';
+    const label = generated ? 'Agent 复测题' : source === 'unavailable' ? unavailable :
+      source === 'agent' ? 'Agent 推荐' : 'Agent 已就绪 · 本地出题';
     return `<span class="diagnostic-source" data-question-source="${source}" title="${esc(label)}" aria-label="${esc(label)}" role="img"></span>`;
   }
 
@@ -166,6 +174,7 @@
     if (item) return renderReview(item);
     if (grading) return renderGrading();
     if (state.helpOpen) return renderHelp();
+    if (flow.takePilotRetest(state)) save();
     if (!state.current && !state.carried.length && !state.recommended) flow.apply(state, flow.plannerRequest(state));
     if (flow.next(state)) save();
     if (!state.current) return renderExhausted();
@@ -187,7 +196,9 @@
     const source = window.ChineseDiagnosticSources.forType(question.type);
     return `<div class="diagnostic-title"><h2 class="diagnostic-heading" tabindex="-1">${icon()}${pinyin(`第 ${state.records.length + 1} 题`)}</h2>
       <details class="diagnostic-question-source"><summary aria-label="查看题名和出处">?</summary>
-        <div class="diagnostic-question-source-body"><p data-pinyin>${esc(label)}</p>${source ? `<small data-pinyin>题型参考：${esc(source.location)}</small>` : ''}</div>
+        <div class="diagnostic-question-source-body"><p data-pinyin>${esc(label)}</p>${
+          pilot.validId(question.id) ? '<small data-pinyin>Agent 复测题</small>' :
+            source ? `<small data-pinyin>题型参考：${esc(source.location)}</small>` : ''}</div>
       </details></div>`;
   }
 
@@ -222,13 +233,17 @@
     view = 'review';
     shownReview = item;
     const original = M.getQuestion(item.id);
+    const readingPilot = item.diagnostic.version === 3;
     if (change) {
       mount(card(`${heading('再想一步')}<form id="review-form"><div class="diagnostic-review-layout">
         <div>${material(original)}</div><div id="diagnostic-slider" class="diagnostic-slider"></div></div>
         <div class="diagnostic-review-footer"><p class="feedback" role="alert" id="response-notice"></p>
         <p role="status" id="review-waiting" hidden data-pinyin>正在准备追问。</p>
-        <div class="actions"><button class="primary" type="submit" data-pinyin>确认答案</button></div></div></form>`));
+        <div class="actions"><button class="primary" type="submit" data-pinyin>确认答案</button>
+        ${readingPilot ? '<button class="secondary" type="button" data-action="reading-highlight" data-pinyin hidden>标出线索</button>' : ''}
+        </div></div></form>`));
     }
+    if (readingPilot) void prepareReadingRetest(item);
     const guided = item.diagnostic.coaching;
     if (guided && !guided.done) {
       const plan = review.coachingFor(item);
@@ -241,13 +256,20 @@
       const feedback = !result ? '' : result.correct === null ? '这次修改已记下。' :
         result.correct ? '这一步答对了。' : `这一步可这样答：${plan.expected}`;
       const options = step.kind === 'order' ? item.options : step.options;
+      const lastStep = item.diagnostic.attempts.at(-1).id;
+      const message = readingPilot ? readingHint(item, lastStep) : plan.hint;
       const content = result ?
         `<p class="review-guidance" role="status" ${original.noPinyin ? '' : 'data-pinyin'}>${esc(feedback)}</p>
          ${plan.explanation ? `<p class="diagnostic-original" data-pinyin>${esc(plan.explanation)}</p>` : ''}` :
-        `<p class="review-guidance" data-pinyin>${esc(plan.hint)}</p><p class="question diagnostic-question" data-pinyin>${esc(step.stem)}</p>
+        `<p class="review-guidance" ${readingPilot ? 'data-reading-hint role="status"' : ''} data-pinyin>${esc(message)}</p>
+         <p class="question diagnostic-question" data-pinyin>${esc(step.stem)}</p>
          <div id="answer-controls">${step.kind === 'paper' ? '' :
            answerControl({ ...step, noPinyin: original.noPinyin }, guided.draft, options, true)}</div>`;
       showReviewSlide(result ? '看一看' : '按提示试一次', content, change);
+      if (readingPilot) {
+        updateReadingGuide(item);
+        if (!result) void selectReadingHint(item, original, lastStep);
+      }
       return;
     }
     if (!item.diagnostic.selection) {
@@ -293,8 +315,10 @@
     if (pendingReview.has(item)) return;
     pendingReview.add(item);
     const question = M.getQuestion(item.id);
-    const decision = await callAgent('review', api => api.chooseReviewStep({
+    const readingPilot = item.diagnostic.version === 3;
+    const decision = await callAgent('review', api => (readingPilot ? planner ?? api : api).chooseReviewStep({
       subject: 'chinese', reviewKind: 'question', question: question.stem, context: question.context,
+      ...(readingPilot ? { passage: question.passage, observations: item.diagnostic.attempts } : {}),
       original: { answer: item.answer, expected: question.correct, checks: item.review },
       candidates: choices.map(({ id, focus }) => ({ id, focus }))
     }));
@@ -305,6 +329,75 @@
     save();
     log('review-decision', { id: item.id, ...item.diagnostic.selection });
     if (view === 'review' && shownReview === item) renderReview(item);
+  }
+
+  function readingHint(item, stepId) {
+    if (item.diagnostic.readingGuide?.highlighted) return '读一读短文中标出的线索，再试一次。';
+    const cues = pilot.cues(stepId);
+    return (cues.find(cue => cue.id === item.diagnostic.readingGuide?.cueId) ?? cues[0]).text;
+  }
+
+  function updateReadingGuide(item) {
+    const record = item.diagnostic;
+    const lastStep = record.attempts.at(-1).id;
+    const highlighted = record.readingGuide?.highlighted;
+    const lines = highlighted ? pilot.highlighted(lastStep) : [];
+    for (const line of app.querySelectorAll('[data-reading-line]')) {
+      line.toggleAttribute('data-highlighted', lines.includes(Number(line.dataset.readingLine)));
+    }
+    const button = app.querySelector('[data-action="reading-highlight"]');
+    if (button) button.hidden = Boolean(record.coaching.result || highlighted);
+    const hint = app.querySelector('.diagnostic-slide:last-child [data-reading-hint]');
+    if (hint) {
+      hint.textContent = readingHint(item, lastStep);
+      window.PinyinAid.annotate(hint);
+    }
+  }
+
+  function highlightReadingHint() {
+    const item = shownReview;
+    const record = item?.diagnostic;
+    if (view !== 'review' || record?.version !== 3 || !record.coaching ||
+        record.coaching.result || record.readingGuide?.highlighted) return;
+    (record.readingGuide ??= {}).highlighted = true;
+    updateReadingGuide(item);
+    app.querySelector('.diagnostic-slide:last-child h3')?.focus({ preventScroll: true });
+    save();
+  }
+
+  async function selectReadingHint(item, original, stepId) {
+    const record = item.diagnostic;
+    if (!client || requestedHints.has(item) || record.readingGuide?.cueId || record.readingGuide?.highlighted) return;
+    requestedHints.add(item);
+    const cueId = await callAgent('reading-hint', api => api.chooseChineseReadingHint({
+      passage: original.passage, question: original.stem, answer: item.answer,
+      observation: record.attempts.at(-1), cues: pilot.cues(stepId)
+    }));
+    if (!cueId || bridge.invalidated || item !== flow.activeReview(state) ||
+        record.coaching.result || record.readingGuide?.highlighted) return;
+    (record.readingGuide ??= {}).cueId = cueId;
+    if (view === 'review' && shownReview === item) updateReadingGuide(item);
+    save();
+  }
+
+  async function prepareReadingRetest(item) {
+    const current = () => state.scope === pilot.scope && item === flow.activeReview(state) &&
+      state.records.at(-1) === item && !state.current && !state.carried.length && !bridge.invalidated;
+    const themes = flow.pilotThemes(state);
+    if (!client || !current() || !themes.length || state.pilotRetest || requestedRetests.has(item) || !crypto.randomUUID) return;
+    requestedRetests.add(item);
+    const requestThemes = themes.map(id => ({ id, description: pilot.themes[id] }));
+    const value = await callAgent('reading-draft', api => api.draftChineseReadingRetest(requestThemes));
+    const draft = pilot.readDraft(value);
+    if (!draft || !themes.includes(draft.theme) || !current()) return;
+    const request = pilot.verificationRequest(draft, values => M.shuffle(values, Math.random));
+    const result = await callAgent('reading-audit', api => api.auditChineseReadingRetest(request));
+    if (!current()) return;
+    const id = `zh3:read-reason:combine-clues:${crypto.randomUUID()}`;
+    if (flow.preparePilotRetest(state, item, id, draft, request, result)) {
+      log('reading-retest-prepared', { id, theme: draft.theme });
+      save();
+    }
   }
 
   async function schedulePlan() {
@@ -508,6 +601,7 @@
   function exportPractice() {
     const { total, assisted } = flow.report(state);
     const report = { exerciseId: exercise.id, bankVersion, total, assisted, exposures: state.exposures ?? {},
+      pilotQuestions: state.pilotQuestions,
       records: state.records.map(item => {
         const question = M.getQuestion(item.id);
         return { ...item, type: question.type, form: flow.displayForm(question).id, result: flow.status(item) };
@@ -537,6 +631,7 @@
     if (control && !control.closest('[inert]')) {
       const operations = { skip: flow.skip, 'undo-skip': flow.undoSkip, help: flow.openHelp, 'close-help': flow.closeHelp };
       if (control.dataset.action === 'export') exportPractice();
+      else if (control.dataset.action === 'reading-highlight') highlightReadingHint();
       else if (operations[control.dataset.action]?.(state)) {
         save();
         launchPractice();

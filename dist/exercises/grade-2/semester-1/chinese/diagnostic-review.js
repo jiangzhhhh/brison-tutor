@@ -1,8 +1,9 @@
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./diagnostic-model.js'), require('./diagnostic-guidance.js'), require('../../../../review-coaching.js'));
-  } else root.ChineseDiagnosticReview = factory(root.ChineseDiagnostic, root.ChineseReviewGuidance, root.ReviewCoaching);
-})(globalThis, (M, guidance, coaching) => {
+    module.exports = factory(require('./diagnostic-model.js'), require('./diagnostic-guidance.js'),
+      require('../../../../review-coaching.js'), require('./diagnostic-reading-pilot.js'));
+  } else root.ChineseDiagnosticReview = factory(root.ChineseDiagnostic, root.ChineseReviewGuidance, root.ReviewCoaching, root.ChineseReadingPilot);
+})(globalThis, (M, guidance, coaching, pilot) => {
   'use strict';
 
   const select = (id, focus, stem, correct, ...alternatives) => ({
@@ -218,7 +219,8 @@
   function steps(item) {
     const question = M.getQuestion(item.id);
     const base = question.probes ?? mapped[question.type](question);
-    const specialized = item.diagnostic?.version === 2 ? focusedChecks(question, item, base) : base;
+    const version = item.diagnostic?.version;
+    const specialized = version === 3 ? pilot.steps(question, item) : version === 2 ? focusedChecks(question, item, base) : base;
     if (question.type === 'picture' && Array.isArray(item.review)) {
       const scores = [item.review[0], item.review[1], item.review[3]];
       specialized.sort((a, b) => {
@@ -252,13 +254,20 @@
     const definitions = steps(item);
     const step = definitions.find(q => q.id === last.id);
     if (last.id !== 'retry' && !last.correct) return { code: last.id, label: step.focus, status: 'observed' };
-    if (attempts.length === definitions.length) return { code: 'needs-retest', label: '需要换材料复测', status: 'unresolved' };
+    if (attempts.length === definitions.length || last.id === 'retry') {
+      return { code: 'needs-retest', label: '需要换材料复测', status: 'unresolved' };
+    }
     return null;
   }
 
   function available(item, attempts = item.diagnostic.attempts) {
     const answered = new Set(attempts.map(attempt => attempt.id));
     const remaining = steps(item).filter(step => !answered.has(step.id));
+    if (item.diagnostic.version === 3) {
+      const readingChecks = remaining.filter(step => step.id !== 'retry');
+      if (answered.has('find-situation') && answered.has('find-need')) return remaining.filter(step => step.id === 'retry');
+      return readingChecks.length ? readingChecks : remaining;
+    }
     if (['two-contexts', 'oral-groups'].includes(M.getQuestion(item.id).form) && !attempts.length) return remaining.slice(0, 2);
     return remaining.slice(0, 1);
   }
@@ -266,7 +275,10 @@
     const choices = available(item);
     return choices.find(step => step.id === item.diagnostic.selection?.id) ?? choices[0];
   };
-  const start = item => { item.diagnostic = { version: 2, attempts: [], selection: null, draft: null, finding: null }; };
+  const start = item => {
+    const version = pilot.usable(item, M.getQuestion(item.id)) ? 3 : 2;
+    item.diagnostic = { version, attempts: [], selection: null, draft: null, finding: null };
+  };
   function choose(item, id, source) {
     if (item.diagnostic.finding || item.diagnostic.selection || !['local', 'agent'].includes(source) ||
         !available(item).some(step => step.id === id)) return false;
@@ -315,7 +327,15 @@
   }
   function valid(item) {
     const record = item.diagnostic;
-    if (!record || ![1, 2].includes(record.version) || !Array.isArray(record.attempts)) return false;
+    if (!record || ![1, 2, 3].includes(record.version) || !Array.isArray(record.attempts) ||
+        (record.version === 3 && !pilot.usable(item, M.getQuestion(item.id)))) return false;
+    if (record.readingGuide !== undefined) {
+      if (!record.readingGuide || typeof record.readingGuide !== 'object' || Array.isArray(record.readingGuide) ||
+          record.version !== 3 || !record.coaching || !record.finding || !record.attempts.length ||
+          (record.readingGuide.highlighted !== undefined && record.readingGuide.highlighted !== true)) return false;
+      const cueId = record.readingGuide.cueId;
+      if (cueId !== undefined && !pilot.cues(record.attempts.at(-1).id).some(cue => cue.id === cueId)) return false;
+    }
     const definitions = steps(item);
     if (record.attempts.length > definitions.length) return false;
     for (const [i, attempt] of record.attempts.entries()) {

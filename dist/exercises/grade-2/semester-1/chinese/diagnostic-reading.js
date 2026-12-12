@@ -80,6 +80,7 @@
       'find-stated-cause': '看人物心里想的那句话，找出他为什么要这样做。'
     };
     return { id, type, form: formId, formLabel: form.label, kind: 'choice', passage, ...task, probes, hints,
+      ...(formId === 'combine-clues' ? { readingLines: [opening, needLine, actionLine, outcomeLine], readingOutcome: outcome } : {}),
       family: `reading-scene:${sceneId}`, parameters: `${sceneId}-${actorIndex}-${timeIndex}`,
       explanation: formId === 'cause-or-result' ? outcomeLine :
         `${opening}${needLine}两处线索合起来，可以知道：${reason}。` };

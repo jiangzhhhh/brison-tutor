@@ -57,3 +57,5 @@ const result = await client.grade([{
 综合练习本地排题。已连接 Agent 的专项练习可通过 `planAssessment` 推荐一道后续题，请求上限 3.5 秒。页面在当前题与专项范围仍匹配时，按本地优先级、材料重复和题型间隔规则决定是否采纳。已经展示的题与草稿保留。
 
 接入 Agent 后，可用 `grade` 按评分点评阅文字作答，用 `chooseReviewStep` 在已有诊断节点中选问，并用 `summarizeAssessment` 生成学习简评。口头作答、纸笔和版式留给家长评阅。[语文练习说明](../materials/grade-2/semester-1/chinese/diagnostic/README.md)
+
+「跨句推断原因」专项试点会将短文、当前原答和已完成的追问传给选问接口，选问上限 3.5 秒。提示接口返回已有提示的 ID，上限 2.5 秒。后台出题只收到可用主题，独立审题只收到短文、题干和重排选项，各自上限 8 秒。实时练习在审题结果未就绪时继续使用本地题。[阅读试点说明](../materials/grade-2/semester-1/chinese/diagnostic/README.md#跨句推断原因-agent-试点)

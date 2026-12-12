@@ -56,7 +56,7 @@ window.EXERCISES = [
     id: 'chinese-diagnostic',
     storage: {
       currentKey: 'brison-tutor:progress:chinese-diagnostic:v1', schemaVersion: 1,
-      bankVersion: '1.2', legacyPrefixes: ['brison-tutor:progress:chinese-diagnostic:']
+      bankVersion: '1.3', legacyPrefixes: ['brison-tutor:progress:chinese-diagnostic:']
     },
     grade: 2, semester: 1, subject: 'chinese',
     title: '语文期末综合练习',

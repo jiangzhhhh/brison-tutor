@@ -5,6 +5,10 @@
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .diagnostic-image { display: block; width: min(100%, 580px); height: auto; margin: 12px 0 16px; border-radius: 10px; }
+.diagnostic-passage [data-highlighted] {
+  background: var(--project-soft); text-decoration: underline; text-decoration-color: var(--project-focus);
+  text-underline-offset: .2em;
+}
 .diagnostic-answer {
   display: block; width: 100%; margin: 6px 0; min-height: 46px; border: 1px solid var(--project-muted);
   border-radius: 12px; color: var(--project-ink); background: var(--project-surface);

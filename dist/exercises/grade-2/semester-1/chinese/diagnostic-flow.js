@@ -1,8 +1,8 @@
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./diagnostic-model.js'), require('./diagnostic-review.js'));
-  } else root.ChineseDiagnosticFlow = factory(root.ChineseDiagnostic, root.ChineseDiagnosticReview);
-})(globalThis, (M, review) => {
+    module.exports = factory(require('./diagnostic-model.js'), require('./diagnostic-review.js'), require('./diagnostic-reading-pilot.js'));
+  } else root.ChineseDiagnosticFlow = factory(root.ChineseDiagnostic, root.ChineseDiagnosticReview, root.ChineseReadingPilot);
+})(globalThis, (M, review, pilot) => {
   'use strict';
 
   const types = M.variants.types;
@@ -53,6 +53,7 @@
     else delete state.scope;
     delete state.advice;
     delete state.source;
+    delete state.pilotRetest;
     touch(state);
     return true;
   }
@@ -120,6 +121,35 @@
 
   const activeReview = state => state.records.findLast(item => item.diagnostic &&
     (!item.diagnostic.finding || (item.diagnostic.coaching && !item.diagnostic.coaching.done)));
+
+  function pilotThemes(state) {
+    const used = new Set(Object.values(state.pilotQuestions ?? {}).map(entry => entry.draft.theme));
+    return Object.keys(pilot.themes).filter(theme => !used.has(theme));
+  }
+
+  function preparePilotRetest(state, source, id, draft, request, audit) {
+    const entry = pilot.accept(draft, request, audit);
+    if (!entry || !pilot.validId(id) || state.scope !== pilot.scope || state.pilotRetest ||
+        source.diagnostic?.version !== 3 || activeReview(state) !== source || state.records.at(-1) !== source ||
+        state.current || state.carried.length || !pilotThemes(state).includes(entry.draft.theme) || state.pilotQuestions?.[id]) return false;
+    state.pilotRetest = { sourceId: source.id, answeredAt: source.answeredAt, id, entry };
+    return true;
+  }
+
+  function takePilotRetest(state, random = Math.random) {
+    const ready = state.pilotRetest;
+    if (!ready || state.current || state.carried.length || activeReview(state)) return false;
+    delete state.pilotRetest;
+    const source = state.records.at(-1);
+    if (state.scope !== pilot.scope || source?.id !== ready.sourceId || source.answeredAt !== ready.answeredAt) return false;
+    const questions = { ...state.pilotQuestions, [ready.id]: ready.entry };
+    if (!pilot.restore(questions)) return false;
+    state.pilotQuestions = questions;
+    state.current = data(ready.id, random);
+    state.source = 'generated';
+    delete state.recommended;
+    return true;
+  }
 
   function submit(state, now = new Date().toISOString()) {
     const item = state.current;
@@ -412,7 +442,7 @@
     return new Set(queued).size === queued.length;
   }
 
-  function validState(state) {
+  function validStateWithBank(state) {
     if (!state || (state.scope !== undefined && !scopes.has(state.scope)) || !validQueue(state, scopeFor(state)) ||
         !Array.isArray(state.records) || !state.records.every(item => validItem(item, true)) ||
         !Number.isInteger(state.revision) || state.revision < 0 ||
@@ -421,10 +451,18 @@
     if (state.practiceDrafts !== undefined && (!record(state.practiceDrafts) ||
         Object.entries(state.practiceDrafts).some(([key, queue]) => key === (state.scope ?? 'comprehensive') ||
           (key !== 'comprehensive' && !scopes.has(key)) || !validQueue(queue, scopes.get(key))))) return false;
+    if (state.pilotRetest !== undefined) {
+      const ready = state.pilotRetest;
+      const source = state.records.at(-1);
+      if (!record(ready) || state.scope !== pilot.scope || source?.diagnostic?.version !== 3 ||
+          ready.sourceId !== source.id || ready.answeredAt !== source.answeredAt || !pilot.validId(ready.id) ||
+          state.pilotQuestions?.[ready.id] || !pilot.validEntry(ready.entry) || !pilotThemes(state).includes(ready.entry.draft.theme)) return false;
+    }
     return state.exposures === undefined || (record(state.exposures) && Object.entries(state.exposures).every(([id, count]) =>
       Boolean(M.getQuestion(id)) && Number.isSafeInteger(count) && count > 0));
   }
+  const validState = state => !!state && pilot.validateWithBank(state.pilotQuestions, () => validStateWithBank(state));
   return Object.freeze({ types, sections, scopeFor, scopeNamed, switchScope, empty, migrate, show, skip, undoSkip, openHelp, closeHelp,
-    activeReview, submit, evaluate, completeReview, touch, displayForm, status, report, evidenceLabel,
+    activeReview, pilotThemes, preparePilotRetest, takePilotRetest, submit, evaluate, completeReview, touch, displayForm, status, report, evidenceLabel,
     observations, plannerRequest, next, apply, validState, validSummary });
 });

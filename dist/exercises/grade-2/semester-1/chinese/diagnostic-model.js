@@ -3,13 +3,14 @@
 
   const bank = typeof module === 'object' && module.exports ? require('./diagnostic-bank.js') : root.ChineseDiagnosticBank;
   const variants = typeof module === 'object' && module.exports ? require('./diagnostic-variants.js') : root.ChineseDiagnosticVariants;
+  const pilot = typeof module === 'object' && module.exports ? require('./diagnostic-reading-pilot.js') : root.ChineseReadingPilot;
   const questions = new Map(bank.questions.map(question => [question.id, question]));
   const modes = { full: '完整摸底', reduce: '重点复测 · 少出已掌握题', omit: '重点复测 · 跳过已掌握题' };
   const masterySize = 4;
   const perType = 2;
   const textLimit = 1000;
   const noteLimit = 300;
-  const getQuestion = id => questions.get(id) ?? variants.getQuestion(id);
+  const getQuestion = id => questions.get(id) ?? variants.getQuestion(id) ?? pilot.getQuestion(id);
 
   function shuffle(values, random) {
     const items = [...values];
