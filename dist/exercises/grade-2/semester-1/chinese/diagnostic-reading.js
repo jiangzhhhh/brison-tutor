@@ -1,7 +1,7 @@
 ((root, factory) => {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.ChineseDiagnosticReading = factory();
-})(globalThis, () => {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./diagnostic-reading-pilot.js'));
+  else root.ChineseDiagnosticReading = factory(root.ChineseReadingPilot);
+})(globalThis, pilot => {
   'use strict';
 
   // 事实、需要、行动、后果来自同一个情境，姓名和背景句可以单独变换。
@@ -25,6 +25,48 @@
   ];
   const actors = ['小安', '小雨', '小林', '小文'];
   const openings = ['上午', '下午', '课间'];
+  // 荔湾卷阅读第 6 小题让孩子从同一故事的三个真实细节中判断原因。
+  const examScenes = [
+    { theme: 'ice-slip', title: '台阶上的白霜', actor: '小鹏',
+      lead: '冬天的早晨，小鹏和爷爷提着一篮菜从市场回来，两人一边走一边数路旁的松树',
+      situation: '走到楼下，小鹏看见台阶结了一层薄冰，脚踩上去直打滑',
+      bridge: '他把菜篮放在墙边，菜篮边放着擦泥用的垫子，远处传来熟悉的招呼声',
+      need: '原来是腿脚不方便的方奶奶，她提着大包小包，正朝这几级台阶走来',
+      action: '把家门口的旧垫子铺在台阶上', outcome: '方奶奶踩着垫子，一步一步上了台阶',
+      answer: '台阶结冰打滑，方奶奶马上要从这里经过', distractor: '菜篮边放着擦泥用的垫子' },
+    { theme: 'wet-paint', title: '走廊里的小木凳', actor: '小雯',
+      lead: '美术课上，老师带着同学们修好了几张小木凳，最小的一张留给一年级的弟弟妹妹',
+      situation: '小雯走过那张凳子时，闻到一股油漆味，凳面上的红油漆还亮亮的，没干透',
+      bridge: '走廊里只有这一张凳子漆成红色，小雯把刷子交回去，远远就看见了它',
+      need: '几个一年级的孩子刚跑完步，正要在走廊里的凳子上坐下休息',
+      action: '把那张红凳子搬到空教室里', outcome: '孩子们坐上了走廊里已经干透的凳子',
+      answer: '红凳子的油漆还没干，孩子们可能会坐上去', distractor: '走廊里只有这一张凳子漆成红色' },
+    { theme: 'food-spill', title: '一路走到海边', actor: '小禾',
+      lead: '午饭后，一家人带着水和水果去海边，弟弟把自己最喜欢的贝壳放进了口袋里',
+      situation: '转过一个弯，小禾发现前面的小路高一块低一块，脚下的石子还会滚动',
+      bridge: '妈妈停下来给大家拍了张照片，弟弟想把果汁带到海边再喝，他一直捧着杯子',
+      need: '杯子装得满满的，上面没有盖子，弟弟还要捧着它走完这段路',
+      action: '让弟弟把果汁先倒进带盖的水壶里', outcome: '弟弟提着水壶走到了海边，果汁一滴也没洒',
+      answer: '小路不平，没加盖的一满杯果汁容易洒出来', distractor: '弟弟想把果汁带到海边再喝' },
+    { theme: 'book-sign', title: '午读的一页', actor: '小桃',
+      lead: '午读时间，小桃和小秋共读一本故事书，两人读得入了迷，连上课铃都没听见',
+      situation: '故事还没读完，书里又有好几张相像的插图，合上以后很容易翻错页',
+      bridge: '老师来叫她们去送作业本，桌上正好有几张做书签用的纸条，小桃起身时看了一眼',
+      need: '下午轮到小杰接着读这本书，他没和她们一起读，也不知道故事停在哪儿',
+      action: '回到桌边把一张纸条夹在读到的那一页', outcome: '小杰一翻到夹着纸条的地方，就接着读了下去',
+      answer: '书页容易翻错，小杰接着读时需要找到她们停下的地方', distractor: '桌上正好有几张做书签用的纸条' },
+    { theme: 'soft-bag', title: '送给奶奶的礼物', actor: '小禾',
+      lead: '星期天，小禾和爸爸坐车去看奶奶，车窗外一排排小树往后退，小禾一路看着它们',
+      situation: '车到站时上来很多人，小禾的布袋放在脚边，一会儿就被旁边的几个行李挤住了',
+      bridge: '小禾挪到走道旁边，又看了看脚边，奶奶想看看小禾学做的纸花，已经盼了好多天',
+      need: '袋子里装着她亲手做给奶奶的纸花，花瓣是薄薄的纸，一压就会变形',
+      action: '把布袋拿起来抱在怀里', outcome: '到奶奶家时，纸花的花瓣还是好好的',
+      answer: '行李挤住了布袋，袋里的纸花花瓣容易压坏', distractor: '奶奶想看看小禾学做的纸花' }
+  ];
+  const examQuestions = new Map(examScenes.map(scene => {
+    const id = `zh4:read-reason:combine-clues:${scene.theme}`;
+    return [id, pilot.examQuestion(id, scene)];
+  }));
   const definitions = [
     { type: 'read-reason', id: 'stated-cause', label: '从原文找直接写出的行动原因', level: '基础' },
     { type: 'read-reason', id: 'combine-clues', label: '合并前后线索推断行动原因', level: '迁移' },
@@ -38,6 +80,7 @@
 
   function getQuestion(id) {
     if (typeof id !== 'string') return;
+    if (examQuestions.has(id)) return examQuestions.get(id);
     const match = /^zh2:([a-z-]+):([a-z-]+):([a-z]+)-([0-3])-([0-2])$/u.exec(id);
     if (!match) return;
     const [, type, formId, sceneId, actorIndex, timeIndex] = match;
@@ -86,14 +129,14 @@
         `${opening}${needLine}两处线索合起来，可以知道：${reason}。` };
   }
 
-  const forms = definitions.map(form => ({
-    ...form, generated: true, materialFamilies: scenes.length,
-    ids: scenes.map(scene => idFor(form, scene, 0, 0))
-  }));
+  const forms = definitions.map(form => form.id === 'combine-clues' ? {
+    ...form, ids: [...examQuestions.keys()], materialFamilies: examQuestions.size
+  } : { ...form, generated: true, materialFamilies: scenes.length, ids: scenes.map(scene => idFor(form, scene, 0, 0)) });
 
   function candidates(formId, random) {
     const form = byForm.get(formId);
     if (!form) return [];
+    if (formId === 'combine-clues') return [];
     return scenes.map(scene =>
       idFor(form, scene, Math.floor(random() * actors.length), Math.floor(random() * openings.length)));
   }

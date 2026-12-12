@@ -7,6 +7,7 @@
   const scope = 'read-reason/combine-clues';
   const type = 'read-reason';
   const form = 'combine-clues';
+  const examProfile = Object.freeze({ id: '2020-广州市荔湾区-chinese', location: '2020 年广州荔湾卷阅读第 6 小题' });
   const idPattern = /^zh3:read-reason:combine-clues:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
   const themes = Object.freeze({
     'paper-wind': '风吹动了没有压住的纸',
@@ -19,6 +20,7 @@
     'soft-bag': '包里的东西容易被挤坏'
   });
   const keys = ['theme', 'actor', 'situation', 'need', 'action', 'outcome', 'answer', 'distractor'];
+  const examKeys = ['title', 'lead', 'bridge'];
   const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
   const safeText = (value, min, max) => typeof value === 'string' && value === value.trim() &&
     value.length >= min && value.length <= max && /^[\p{Script=Han}，、]+$/u.test(value);
@@ -34,25 +36,54 @@
     const parts = keys.slice(2).map(key => normalize(draft[key]));
     if (new Set(parts).size !== parts.length || parts.some(part => !part)) return;
     if ([draft.situation, draft.need, draft.action, draft.outcome].some(line => exists(line, draft.answer))) return;
+    if (value.profile !== undefined) {
+      if (value.profile !== examProfile.id || typeof value.title !== 'string' || !/^\p{Script=Han}{2,12}$/u.test(value.title) ||
+          !safeText(value.lead, 18, 55) || !safeText(value.bridge, 18, 55)) return;
+      const background = [value.lead, value.bridge];
+      const material = [...background, draft.situation, draft.need, draft.action, draft.outcome];
+      const length = material.reduce((sum, text) => sum + normalize(text).length, draft.actor.length);
+      if (length < 120 || length > 220 || new Set(material.map(normalize)).size !== material.length ||
+          !background.some(line => exists(line, draft.distractor)) ||
+          [value.title, ...background].some(line => exists(line, draft.answer))) return;
+      Object.assign(draft, Object.fromEntries(examKeys.map(key => [key, value[key]])), { profile: value.profile });
+    }
     return draft;
   }
 
   function questionOf(id, draft) {
     const { actor, situation, need, action, outcome, answer, distractor, theme } = draft;
-    const lines = [`${situation}。`, `${need}。`, `${actor}${action}。`, `后来，${outcome}。`];
+    const baseLines = [`${situation}。`, `${need}。`, `${actor}${action}。`, `后来，${outcome}。`];
+    const exam = draft.profile === examProfile.id;
+    const lines = exam ? [`${draft.lead}。`, baseLines[0], `${draft.bridge}。`, ...baseLines.slice(1)] : baseLines;
+    const [situationIndex, needIndex, actionIndex, outcomeIndex] = exam ? [1, 3, 4, 5] : [0, 1, 2, 3];
+    const readingClues = {
+      'find-situation': [situationIndex], 'find-need': [needIndex], 'cause-timeline': [actionIndex, outcomeIndex],
+      retry: [situationIndex, needIndex]
+    };
+    const readingParagraphs = exam ? [[0, 1], [2, 3], [4, 5]] : undefined;
+    const passage = exam ? [draft.title, ...readingParagraphs.map(group => group.map(index => lines[index]).join(''))].join('\n\n') : lines.join('');
     const readProbe = (id, focus, stem, index, others) => ({
       id, focus, stem, correct: lines[index], options: [lines[index], ...others.map(alt => lines[alt])]
     });
     return {
       id, type, form, formLabel: '合并前后线索推断行动原因', kind: 'choice',
-      passage: lines.join(''), stem: `${actor}为什么要${action}？`, correct: answer, options: [answer, outcome, distractor],
+      passage, stem: exam ? `${actor}${action}的原因是（　　）。（填序号）` : `${actor}为什么要${action}？`,
+      correct: answer, options: [answer, outcome, distractor],
       readingLines: lines, readingOutcome: outcome, family: `reading-pilot:${theme}`, parameters: theme,
+      ...(exam ? { readingTitle: draft.title, readingParagraphs, readingClues, examSource: examProfile } : {}),
       probes: [
-        readProbe('find-situation', '定位行动前的现场线索', '原文哪一句交代了当时的情况？', 0, [2, 3]),
-        readProbe('find-need', '定位当时的需要', '哪一句说明了当时需要照顾的人或事？', 1, [2, 3])
+        readProbe('find-situation', '定位行动前的现场线索', '原文哪一句交代了当时的情况？', situationIndex, [actionIndex, outcomeIndex]),
+        readProbe('find-need', '定位当时的需要', '哪一句说明了当时需要照顾的人或事？', needIndex, [actionIndex, outcomeIndex])
       ],
-      explanation: `${lines[0]}${lines[1]}把这两句连起来看，可以知道：${answer}。`
+      explanation: `${lines[situationIndex]}${lines[needIndex]}把这两句连起来看，可以知道：${answer}。`
     };
+  }
+
+  const readExamDraft = value => object(value) ? readDraft({ ...value, profile: examProfile.id }) : undefined;
+
+  function examQuestion(id, value) {
+    const draft = readExamDraft(value);
+    return draft ? questionOf(id, draft) : undefined;
   }
 
   function verificationRequest(draft, shuffle) {
@@ -63,13 +94,15 @@
   function verified(draft, request, result) {
     if (!object(result) || !object(request) || !Array.isArray(request.options) ||
         result.unique !== true || result.requiresBoth !== true || result.gradeAppropriate !== true ||
+        (draft.profile !== undefined && result.examFit !== true) ||
         !Number.isInteger(result.choiceIndex) || request.options[result.choiceIndex] !== draft.answer ||
         !Array.isArray(result.otherPlausible) || result.otherPlausible.length ||
         !Array.isArray(result.evidence) || result.evidence.length !== 2) return false;
     const q = questionOf(null, draft);
+    const evidence = q.probes.map(probe => probe.correct);
     return request.passage === q.passage && request.stem === q.stem && request.options.length === q.options.length &&
       new Set(request.options).size === q.options.length && q.options.every(value => request.options.includes(value)) &&
-      new Set(result.evidence).size === 2 && q.readingLines.slice(0, 2).every(line => result.evidence.includes(line));
+      new Set(result.evidence).size === 2 && evidence.every(line => result.evidence.includes(line));
   }
 
   function accept(value, request, result) {
@@ -77,6 +110,7 @@
     if (!draft || !verified(draft, request, result)) return;
     const { choiceIndex, unique, requiresBoth, gradeAppropriate, evidence, otherPlausible } = result;
     return { draft, audit: { options: [...request.options], choiceIndex, unique, requiresBoth, gradeAppropriate,
+      ...(draft.profile ? { examFit: true } : {}),
       evidence: [...evidence], otherPlausible: [...otherPlausible] } };
   }
 
@@ -151,8 +185,9 @@
     ]
   };
   const cues = id => nudgePairs[id] ?? nudgePairs.retry;
-  const highlighted = id => ({ 'cause-timeline': [2, 3], 'find-situation': [0], 'find-need': [1], retry: [0, 1] }[id] ?? []);
+  const legacyClues = { 'cause-timeline': [2, 3], 'find-situation': [0], 'find-need': [1], retry: [0, 1] };
+  const highlighted = (id, question) => (question?.readingClues ?? legacyClues)[id] ?? [];
 
-  return Object.freeze({ scope, themes, usable, steps, cues, highlighted, readDraft, accept, validEntry, verificationRequest,
+  return Object.freeze({ scope, themes, usable, steps, cues, highlighted, readDraft, readExamDraft, examQuestion, accept, validEntry, verificationRequest,
     restore, validateWithBank, getQuestion, validId: id => typeof id === 'string' && idPattern.test(id) });
 });

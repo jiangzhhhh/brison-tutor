@@ -3174,7 +3174,7 @@ test('语文综合与专项在窄屏上保留草稿、追问和评阅', {
   await wait(record => record.data.current?.id === comprehensive, '返回综合没有恢复原题');
 });
 
-for (const oldVersion of ['1.1', '1.2']) {
+for (const oldVersion of ['1.1', '1.2', '1.3']) {
   test(`语文 ${oldVersion} 旧记录在真实页面备份后继续作答`, {
     timeout: 45_000,
     skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
@@ -3196,7 +3196,7 @@ for (const oldVersion of ['1.1', '1.2']) {
     const compare = await waitFor(() => browser.evaluate(({ old, version }) => {
       const key = 'brison-tutor:progress:chinese-diagnostic:v1';
       const current = JSON.parse(localStorage.getItem(key));
-      if (current.bankVersion !== '1.3') return null;
+      if (current.bankVersion !== '1.4') return null;
       return { exactBackup: localStorage.getItem(key + ':backup:' + version) === old,
         answer: document.querySelector('#diagnostic-answer')?.value, id: current.data.current.id };
     }, { old: result, version: oldVersion }), '旧进度未完成备份和保存');
@@ -3252,8 +3252,13 @@ test('语文综合由本地排题，专项只采纳当前范围的新题推荐',
 function installReadingPilotFixture() {
   const fetch = window.fetch.bind(window);
   const trial = window.readingPilotFixture = { requests: [], mode: 'pass' };
-  const draft = { theme: 'paper-wind', actor: '小宁', situation: '窗外刮起了大风', need: '桌上摊着还要交的作业纸',
-    action: '用书压住作业纸', outcome: '作业纸没有被吹走', answer: '大风可能吹走还要交的作业纸', distractor: '想把书翻到下一页' };
+  const draft = { theme: 'paper-wind', actor: '小宁', title: '窗边的作业纸',
+    lead: '下午放学前，大家忙着收拾书包，小宁把课本放在靠窗的桌上，等同桌一起回家',
+    situation: '窗外刮起了大风，刚翻开的书页被吹得哗哗响',
+    bridge: '同桌想再检查一遍写好的作业，他刚站起来，就被老师叫到讲台边去了',
+    need: '桌上摊着同桌还要交的几张作业纸，一张叠着一张，全都没有压住',
+    action: '用书压住作业纸', outcome: '同桌回到座位，几张作业纸一张也没有被风吹走',
+    answer: '大风可能吹走还要交的作业纸', distractor: '同桌想再检查一遍写好的作业' };
   const complete = data => new Response(JSON.stringify({
     choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(data) } }]
   }));
@@ -3266,7 +3271,7 @@ function installReadingPilotFixture() {
     if (task === 'reading-draft') return Promise.resolve(complete(draft));
     if (task === 'reading-audit') {
       const verdict = { choiceIndex: input.options.indexOf(draft.answer), unique: trial.mode !== 'reject',
-        requiresBoth: true, gradeAppropriate: true, evidence: ['窗外刮起了大风。', '桌上摊着还要交的作业纸。'],
+        requiresBoth: true, gradeAppropriate: true, examFit: true, evidence: [`${draft.situation}。`, `${draft.need}。`],
         otherPlausible: trial.mode === 'reject' ? [(input.options.indexOf(draft.answer) + 1) % 3] : [] };
       const auditResponse = () => {
         const response = complete(verdict);
@@ -3300,12 +3305,12 @@ for (const [mode, label] of [['pass', '通过核验后呈现新题并可刷新�
     const browser = await startBrowser(t, { pagePath, fixture: installReadingPilotFixture });
     await browser.resize(320);
     const key = 'brison-tutor:progress:chinese-diagnostic:v1';
-    const id = 'zh2:read-reason:combine-clues:door-0-0';
+    const id = 'zh4:read-reason:combine-clues:ice-slip';
     await browser.evaluate(({ key, id }) => {
       const state = window.ChineseDiagnosticFlow.empty();
       state.scope = 'read-reason/combine-clues';
       state.current = { id, options: [...window.ChineseDiagnostic.getQuestion(id).options], answer: null, review: null };
-      localStorage.setItem(key, JSON.stringify({ exerciseId: 'chinese-diagnostic', schemaVersion: 1, bankVersion: '1.3',
+      localStorage.setItem(key, JSON.stringify({ exerciseId: 'chinese-diagnostic', schemaVersion: 1, bankVersion: '1.4',
         updatedAt: new Date().toISOString(), data: state }));
     }, { key, id });
     await browser.open(`/${pagePath}?api_key=fixture-key#practice/read-reason/combine-clues`);
@@ -3317,16 +3322,27 @@ for (const [mode, label] of [['pass', '通过核验后呈现新题并可刷新�
     }, message);
     const highlightCount = () => browser.evaluate(() => document.querySelectorAll('[data-reading-line][data-highlighted]').length);
 
+    assert.deepEqual(await browser.evaluate(() => {
+      const plainText = selector => {
+        const copy = document.querySelector(selector).cloneNode(true);
+        copy.querySelectorAll('rt, rp').forEach(node => node.remove());
+        return copy.textContent.trim();
+      };
+      return { title: plainText('.diagnostic-passage-title'), paragraphs: document.querySelectorAll('.diagnostic-reading-paragraph').length,
+        numbered: plainText('[data-choice="0"]').startsWith('①'), inViewport: document.documentElement.scrollWidth <= innerWidth,
+        source: plainText('.diagnostic-question-source small') };
+    }), { title: '台阶上的白霜', paragraphs: 3, numbered: true, inViewport: true,
+      source: '真题变式参考：2020 年广州荔湾卷阅读第 6 小题' });
     await click(browser, '#practice-form [data-choice="1"]');
     await click(browser, '#practice-form button[type="submit"]');
     const first = await wait(state => state.records[0]?.diagnostic.selection, 'Agent 没有选出阅读追问');
     const record = first.records[0];
-    assert.equal(record.answer, '门关上后，教室里安静多了');
+    assert.equal(record.answer, '方奶奶踩着垫子，一步一步上了台阶');
     assert.equal(record.diagnostic.selection.id, 'cause-timeline');
     assert.equal(record.diagnostic.selection.source, 'agent');
     assert.equal(await highlightCount(), 0);
     const prompt = await browser.evaluate(() => window.readingPilotFixture.requests.find(row => row.task === 'probe').input);
-    assert.match(prompt.passage, /走廊里很吵.*正在听老师讲故事/u);
+    assert.match(prompt.passage, /薄冰[\s\S]+腿脚不方便/u);
     assert.equal(prompt.original.answer, record.answer);
 
     await click(browser, '#review-form [data-choice="1"]');
@@ -3336,10 +3352,14 @@ for (const [mode, label] of [['pass', '通过核验后呈现新题并可刷新�
     await click(browser, '[data-action="reading-highlight"]');
     await wait(state => state.records[0].diagnostic.readingGuide.highlighted, '没保存逐步引导状态');
     assert.equal(await highlightCount(), 2);
+    assert.deepEqual(await browser.evaluate(() => [...document.querySelectorAll('[data-reading-line][data-highlighted]')]
+      .map(line => Number(line.dataset.readingLine))), [4, 5]);
 
     if (mode === 'pass') {
       const ready = await wait(state => state.pilotRetest?.entry, '已核验题未进入待复测队列');
-      assert.deepEqual(ready.pilotRetest.entry.audit.evidence, ['窗外刮起了大风。', '桌上摊着还要交的作业纸。']);
+      assert.deepEqual(ready.pilotRetest.entry.audit.evidence, ['窗外刮起了大风，刚翻开的书页被吹得哗哗响。',
+        '桌上摊着同桌还要交的几张作业纸，一张叠着一张，全都没有压住。']);
+      assert.equal(ready.pilotRetest.entry.audit.examFit, true);
       const request = await browser.evaluate(() => window.readingPilotFixture.requests.find(row => row.task === 'reading-audit').input);
       assert.equal(Object.hasOwn(request, 'answer'), false);
       assert.equal(Object.hasOwn(request, 'evidence'), false);
@@ -3362,6 +3382,7 @@ for (const [mode, label] of [['pass', '通过核验后呈现新题并可刷新�
       const restored = await read();
       assert.equal(restored.current.id, next.current.id);
       assert.ok(restored.pilotQuestions[next.current.id]);
+      assert.equal(await browser.evaluate(() => document.querySelectorAll('.diagnostic-reading-paragraph').length), 3);
       const answerIndex = restored.current.options.indexOf('大风可能吹走还要交的作业纸');
       assert.notEqual(answerIndex, -1);
       await click(browser, `#practice-form [data-choice="${answerIndex}"]`);
@@ -3370,7 +3391,7 @@ for (const [mode, label] of [['pass', '通过核验后呈现新题并可刷新�
       assert.equal(retest.records[1].hinted, undefined);
       assert.equal(await browser.evaluate(key => window.ChineseDiagnosticFlow.report(JSON.parse(localStorage.getItem(key)).data).total.correct, key), 1);
     } else {
-      assert.match(next.current.id, /^zh2:/u);
+      assert.match(next.current.id, /^zh4:/u);
       if (mode === 'late') await browser.evaluate(() => window.readingPilotFixture.releaseAudit());
       await waitFor(() => browser.evaluate(() => window.readingPilotFixture.auditRead), '页面没有读取背景审题结果');
       await browser.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));

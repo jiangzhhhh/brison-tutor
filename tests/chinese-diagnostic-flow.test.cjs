@@ -48,7 +48,7 @@ test('每个参数组合可复现，32 类题型和所有问法都有可判分�
 });
 
 test('结构化阅读的生成题可恢复，材料改名后仍记为同一家族', () => {
-  for (const form of reading.forms) {
+  for (const form of reading.forms.filter(form => form.generated)) {
     const ids = new Set();
     for (let actor = 0; actor < 4; actor++) {
       for (let time = 0; time < 3; time++) {
@@ -78,6 +78,30 @@ test('结构化阅读的生成题可恢复，材料改名后仍记为同一家�
   assert.equal(result.correct, '小岚撑着伞出了校门');
   assert.equal(evidence.correct, '上午，小安注意到教室外下起了雨。小岚没有带雨伞。');
   assert.equal(M.getQuestion('zh2:read-reason:combine-clues:umbrella-4-2'), undefined);
+});
+
+test('荔湾真题变式从不同自然段取证，旧题草稿保留且不进入新排题', () => {
+  const form = M.variants.formsFor('read-reason').find(form => form.id === 'combine-clues');
+  assert.equal(form.ids.length, 5);
+  for (const id of form.ids) {
+    const q = M.getQuestion(id);
+    assert.equal(q.examSource.id, '2020-广州市荔湾区-chinese');
+    assert.match(q.stem, /的原因是（　　）。（填序号）$/u);
+    const [first, second] = q.passage.split('\n\n').slice(1);
+    assert.ok(first.includes(q.probes[0].correct));
+    assert.ok(second.includes(q.probes[1].correct));
+    assert.ok(q.options.filter(option => option !== q.correct).every(option => q.passage.includes(option)));
+    assert.ok(!q.passage.includes(q.correct));
+  }
+  const state = flow.empty();
+  flow.switchScope(state, 'read-reason/combine-clues');
+  const old = 'zh2:read-reason:combine-clues:door-0-0';
+  const original = setCurrent(state, old);
+  state.current.answer = original.options[1];
+  state.buffer = ['zh2:read-reason:combine-clues:umbrella-0-0'];
+  assert.ok(flow.validState(reload(state)));
+  assert.ok(flow.plannerRequest(state).candidates.every(candidate => form.ids.includes(candidate.id)));
+  assert.equal(flow.submit(state, now).answer, original.options[1]);
 });
 
 test('新增词句问法分别核对提示语位置和句子主干', () => {

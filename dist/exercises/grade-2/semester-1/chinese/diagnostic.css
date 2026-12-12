@@ -4,6 +4,9 @@
   border-radius: 0 10px 10px 0; padding: 12px 15px; font-size: 1.15rem; line-height: 1.95;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.diagnostic-passage-title { margin: 0; text-align: center; font-weight: 700; }
+.diagnostic-reading-paragraph { margin: 0; text-indent: 2em; }
+.diagnostic-reading-paragraph + .diagnostic-reading-paragraph { margin-block-start: .4em; }
 .diagnostic-image { display: block; width: min(100%, 580px); height: auto; margin: 12px 0 16px; border-radius: 10px; }
 .diagnostic-passage [data-highlighted] {
   background: var(--project-soft); text-decoration: underline; text-decoration-color: var(--project-focus);

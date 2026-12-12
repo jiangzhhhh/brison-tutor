@@ -453,7 +453,8 @@
   const finiteSize = finiteIds.size;
   for (const form of reading.forms) forms.get(form.type).push(form);
   const getQuestion = id => questions.get(id) ?? reading.getQuestion(id);
-  const availableForPractice = id => finiteIds.has(id) || Boolean(reading.getQuestion(id));
+  const availableForPractice = id => finiteIds.has(id) ||
+    (Boolean(reading.getQuestion(id)) && !id.startsWith('zh2:read-reason:combine-clues:'));
   const formsFor = type => forms.get(type) ?? [];
   const candidatesFor = (form, random) => form.generated ? reading.candidates(form.id, random) : form.ids;
   const materialKey = question => {

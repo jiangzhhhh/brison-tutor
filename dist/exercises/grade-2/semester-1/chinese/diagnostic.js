@@ -23,7 +23,7 @@
       const record = JSON.parse(raw);
       if (record.exerciseId !== exercise.id || record.schemaVersion !== schemaVersion ||
           !Number.isFinite(Date.parse(record.updatedAt))) return false;
-      if ([bankVersion, '1.2', '1.1'].includes(record.bankVersion)) return flow.validState(record.data);
+      if ([bankVersion, '1.3', '1.2', '1.1'].includes(record.bankVersion)) return flow.validState(record.data);
       return record.bankVersion === '1.0' && M.validData(record.data);
     } catch {
       return false;
@@ -131,9 +131,10 @@
   function material(question) {
     const aid = question.noPinyin ? '' : 'data-pinyin';
     const source = question.passage || question.context;
-    const passage = question.readingLines ?
-      question.readingLines.map((line, index) => `<span data-reading-line="${index}">${blank(line)}</span>`).join('') :
-      source && blank(source);
+    const lines = question.readingLines?.map((line, index) => `<span data-reading-line="${index}">${blank(line)}</span>`);
+    const passage = question.readingParagraphs ? `<p class="diagnostic-passage-title">${esc(question.readingTitle)}</p>${
+      question.readingParagraphs.map(group => `<p class="diagnostic-reading-paragraph">${group.map(index => lines[index]).join('')}</p>`).join('')
+    }` : lines?.join('') ?? (source && blank(source));
     return `${question.image ? `<img class="diagnostic-image" src="${esc(question.image)}" alt="${esc(question.imageAlt)}">` : ''}
       ${passage ? `<div class="diagnostic-passage" ${aid}>${passage}</div>` : ''}
       <p class="question diagnostic-question" ${aid}>${blank(question.stem)}</p>`;
@@ -147,7 +148,8 @@
       chosen.map((value, i) => `${i + 1}. ${esc(value)}`).join('　') : '按顺序点选'} </p>` : ''}
       <div class="options diagnostic-options" role="group" aria-label="${order ? '排序选项' : '选择答案'}">${options.map((value, i) =>
         `<button type="button" class="option" data-choice="${i}" aria-pressed="${order ? chosen.includes(value) : answer === value}" ${aid}>
-          ${order && chosen.includes(value) ? `<span class="order-position">${chosen.indexOf(value) + 1}</span> ` : ''}${esc(value)}</button>`).join('')}</div>`;
+          ${order && chosen.includes(value) ? `<span class="order-position">${chosen.indexOf(value) + 1}</span> ` : ''}${
+            question.examSource ? `${'①②③'[i]} ` : ''}${esc(value)}</button>`).join('')}</div>`;
   }
 
   function answerControl(question, answer, options = question.options, followup = false) {
@@ -193,12 +195,13 @@
 
   function questionHeading(question) {
     const { label } = flow.displayForm(question);
-    const source = window.ChineseDiagnosticSources.forType(question.type);
+    const source = question.examSource ?? window.ChineseDiagnosticSources.forType(question.type);
     return `<div class="diagnostic-title"><h2 class="diagnostic-heading" tabindex="-1">${icon()}${pinyin(`第 ${state.records.length + 1} 题`)}</h2>
       <details class="diagnostic-question-source"><summary aria-label="查看题名和出处">?</summary>
         <div class="diagnostic-question-source-body"><p data-pinyin>${esc(label)}</p>${
-          pilot.validId(question.id) ? '<small data-pinyin>Agent 复测题</small>' :
-            source ? `<small data-pinyin>题型参考：${esc(source.location)}</small>` : ''}</div>
+          pilot.validId(question.id) ? '<small data-pinyin>Agent 复测题</small>' : ''}${
+          source && (question.examSource || !pilot.validId(question.id)) ?
+            `<small data-pinyin>${question.examSource ? '真题变式参考' : '题型参考'}：${esc(source.location)}</small>` : ''}</div>
       </details></div>`;
   }
 
@@ -341,7 +344,7 @@
     const record = item.diagnostic;
     const lastStep = record.attempts.at(-1).id;
     const highlighted = record.readingGuide?.highlighted;
-    const lines = highlighted ? pilot.highlighted(lastStep) : [];
+    const lines = highlighted ? pilot.highlighted(lastStep, M.getQuestion(item.id)) : [];
     for (const line of app.querySelectorAll('[data-reading-line]')) {
       line.toggleAttribute('data-highlighted', lines.includes(Number(line.dataset.readingLine)));
     }
@@ -383,12 +386,12 @@
   async function prepareReadingRetest(item) {
     const current = () => state.scope === pilot.scope && item === flow.activeReview(state) &&
       state.records.at(-1) === item && !state.current && !state.carried.length && !bridge.invalidated;
-    const themes = flow.pilotThemes(state);
+    const themes = flow.pilotThemes(state, item);
     if (!client || !current() || !themes.length || state.pilotRetest || requestedRetests.has(item) || !crypto.randomUUID) return;
     requestedRetests.add(item);
     const requestThemes = themes.map(id => ({ id, description: pilot.themes[id] }));
-    const value = await callAgent('reading-draft', api => api.draftChineseReadingRetest(requestThemes));
-    const draft = pilot.readDraft(value);
+    const value = await callAgent('reading-draft', api => api.draftChineseReadingRetest(requestThemes, pilot.examProfile));
+    const draft = pilot.readExamDraft(value);
     if (!draft || !themes.includes(draft.theme) || !current()) return;
     const request = pilot.verificationRequest(draft, values => M.shuffle(values, Math.random));
     const result = await callAgent('reading-audit', api => api.auditChineseReadingRetest(request));

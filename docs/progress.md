@@ -32,7 +32,7 @@
 | 标点应用 | `brison-tutor:progress:punctuation:v3` | `schemaVersion: 3` | `2.1` | 本练习命名空间 |
 | 标点应用 · 分类练习 | `brison-tutor:progress:punctuation-classified:v2` | `schemaVersion: 2` | `2.1` | `brison-tutor:progress:punctuation-classified:` |
 | 中文阅读专项 · 随机闯关 | `brison-tutor:progress:reading-quest:v1` | `schemaVersion: 1` | `1.0` | `brison-tutor:progress:reading-quest:` |
-| 语文期末综合练习 | `brison-tutor:progress:chinese-diagnostic:v1` | `schemaVersion: 1` | `1.3` | `brison-tutor:progress:chinese-diagnostic:` |
+| 语文期末综合练习 | `brison-tutor:progress:chinese-diagnostic:v1` | `schemaVersion: 1` | `1.4` | `brison-tutor:progress:chinese-diagnostic:` |
 | 数学期末综合练习 | `brison-tutor:progress:math-assessment:v1` | `schemaVersion: 1` | `1.4` | `brison-tutor:progress:math-assessment:` |
 | 中文阅读专项 · 分类练习 | `brison-tutor:progress:reading-quest-classified:v1` | `schemaVersion: 1` | `1.0` | `brison-tutor:progress:reading-quest-classified:` |
 | 乘除意义与运算顺序 | `brison-tutor:progress:arithmetic-foundations:v3` | `schemaVersion: 3` | `1.2` | 本练习命名空间 |
@@ -140,15 +140,15 @@
 
 灯笼追问使用 v13。真题作答形式的追问使用 v14，分步画角使用 v17，仍可恢复 v14 的画角追问。摆两位数的双列数字卡追问使用 v16，已保存的 v15 数字卡追问仍按原版恢复。有 Agent 引导时，当前追问的 `agentGuide` 保存画面、演示步骤和返回状态，支持刷新后继续。
 
-语文期末综合练习沿用 `brison-tutor:progress:chinese-diagnostic:v1`，结构版本 1，题库版本 1.3。当前题的 ID、选项顺序和草稿存于 `current`，待出题 ID 存于 `buffer`，提交的作答和评阅存于 `records`。错题追问的所选步骤、草稿、已提交追问和归因存于对应记录的 `diagnostic`。首次作答和追问分开计数，未评阅的开放题保持待评。
+语文期末综合练习沿用 `brison-tutor:progress:chinese-diagnostic:v1`，结构版本 1，题库版本 1.4。当前题的 ID、选项顺序和草稿存于 `current`，待出题 ID 存于 `buffer`，提交的作答和评阅存于 `records`。错题追问的所选步骤、草稿、已提交追问和归因存于对应记录的 `diagnostic`。首次作答和追问分开计数，未评阅的开放题保持待评。
 
 切换板块、题型或问法时，将当前范围的题目、缓冲和延期题存于 `practiceDrafts`，各范围共用已确认记录。跳过将原题移入 `deferred`，最近一次可撤销。撤销时，已经展示的下一题进入待续做队列，保留其选项顺序和输入。`exposures` 记录实际展示次数，刷新和撤销不会重复累计当次展示。主动点提示的题带 `hinted`，提交后计入辅助记录，仍按相应评分方式保留判分或待评。
 
 两科的新追问可以附带 `coaching`。其中 `draft` 保存提示后重试的草稿，`result` 保存已提交的重试与判定，`done` 记录是否已从反馈继续。提示后的作答独立于首次作答和无提示追问，并向出题和学习情况提供辅助证据。纸笔修改或其他不能自动判定的作答以 `correct: null` 保存。
 
-题库 1.3 的跨句推断试点使用追问 v3。可选 `readingGuide` 保存所选提示和原文标记状态。`pilotRetest` 保存当前追问关联的已核验候选，展示后将题面数据和审题证据以稳定 ID 写入 `pilotQuestions`。刷新时校验快照和证据，按同一 ID 恢复显示和作答，导出记录附这些快照。正式原题和无提示复测继续分别计分。
+跨句推断试点使用追问 v3。可选 `readingGuide` 保存所选提示和原文标记状态。`pilotRetest` 保存当前追问关联的已核验候选，展示后将题面数据和审题证据以稳定 ID 写入 `pilotQuestions`。1.4 的新生成题快照由 `draft.profile` 区分，同时保存标题、段落内容和 `audit.examFit`；缺少 `profile` 的 1.3 快照沿用原题面。刷新时校验快照和证据，按同一 ID 恢复显示和作答，导出记录附这些快照。正式原题和无提示复测继续分别计分。
 
-从 1.0、1.1 或 1.2 升级时先核验旧数据并保存到 `brison-tutor:progress:chinese-diagnostic:v1:backup:<原题库版本>`。1.0 的已交卷作答迁为累计记录，在做旧卷的当前题原样保留，其他已填的独立草稿放入 `carried` 依次继续答。1.1 和 1.2 的连续题流直接恢复，追问 v1 和 v2 沿用各自的定义。旧题继续使用原 ID、题干和判分。
+从 1.0 至 1.3 升级时先核验旧数据并保存到 `brison-tutor:progress:chinese-diagnostic:v1:backup:<原题库版本>`。1.0 的已交卷作答迁为累计记录，在做旧卷的当前题原样保留，其他已填的独立草稿放入 `carried` 依次继续答。1.1 至 1.3 的连续题流保留当前题和已展示草稿，追问沿用各自版本。旧跨句推断本地题仍可回看、续答，后续从新入库的变式排题。
 
 ## 浏览器边界
 

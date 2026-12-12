@@ -122,8 +122,10 @@
   const activeReview = state => state.records.findLast(item => item.diagnostic &&
     (!item.diagnostic.finding || (item.diagnostic.coaching && !item.diagnostic.coaching.done)));
 
-  function pilotThemes(state) {
+  function pilotThemes(state, source) {
     const used = new Set(Object.values(state.pilotQuestions ?? {}).map(entry => entry.draft.theme));
+    const original = source && M.getQuestion(source.id);
+    if (original?.examSource) used.add(original.parameters);
     return Object.keys(pilot.themes).filter(theme => !used.has(theme));
   }
 
@@ -131,7 +133,7 @@
     const entry = pilot.accept(draft, request, audit);
     if (!entry || !pilot.validId(id) || state.scope !== pilot.scope || state.pilotRetest ||
         source.diagnostic?.version !== 3 || activeReview(state) !== source || state.records.at(-1) !== source ||
-        state.current || state.carried.length || !pilotThemes(state).includes(entry.draft.theme) || state.pilotQuestions?.[id]) return false;
+        state.current || state.carried.length || !pilotThemes(state, source).includes(entry.draft.theme) || state.pilotQuestions?.[id]) return false;
     state.pilotRetest = { sourceId: source.id, answeredAt: source.answeredAt, id, entry };
     return true;
   }
@@ -373,6 +375,8 @@
       state.current = state.carried.shift();
       state.source = 'local';
     } else {
+      state.buffer = state.buffer.filter(M.variants.availableForPractice);
+      if (!state.buffer.includes(state.recommended)) delete state.recommended;
       if (!state.buffer.length) {
         state.buffer = localIds(plannerRequest(state, random));
       }
@@ -456,7 +460,7 @@
       const source = state.records.at(-1);
       if (!record(ready) || state.scope !== pilot.scope || source?.diagnostic?.version !== 3 ||
           ready.sourceId !== source.id || ready.answeredAt !== source.answeredAt || !pilot.validId(ready.id) ||
-          state.pilotQuestions?.[ready.id] || !pilot.validEntry(ready.entry) || !pilotThemes(state).includes(ready.entry.draft.theme)) return false;
+          state.pilotQuestions?.[ready.id] || !pilot.validEntry(ready.entry) || !pilotThemes(state, source).includes(ready.entry.draft.theme)) return false;
     }
     return state.exposures === undefined || (record(state.exposures) && Object.entries(state.exposures).every(([id, count]) =>
       Boolean(M.getQuestion(id)) && Number.isSafeInteger(count) && count > 0));
