@@ -25,7 +25,8 @@
           <input id="${inputId}" type="range" name="${id}" ${bounds}>
           <div class="demo-range-limits" aria-hidden="true"><span>${min}</span><span>${max}</span></div>
         </div>
-        ${precise ? `<input type="number" inputmode="numeric" data-demo-exact aria-label="${html(label)}（精确值）" required ${bounds}>` : ''}
+        ${precise ? `<input type="text" inputmode="numeric" pattern="[0-9]*" data-integer-input data-demo-exact
+          maxlength="${String(max).length}" aria-label="${html(label)}（精确值）" autocomplete="off" required value="${value}">` : ''}
       </div>
     </div>`;
   }
@@ -35,8 +36,13 @@
       const field = control.closest('[data-field]');
       const readout = field.querySelector('output, [data-demo-exact]');
       readout.value = control.value;
-    } else if (control.hasAttribute('data-demo-exact') && control.validity.valid) {
-      control.closest('[data-field]').querySelector('[type="range"]').value = control.value;
+      if (readout.hasAttribute('data-demo-exact')) readout.setCustomValidity('');
+    } else if (control.hasAttribute('data-demo-exact')) {
+      const range = control.closest('[data-field]').querySelector('[type="range"]');
+      const value = Number(control.value);
+      const outOfRange = control.value !== '' && (value < Number(range.min) || value > Number(range.max));
+      control.setCustomValidity(outOfRange ? `请输入 ${range.min} 到 ${range.max} 之间的整数。` : '');
+      if (control.validity.valid) range.value = String(value);
     }
   }
 

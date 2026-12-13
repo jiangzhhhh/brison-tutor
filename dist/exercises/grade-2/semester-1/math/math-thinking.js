@@ -175,9 +175,9 @@
       <input type="radio" name="0" value="${index}" ${record.draft[0] === String(index) ? 'checked' : ''} aria-describedby="step-hint">
       <span data-pinyin>${escape(text)}</span></label>`).join('') : parts.map((text, index) => {
       const input = index < step.answers.length
-        ? `<input id="blank-${index}" name="${index}" aria-label="第 ${index + 1} 空"
-            aria-describedby="step-hint" inputmode="numeric" maxlength="3" autocomplete="off"
-            value="${escape(record.draft[index] ?? '')}">`
+        ? `<input type="text" id="blank-${index}" name="${index}" aria-label="第 ${index + 1} 空"
+            aria-describedby="step-hint" inputmode="numeric" pattern="[0-9]*" data-integer-input maxlength="3" autocomplete="off"
+            value="${escape((record.draft[index] ?? '').normalize('NFKC'))}">`
         : '';
       return `<span data-pinyin>${escape(text)}</span>${input}`;
     }).join('');

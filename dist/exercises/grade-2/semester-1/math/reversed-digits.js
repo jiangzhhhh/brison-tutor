@@ -113,7 +113,7 @@
     const hinted = work.hints.includes(work.stage);
     const fields = active.formula.split('□').map((part, index) => {
       const input = index < active.answers.length ? `<input name="${index}" value="${work.draft[index]}"
-        aria-label="${active.fields[index]}" aria-describedby="feedback" inputmode="numeric" maxlength="2"
+        aria-label="${active.fields[index]}" aria-describedby="feedback" inputmode="numeric" pattern="[0-9]*" data-integer-input maxlength="2"
         type="text" autocomplete="off" spellcheck="false">` : '';
       return `${part ? `<span data-pinyin>${part}</span>` : ''}${input}`;
     }).join('');
@@ -217,7 +217,6 @@
   app.addEventListener('input', event => {
     const input = event.target;
     if (!input.matches('.response input')) return;
-    input.value = input.value.normalize('NFKC').replace(/\D/g, '').slice(0, 2);
     input.removeAttribute('aria-invalid');
     currentItem().work.draft[Number(input.name)] = input.value;
     save();

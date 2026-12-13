@@ -13,18 +13,18 @@
     return `<div class="assessment-view-header">${title}${navigation}</div>`;
   }
 
-  function textInput({ index, id, className, label, value, maxLength, inputMode, multiline = false }) {
+  function textInput({ index, id, className, label, value, maxLength, integer = false, multiline = false }) {
     const name = label === undefined ? '' : ` aria-label="${escape(label)}"`;
     const answer = index === undefined ? 'data-answer' : `data-answer="${index}"`;
     const attributes = `${answer}${name}${id ? ` id="${escape(id)}"` : ''}${className ? ` class="${escape(className)}"` : ''}
       maxlength="${maxLength}"`;
     if (multiline) return `<textarea ${attributes}>${escape(value ?? '')}</textarea>`;
-    return `<input type="text" ${attributes}${inputMode ? ` inputmode="${escape(inputMode)}"` : ''}
+    return `<input type="text" ${attributes}${integer ? ' inputmode="numeric" pattern="[0-9]*" data-integer-input' : ''}
       autocomplete="off" value="${escape(value ?? '')}">`;
   }
 
   function numberInput(index, value, label) {
-    return textInput({ index, value, label, maxLength: 3, inputMode: 'numeric' });
+    return textInput({ index, value: value?.trim().normalize('NFKC'), label, maxLength: 3, integer: true });
   }
 
   function selectInput(index, field, value, placeholder) {

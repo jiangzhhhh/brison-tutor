@@ -73,7 +73,7 @@
 .demo-range-control.with-exact { display: grid; grid-template-columns: minmax(0, 1fr) 4.3em; align-items: start; gap: 10px; }
 .demo-range-track input[type="range"] { display: block; width: 100%; min-height: 44px; margin: 0; accent-color: var(--project-primary); cursor: pointer; }
 .demo-range-limits { display: flex; justify-content: space-between; color: var(--project-muted); font-size: 12px; line-height: 1; }
-.demo-fields input[type="number"], .demo-fields select {
+.demo-fields [data-demo-exact], .demo-fields select {
   width: 100%;
   min-height: 44px;
   border: 1px solid var(--project-muted);

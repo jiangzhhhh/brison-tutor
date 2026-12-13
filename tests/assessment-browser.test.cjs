@@ -191,6 +191,7 @@ async function startBrowser(t, { mockAgent = false, pagePath = `${math}/math-ass
   });
   return {
     seed, evaluate,
+    insertText: text => command('Input.insertText', { text }),
     resize: (width, height = 820) => command('Emulation.setDeviceMetricsOverride', {
       width, height, deviceScaleFactor: 1, mobile: width < 600
     }),
@@ -340,6 +341,63 @@ async function until(browser, predicate, message) {
 function untilPractice(browser, topic, predicate, message) {
   return until(browser, state => state.topic === topic && predicate(state), message);
 }
+
+test('整数填空使用数字键盘，拦截非数字并保存规范化后的草稿', async t => {
+  const browser = await startBrowser(t, { fixture: () => { Math.random = () => 0; } });
+  const verifyField = async (selector, maxLength, initial = '') => {
+    assert.deepEqual(await browser.evaluate(selector => {
+      const field = document.querySelector(selector);
+      field.focus();
+      field.select();
+      return [field.type, field.inputMode, field.maxLength, field.value];
+    }, selector), ['text', 'numeric', maxLength, initial]);
+    await browser.insertText('1e2');
+    assert.equal(await browser.evaluate(selector => document.querySelector(selector).value, selector), initial);
+    assert.equal(await browser.evaluate(selector => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', '1.2');
+      return document.querySelector(selector).dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, selector), false);
+    await browser.insertText('６');
+    assert.equal(await browser.evaluate(selector => document.querySelector(selector).value, selector), '6');
+    await browser.reload();
+    assert.equal(await browser.evaluate(selector => document.querySelector(selector).value, selector), '6');
+  };
+
+  const id = 'segments:param-v1:rectangles-on-grid:2-3';
+  await browser.seed(id, 320, [], { answers: { [id]: [' ５ '] }, covered: true });
+  await until(browser, state => state.original && state.id === id, '原题未显示');
+  await verifyField('#adaptive-answer-form input[data-answer]', 3, '5');
+  await click(browser, '#adaptive-answer-form button[type="submit"]');
+  await until(browser, state => state.review?.current?.stepId === 'grid-cells', '提交后未进入追问');
+  await verifyField('#seat-trial-form .seat-slide:last-child input[data-answer]', 3);
+
+  await browser.open(`/${math}/math-thinking.html`);
+  await click(browser, '[data-group="spacing"] > summary');
+  await click(browser, '[data-demo-open="spacing-seven"]');
+  await click(browser, '.demo-parameters > summary');
+  const exactField = '[data-demo-exact]';
+  await browser.evaluate(selector => { document.querySelector(selector).select(); }, exactField);
+  await browser.insertText('999');
+  assert.deepEqual(await browser.evaluate(selector => {
+    const exact = document.querySelector(selector);
+    const range = exact.closest('[data-field]').querySelector('[type="range"]');
+    const before = [exact.checkValidity(), range.value];
+    range.value = '12';
+    range.dispatchEvent(new Event('input', { bubbles: true }));
+    return [...before, exact.checkValidity(), exact.value];
+  }, exactField), [false, '7', true, '12']);
+  await click(browser, '[data-demo-close]');
+  await click(browser, '[data-open="spacing-six"]');
+  await verifyField('#blank-0', 3);
+
+  await browser.open(`/${math}/math-thinking-streak.html`);
+  await click(browser, '[data-action="round-start"]');
+  await verifyField('#blank-0', 3);
+
+  await browser.open(`/${math}/reversed-digits.html`);
+  await verifyField('.response input', 2);
+});
 
 async function finishReview(browser, id, answer) {
   const former = bank.getQuestion(id);
