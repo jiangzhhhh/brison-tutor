@@ -762,8 +762,9 @@
       }
     },
     'review-climb': {
-      label: ({ up, down }) => `白天向上 ${up} 米，没到顶时夜里向下 ${down} 米`, size: [260, 118],
-      paint(ctx, { up, down }) {
+      label: ({ up, down, perClimb }) => perClimb ? `上爬 ${up} 米，下滑 ${down} 米` : `白天向上 ${up} 米，没到顶时夜里向下 ${down} 米`,
+      size: [260, 118],
+      paint(ctx, { up, down, perClimb }) {
         line(ctx, [130, 14], [130, 104], 5);
         line(ctx, [112, 104], [148, 104]);
         line(ctx, [110, 88], [110, 38]);
@@ -772,8 +773,8 @@
         line(ctx, [150, 37], [150, 65]);
         line(ctx, [145, 60], [150, 65]);
         line(ctx, [155, 60], [150, 65]);
-        ctx.fillText(`白天 ${up} 米`, 24, 62);
-        ctx.fillText(`夜里 ${down} 米`, 169, 58);
+        ctx.fillText(`${perClimb ? '上爬' : '白天'} ${up} 米`, 24, 62);
+        ctx.fillText(`${perClimb ? '下滑' : '夜里'} ${down} 米`, 169, 58);
       }
     },
     'review-balance': {

@@ -622,13 +622,13 @@
   }
 
   const plainFigures = {
-    'exam-perspectives': diagram => window.MathAssessmentExamUI.renderPerspectives(diagram),
     'review-classification-groups': renderClassificationGroups,
     'review-flag-cycle': renderFlagCycle,
     'review-lantern-cycle': renderLanternCycle
   };
 
   const annotatedFigures = {
+    'exam-perspectives': diagram => window.MathAssessmentExamUI.renderPerspectives(diagram),
     'review-vertical-calculation': renderVerticalCalculation,
     'review-box-transfer': renderBoxTransfer,
     'review-flag-road': renderFlagRoad,

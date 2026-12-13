@@ -60,8 +60,8 @@
   }
 
   function renderPile(heights) {
-    const label = `积木立体图。沿前面看从远到近，每排从左到右的积木层数依次是：${heights.map(row => row.join('、')).join('；')}。`;
-    const { canvas, ctx } = makeCanvas(300, 199, label);
+    const { canvas, ctx } = makeCanvas(300, 199, '积木立体图，标出了前面、左面和右面。');
+    canvas.className = 'diagram';
     if (!ctx) return canvas;
 
     const at = (x, y, z) => [152 + (x - y) * 24, 108 + (x + y) * 11 - z * 21];
@@ -75,10 +75,17 @@
       ctx.fill();
       ctx.stroke();
     };
+    ctx.lineJoin = 'round';
+    const columns = heights[0].length;
+    const rows = heights.length;
+    const rim = 0.7;
+    ctx.strokeStyle = '#9cb2a6';
+    ctx.lineWidth = 1;
+    drawFace([[-rim, -rim, 0], [columns + rim, -rim, 0],
+      [columns + rim, rows + rim, 0], [-rim, rows + rim, 0]], '#f1f6f0');
+
     ctx.strokeStyle = '#295245';
     ctx.lineWidth = 1.2;
-    ctx.lineJoin = 'round';
-
     const cubes = heights.flatMap((row, y) => row.flatMap((height, x) =>
       Array.from({ length: height }, (_, z) => [x, y, z])));
     cubes.sort(([x, y, z], [otherX, otherY, otherZ]) => (x + y + z) - (otherX + otherY + otherZ));
@@ -94,12 +101,19 @@
     ctx.fillStyle = '#253c35';
     ctx.font = '16px system-ui';
     ctx.textAlign = 'center';
-    for (const [text, fromX, fromY, toX, toY] of [
-      ['左面', 64, 112, 96, 127], ['前面', 98, 178, 123, 158], ['右面', 242, 172, 210, 154]
+    const midColumn = columns / 2;
+    const midRow = rows / 2;
+    const standOffset = 2.25;
+    const tipOffset = 1.3;
+    // 在地面上从各侧垂直看向底座，箭头留在积木轮廓外。
+    for (const [text, from, to, labelOffset] of [
+      ['左面', [-standOffset, midRow], [-tipOffset, midRow], -8],
+      ['前面', [midColumn, rows + standOffset], [midColumn, rows + tipOffset], 13],
+      ['右面', [columns + standOffset, midRow], [columns + tipOffset, midRow], 13]
     ]) {
-      ctx.fillText(text, fromX, fromY);
-      const start = [fromX, fromY - 5];
-      const stop = [toX, toY];
+      const start = at(...from, 0);
+      const stop = at(...to, 0);
+      ctx.fillText(text, start[0], start[1] + labelOffset);
       const angle = Math.atan2(stop[1] - start[1], stop[0] - start[0]);
       ctx.beginPath();
       ctx.moveTo(...start);
@@ -131,10 +145,28 @@
     return canvas;
   }
 
+  function renderPilePlan(heights) {
+    const plan = document.createElement('div');
+    plan.className = 'exam-pile-plan';
+    plan.innerHTML = `<p data-pinyin>从上往下看，每格数字是这摞积木的层数。</p>
+      <span class="exam-pile-left" data-pinyin>左面 →</span>
+      <table aria-label="积木的俯视图，下方是前面，每格数字表示积木层数"></table>
+      <span class="exam-pile-right" data-pinyin>← 右面</span>
+      <span class="exam-pile-front" data-pinyin>↑ 前面</span>`;
+    const body = plan.querySelector('table').createTBody();
+    for (const heightsInRow of heights) {
+      const row = body.insertRow();
+      for (const height of heightsInRow) row.insertCell().textContent = height;
+    }
+    return plan;
+  }
+
   function renderPerspectives({ heights, pictures }) {
     const figure = document.createElement('figure');
     figure.className = 'exam-perspectives';
-    figure.append(renderPile(heights));
+    const scene = document.createElement('div');
+    scene.className = 'exam-pile-scene';
+    scene.append(renderPile(heights), renderPilePlan(heights));
     const choices = document.createElement('div');
     choices.className = 'exam-view-choices';
     pictures.forEach((profile, index) => {
@@ -145,7 +177,7 @@
       card.append(renderProfile(profile), label);
       choices.append(card);
     });
-    figure.append(choices);
+    figure.append(scene, choices);
     return figure;
   }
 

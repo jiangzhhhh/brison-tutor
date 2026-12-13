@@ -73,12 +73,45 @@
 .assessment .exam-equation input { padding-inline: 3px; text-align: center; }
 .assessment .exam-equation select { inline-size: auto; }
 .assessment .exam-perspectives { margin: 10px 0 16px; }
-.assessment .exam-perspectives > canvas {
-  display: block;
-  inline-size: min(100%, 280px);
-  block-size: auto;
-  margin-block-end: 6px;
+.assessment .exam-pile-scene {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-block-end: 12px;
 }
+.assessment .exam-pile-scene > .diagram {
+  max-inline-size: min(100%, 280px);
+  block-size: auto;
+  margin: 0;
+}
+.assessment .exam-pile-plan {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  align-items: center;
+  justify-items: center;
+  gap: 4px 6px;
+  max-inline-size: 100%;
+  color: var(--project-ink);
+  font-size: .875rem;
+}
+.assessment .exam-pile-plan p {
+  grid-column: 1 / -1;
+  max-inline-size: 15rem;
+  margin: 0 0 4px;
+  text-align: center;
+}
+.assessment .exam-pile-plan table { border-collapse: collapse; }
+.assessment .exam-pile-plan td {
+  min-inline-size: 32px;
+  block-size: 32px;
+  padding: 0;
+  border: 1px solid var(--project-muted);
+  background: var(--project-surface);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.assessment .exam-pile-front { grid-column: 2; }
 .assessment .exam-view-choices {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -2309,6 +2309,224 @@ async function clockPictures(browser) {
     '钟针图示提交后未正常切题');
 }
 
+test('积木三视图的观察箭头分开，并能按左面视图完成复测', {
+  timeout: 30000,
+  skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
+}, async t => {
+  const browser = await startBrowser(t, { fixture: () => {
+    const proto = CanvasRenderingContext2D.prototype;
+    const { fillText, moveTo, lineTo } = proto;
+    proto.fillText = function (label, ...args) {
+      if (['左面', '前面', '右面'].includes(label)) {
+        this.observerArrow = { label };
+        (this.canvas.observerArrows ??= []).push(this.observerArrow);
+      }
+      return fillText.call(this, label, ...args);
+    };
+    proto.moveTo = function (x, y) {
+      if (this.observerArrow) this.observerArrow.start = [x, y];
+      return moveTo.call(this, x, y);
+    };
+    proto.lineTo = function (x, y) {
+      if (this.observerArrow) {
+        this.observerArrow.end = [x, y];
+        this.observerArrow.beforeStroke = this.getImageData(Math.round(x), Math.round(y), 1, 1).data[3];
+        this.observerArrow = null;
+      }
+      return lineTo.call(this, x, y);
+    };
+  } });
+  const id = 'view:param-v1:match-perspectives:4-2-3-4';
+  const assertDirections = async () => {
+    const arrows = await browser.evaluate(() => document.querySelector('.exam-pile-scene > canvas').observerArrows);
+    // 将画布坐标还原成地面方格坐标，核对箭头在图外并垂直指向对应边的中点。
+    const ground = ([x, y]) => {
+      const difference = (x - 152) / 24;
+      const sum = (y - 108) / 11;
+      return [(sum + difference) / 2, (sum - difference) / 2];
+    };
+    assert.deepEqual(arrows.map(({ label }) => label), ['左面', '前面', '右面']);
+    for (const [index, axis, outside, direction] of [[0, 0, 0, 1], [1, 1, 3, -1], [2, 0, 3, -1]]) {
+      const { label, start, end, beforeStroke } = arrows[index];
+      const from = ground(start);
+      const to = ground(end);
+      assert.equal(beforeStroke, 0, `${label}箭头尖应留在积木和底座外`);
+      assert.ok(Math.abs(from[1 - axis] - 1.5) < 0.01 && Math.abs(to[1 - axis] - 1.5) < 0.01,
+        `${label}箭头应垂直指向这一侧的中点`);
+      assert.ok(direction * (to[axis] - from[axis]) > 0 && direction * (outside - to[axis]) > 0,
+        `${label}箭头应从底座外侧向内指`);
+    }
+  };
+
+  for (const width of [816, 320]) {
+    await browser.seed(id, width);
+    const state = await until(browser, item => item.original && item.id === id, '未打开积木三视图题');
+    assert.ok(!state.overflow);
+    await assertDirections();
+  }
+
+  const topic = 'view/match-perspectives';
+  await click(browser, '#practice-link');
+  await expandPracticeType(browser, '搭配与观察', 'view');
+  await click(browser, `[href="#practice/${topic}"]`);
+  const focused = await untilPractice(browser, topic, state => state.original, '未打开三视图专项题');
+  await assertDirections();
+  const [front, left, right] = bank.getQuestion(focused.id).fields.map(field => field.expected);
+  await submit(browser, [front, right, right], true);
+  const probe = await until(browser, state => state.review?.current?.stepId === 'perspective-first-column-1',
+    '未追问左面视图的最左一列');
+  assert.deepEqual(probe.review.original, [front, right, right]);
+  await assertDirections();
+  await browser.reload();
+  await until(browser, state => state.review?.current?.stepId === 'perspective-first-column-1', '刷新后未保留观察题追问');
+  await assertDirections();
+  await submit(browser, ['1']);
+  await until(browser, state => state.walkthrough && state.review?.attempts.at(-1)?.correct[0] === false,
+    '把近排当作最左列时未显示视角讲解');
+  for (let page = 0; (await pageState(browser)).walkthrough; page++) {
+    assert.ok(page < 5, '视图讲解没有走到提示重答');
+    await click(browser, '#seat-confirm');
+  }
+  await until(browser, state => state.title === '按提示试一次', '观察题没有进入提示重答');
+  await finishReview(browser, focused.id, left);
+});
+
+test('积木三视图可从带方向的俯视图读出被遮挡的积木', {
+  timeout: 30000,
+  skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
+}, async t => {
+  const browser = await startBrowser(t);
+  const id = 'view:param-v1:match-perspectives:2-3-2-5';
+  const readPlan = () => browser.evaluate(() => {
+    const plan = document.querySelector('.exam-pile-plan');
+    if (!plan) return null;
+    const table = plan.querySelector('table');
+    const left = plan.querySelector('.exam-pile-left');
+    const right = plan.querySelector('.exam-pile-right');
+    const front = plan.querySelector('.exam-pile-front');
+    const text = node => {
+      const copy = node.cloneNode(true);
+      copy.querySelectorAll('rt, rp').forEach(note => note.remove());
+      return copy.textContent.trim();
+    };
+    const tableBounds = table.getBoundingClientRect();
+    return {
+      heights: [...table.rows].map(row => [...row.cells].map(cell => Number(cell.textContent))),
+      labels: [left, right, front].map(text),
+      caption: text(plan.querySelector('p')),
+      fits: plan.scrollWidth <= plan.clientWidth + 1 && tableBounds.width > 0 && tableBounds.right <= innerWidth,
+      directions: left.getBoundingClientRect().right <= tableBounds.left &&
+        right.getBoundingClientRect().left >= tableBounds.right && front.getBoundingClientRect().top >= tableBounds.bottom
+    };
+  });
+  const expected = {
+    heights: [[2, 1, 2], [1, 3, 1], [1, 1, 1]], labels: ['左面 →', '← 右面', '↑ 前面'],
+    caption: '从上往下看，每格数字是这摞积木的层数。', fits: true, directions: true
+  };
+  for (const width of [816, 320]) {
+    await browser.seed(id, width);
+    const state = await until(browser, item => item.original && item.id === id, '未打开照片里的三视图题');
+    assert.ok(!state.overflow);
+    assert.deepEqual(await readPlan(), expected, '图中应读出被遮住的后排左摞有两层');
+  }
+
+  await click(browser, '[data-action="request-review"]');
+  await until(browser, item => item.review?.current?.stepId === 'perspective-first-column-0', '未进入三视图提示');
+  assert.deepEqual(await readPlan(), expected);
+  await browser.reload();
+  await until(browser, item => item.review?.current?.stepId === 'perspective-first-column-0', '刷新后未恢复三视图提示');
+  assert.deepEqual(await readPlan(), expected);
+  await click(browser, '[data-action="return-from-help"]');
+  await until(browser, item => item.id === id && item.original, '未回到三视图原题');
+  await submit(browser, ['C', 'B', 'A'], true);
+  const next = await until(browser, item => item.original && item.id !== id, '按俯视图配对后未通过判分');
+  assert.deepEqual(next.currentAnswers[id], ['C', 'B', 'A']);
+
+  const variants = await browser.evaluate(() => {
+    const checks = [];
+    for (const rearLeft of [2, 3, 4]) for (const middle of [1, 2, 3]) for (const rearRight of [2, 3, 4]) {
+      for (let order = 0; order < 6; order++) {
+        const id = `view:param-v1:match-perspectives:${rearLeft}-${middle}-${rearRight}-${order}`;
+        const question = window.MathAssessmentBank.getQuestion(id);
+        const figure = window.MathAssessmentExamUI.renderPerspectives(question.diagram);
+        const rows = [...figure.querySelector('.exam-pile-plan table').rows].map(row =>
+          [...row.cells].map(cell => Number(cell.textContent)));
+        checks.push({ id, rows, profiles: [...figure.querySelectorAll('.exam-view-choice canvas')].map(canvas =>
+          [...canvas.getAttribute('aria-label').matchAll(/\d+/g)].map(match => Number(match[0]))) });
+      }
+    }
+    return checks;
+  });
+  assert.equal(variants.length, 162);
+  for (const { id, rows, profiles } of variants) {
+    const [rearLeft, middle, rearRight] = id.split(':').at(-1).split('-').map(Number);
+    assert.deepEqual(rows, [[rearLeft, 1, rearRight], [1, middle, 1], [1, 1, 1]], id);
+    const front = rows[0].map((_, column) => Math.max(...rows.map(row => row[column])));
+    const left = rows.map(row => Math.max(...row));
+    const answers = [front, left, [...left].reverse()].map(profile => {
+      const matches = profiles.flatMap((choice, index) => choice.join() === profile.join() ? ['ABC'[index]] : []);
+      assert.equal(matches.length, 1, id);
+      return matches[0];
+    });
+    assert.equal(new Set(answers).size, 3, id);
+    assert.equal(model.grade(bank.getQuestion(id), answers), 'correct', id);
+    assert.equal(model.grade(bank.getQuestion(id), [answers[2], answers[1], answers[2]]), 'wrong', id);
+  }
+});
+
+test('爬升追问的画布标注与原题是否按昼夜计时一致', {
+  timeout: 30000,
+  skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
+}, async t => {
+  const browser = await startBrowser(t, { fixture: () => {
+    const { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+      (this.canvas.drawnText ??= []).push(text);
+      return fillText.call(this, text, ...args);
+    };
+  } });
+  const prefix = 'state-tracking:param-v1:';
+  const readDiagram = () => browser.evaluate(() => {
+    const canvas = document.querySelector('.seat-scene canvas');
+    return { text: canvas.drawnText, description: canvas.getAttribute('aria-label') };
+  });
+  for (const [variant, width, daily] of [
+    ['climb-last-step:4-1-2-0', 816, false],
+    ['climb-last-step:4-1-2-1', 320, false],
+    ['climb-last-step:4-1-2-2', 320, false],
+    ['climb-and-slip:4-1-2', 320, true],
+    ['height-after-slide:4-1-2', 320, true]
+  ]) {
+    const id = prefix + variant;
+    await browser.seed(id, width);
+    await click(browser, '[data-action="request-review"]');
+    const state = await until(browser, item => item.review?.current?.stepId === 'net-change', '未进入爬升提示');
+    assert.ok(!state.overflow, id);
+    const expected = daily ? { text: ['白天 4 米', '夜里 1 米'], description: '白天向上 4 米，没到顶时夜里向下 1 米' } :
+      { text: ['上爬 4 米', '下滑 1 米'], description: '上爬 4 米，下滑 1 米' };
+    assert.deepEqual(await readDiagram(), expected, id);
+    if (variant.endsWith('-0')) {
+      await browser.reload();
+      await until(browser, item => item.review?.current?.stepId === 'net-change', '刷新后未保留爬升提示');
+      assert.deepEqual(await readDiagram(), expected, id);
+      await click(browser, '[data-action="return-from-help"]');
+      await until(browser, item => item.original && item.id === id, '回去答题后未显示竹竿原题');
+      await submit(browser, ['3'], true);
+      await until(browser, item => item.original && item.id !== id, '提交正确答案后未切换下一题');
+    }
+  }
+
+  await browser.seed(prefix + 'climb-last-step:4-1-2-3', 320);
+  await click(browser, '[data-action="request-review"]');
+  await until(browser, item => item.review?.current?.stepId === 'previous-start', '未进入求下滑量的提示');
+  const labels = await browser.evaluate(() => {
+    const flow = document.querySelector('.seat-scene .review-flow').cloneNode(true);
+    flow.querySelectorAll('rt, rp').forEach(part => part.remove());
+    return flow.textContent;
+  });
+  assert.match(labels, /第一次爬 4 米[\s\S]*下滑？[\s\S]*第二次爬 4 米/);
+});
+
 test('钟针选项从钟心画出指针，短针按分钟走过相应角度', {
   timeout: 30000,
   skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'

@@ -305,7 +305,7 @@
     'state-tracking': (q, a, b, c, d, e) => {
       if (q.form === 'bus-stops') return flow(`原有 ${a} 人`, `第一站 ↓ ${b} ↑ ${c}`, `第二站 ↓ ${e} ↑ ${d}`);
       if (q.form === 'climb-last-step' && d === 3) return flow(`第一次爬 ${a} 米`, '下滑？', `第二次爬 ${a} 米`, '到顶');
-      return { kind: 'review-climb', up: a, down: b };
+      return { kind: 'review-climb', up: a, down: b, perClimb: q.form === 'climb-last-step' };
     },
     'select-conditions': (q, a, b, c) => q.form === 'subset-total' ? table(['故事书', '画册', '连环画'], [a, b, c]) :
       bars(...[['小雨', a], ['小叶', b], ['小禾', c]].map(([name, size]) => ({ name, parts: [{ size, text: `${size} 下` }] }))),
