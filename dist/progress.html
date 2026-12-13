@@ -4,7 +4,9 @@
 <style>
 *{box-sizing:border-box}body{margin:0}main{max-width:900px;margin:auto;padding:36px 20px}h1{font-size:30px;margin:0 0 12px}h2{font-size:21px;margin:0}p{color:var(--muted)}.toolbar,.row{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.toolbar{margin:24px 0}.card{padding:24px;margin:18px 0;border:1px solid var(--line)}.version{border-top:1px solid var(--line);padding:16px 0;display:flex;gap:12px;justify-content:space-between;align-items:center}.version p{margin:4px 0;font-size:13px;overflow-wrap:anywhere}.version div{min-width:0}.secondary{padding:9px 15px;cursor:pointer}.danger{cursor:pointer}.note{font-size:13px;line-height:1.8}.status{min-height:30px;color:var(--green)}.error{color:var(--project-danger)}iframe{display:none}dialog{padding:28px}dialog h2{margin-top:0}dialog .row{justify-content:flex-end}.empty{font-size:14px}button:disabled{opacity:.5}#records[aria-busy=true]{opacity:.65}a{color:var(--green)}
 </style></head>
-<body><nav class="project-nav" aria-label="项目导航"><a href="index.html">← 返回练习书架</a><span>进度管理</span></nav><main>
+<body><nav class="project-nav" aria-label="项目导航"><a href="index.html">← 返回练习书架</a><span>进度管理</span></nav>
+<div class="project-version">版本 <code data-page-version>本地预览</code></div>
+<main>
 <h1>进度管理</h1>
 <p class="note">管理当前浏览器的练习进度，包含保留的旧版记录。清理前请关闭练习页；清理不可撤销。</p>
 <div class="toolbar"><button class="secondary" id="refresh" type="button">刷新记录</button><button class="danger" id="clear-all" type="button" disabled>清理全部练习进度…</button></div>

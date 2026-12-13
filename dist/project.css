@@ -4,6 +4,7 @@ body{background:var(--project-bg);color:var(--project-ink);font-family:var(--pro
 /* 防止拖动时误选页面文字，输入框仍可选中文字进行编辑。 */
 body{-webkit-user-select:none;user-select:none}
 input,textarea{-webkit-user-select:text;user-select:text}
+.project-version{padding:4px max(20px,calc((100% - 1120px)/2)) 0;text-align:end;color:var(--project-primary);font-size:12px;line-height:1.5;-webkit-user-select:text;user-select:text}
 
 @media(max-width:520px){.project-header-actions{gap:10px}.project-nav{font-size:13px}.project-header-actions a{font-size:13px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}

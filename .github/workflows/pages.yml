@@ -7,6 +7,7 @@ on:
       - 'dist/**'
       - 'tests/**'
       - 'tools/lint-pinyin.cjs'
+      - 'tools/stamp-page-version.cjs'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -73,11 +74,17 @@ jobs:
           node --test tests/assessment-browser.test.cjs
       - name: Configure Pages
         uses: actions/configure-pages@v6
+      - name: Stamp page versions
+        run: |
+          site="$RUNNER_TEMP/pages-site"
+          mkdir -p "$site"
+          cp -a dist/. "$site/"
+          node tools/stamp-page-version.cjs "$site" "$GITHUB_SHA"
       - name: Upload website
         uses: actions/upload-pages-artifact@v5
         with:
           name: ${{ format('github-pages-{0}', github.run_attempt) }}
-          path: dist
+          path: ${{ runner.temp }}/pages-site
 
   deploy:
     needs: build
