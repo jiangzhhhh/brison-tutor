@@ -15,6 +15,11 @@ window.EXERCISES = [
           between(i.type, 3) && between(i.level, 3) &&
           Array.isArray(i.tries) && i.tries.every(t => between(t, 99)) &&
           Array.isArray(i.marks) && i.marks.every(k => between(k, [7, i.level+1, 0, 45][i.type])) &&
+          (i.ribbon === undefined || (i.type === 0 && i.ribbon &&
+            ['move','change','read','length','explain','check'].includes(i.ribbon.stage) &&
+            between(i.ribbon.position,6) && Array.isArray(i.ribbon.choices) &&
+            [i.ribbon.readings,i.ribbon.checks].every(a => Array.isArray(a) && a.every(v => between(v,99))) &&
+            (i.ribbon.stage !== 'check' || Number.isSafeInteger(i.ribbon.seed)))) &&
           (i.slide === undefined || between(i.slide, 50)) &&
           (i.first === undefined || between(i.first, i.level+2)) &&
           typeof i.draft === 'string' && /^\d{0,2}$/.test(i.draft);

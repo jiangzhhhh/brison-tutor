@@ -3871,24 +3871,75 @@ test('测量与图形在窄屏保留操作，四类和混合闯关均可完成',
   const browser = await startBrowser(t, { pagePath: `${math}/measure-lab.html` });
   await browser.resize(320);
   await browser.evaluate(() => {
+    document.querySelector(".practice-question-group summary").click();
     document.querySelector('[data-act=start0]').click();
-    document.querySelector('[data-act=mark1]').click();
+    if (document.querySelector('#handle, [data-act=mark1]')) throw Error('提前显示引导');
     document.querySelector('[data-act=hint]').click();
   });
   await browser.reload();
   assert.equal(await browser.evaluate(() =>
-    document.querySelector('[data-act=mark1]').getAttribute('aria-pressed')), 'true');
+    Boolean(document.querySelector('#handle'))), true);
   for (let mode = 0; mode <= 4; mode++) {
     const types = await browser.evaluate(mode => {
       const click = id => document.querySelector('[data-act=' + id + ']').click();
       const read = () => JSON.parse(localStorage.getItem('brison-tutor:progress:measure-lab:v1')).data.runs.at(-1);
+      if (mode === 4) document.querySelector('a[href="#streak"]').click();
+      else if (mode) document.querySelectorAll(".practice-question-group summary")[mode].click();
       if (mode) click('start' + mode);
       const items = read().items;
       for (const i of items) {
+        if (i.type === 0) {
+          const submit = n => {
+            const field = document.querySelector('form input');
+            field.value = n;
+            field.dispatchEvent(new Event('input', {bubbles:true}));
+            click('submit');
+          };
+          const q = measureQuestion(0,i.seed,i.level);
+          if (!i.ribbon && !i.level) {
+            submit(q.answer);
+            click('next');
+            continue;
+          }
+          if (!i.ribbon) submit(q.b);
+          for (let k=0;k<q.a;k++) click('left');
+          click('shorter');
+          click('same');
+          submit(0);
+          submit(q.answer);
+          submit(q.answer);
+          click('retest');
+          const round=read();
+          const fresh=measureQuestion(0,round.items[round.index].ribbon.seed,i.level);
+          if (fresh.answer===q.answer || fresh.a===q.a || fresh.b===q.b) throw Error('复测重复');
+          submit(fresh.answer);
+          click('next');
+          continue;
+        }
         if (i.type === 2) {
           const slider = document.querySelector('input[type=range]');
-          slider.value = 5;
-          slider.dispatchEvent(new Event('input', { bubbles: true }));
+          const {a,b} = measureQuestion(i.type, i.seed, i.level);
+          for (const c of [0, 1, Math.min(a,b), 5]) {
+            slider.value = c;
+            slider.dispatchEvent(new Event('input', { bubbles: true }));
+            const values = Array.from(document.querySelectorAll('#rods text'), t => Number(t.textContent.match(/\d+/)[0]));
+            if (values.join() !== [a,b,a-c,c,b-c,a+b-c].join()) throw Error('竹竿长度标注错误');
+          }
+        } else if (i.type === 3) {
+          const n = i.level + 3;
+          const point = k => document.querySelector('[data-point="' + k + '"]');
+          for (let a=0; a<n-1; a++) {
+            for (let b=n-1; b>a; b--) {
+              if (!point(a).classList.contains('origin')) throw Error('起点错误');
+              point(b).click();
+              if (b>a+1 && !point(b).disabled) throw Error('未锁定已连端点');
+            }
+          }
+          if (document.querySelector('.origin')) throw Error('没有结束连线');
+          click('undo');
+          if (!point(n-2).classList.contains('origin')) throw Error('撤销未恢复起点');
+          point(n-1).click();
+          if (document.querySelectorAll('.pairs li').length!==n-1) throw Error('遗漏分组');
         } else {
           click('mark0');
           click('mark1');
@@ -3917,6 +3968,7 @@ test('测量与图形不覆盖未来版本或损坏记录，写入失败有提�
     await browser.evaluate(([key, raw]) => localStorage.setItem(key, raw), [key, raw]);
     await browser.reload();
     assert.deepEqual(await browser.evaluate(key => {
+      document.querySelector('a[href="#streak"]').click();
       document.querySelector('[data-act=start4]').click();
       return [Boolean(document.querySelector('.project-storage-notice')), localStorage.getItem(key)];
     }, key), [true, raw]);
@@ -3924,6 +3976,7 @@ test('测量与图形不覆盖未来版本或损坏记录，写入失败有提�
   await browser.evaluate(key => localStorage.removeItem(key), key);
   await browser.reload();
   assert.match(await browser.evaluate(() => {
+    document.querySelector('a[href="#classified"]').click();
     Storage.prototype.setItem = () => {throw new Error('quota')};
     document.querySelector('[data-act=start1]').click();
     return document.querySelector('[role=alert]').textContent;

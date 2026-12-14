@@ -47,70 +47,283 @@
   data.active=data.runs.indexOf(r)
  }
  const independent=i=>i.tries.length===1&&!i.help
- function thumbnail(m){
-  const shapes=[
-   '<rect x="5" y="14" width="66" height="23" rx="4" fill="#f6dfaa"/>'+range(11).map(k=>`<path d="M${8+k*6} 14v${k%2?6:12}"/>`).join(''),
-   '<rect x="8" y="29" width="60" height="13" rx="3"/><rect x="17" y="16" width="42" height="13" rx="3" fill="#efbe81"/><rect x="29" y="3" width="18" height="13" rx="3"/>',
-   '<rect x="4" y="10" width="42" height="12" rx="5"/><rect x="30" y="24" width="42" height="12" rx="5" fill="#efbe81"/><path d="M30 5v36M46 5v36" stroke-dasharray="3 2"/>',
-   '<path d="M8 33H68Q38 -21 8 33M28 33Q48 0 68 33" fill="none"/>'+range(4).map(k=>`<circle cx="${8+k*20}" cy="33" r="4"/>`).join('')
-  ]
-  return m===4?'':`<svg class="mini" viewBox="0 0 76 46" aria-hidden="true" fill="#a7d6ca" stroke="#256657" stroke-width="1.7">${shapes[m]}</svg>`
- }
+ let streak=location.hash==='#streak'||(!location.hash&&data.runs[data.active]?.mode===4)
+ const labels=['在尺上量彩带','分层计算积木高度','拼接与重叠','按端点连线']
+ const expanded=new Set()
  function menu(){
-  const card=m=>{
-   const r=latest(m)
-   const status=r?(done(r)?'独立答对 '+r.items.filter(independent).length:'已完成 '+r.index):'共 '+(m===4?8:4)
-   return `<article class="card">${thumbnail(m)}<small>${status} 题</small><h2>${titles[m]}</h2>${button('start'+m,!r?'开始练习':done(r)?'再练一次':'继续练习',m===4)}</article>`
+  if(streak){
+   const round=latest(4)
+   const label=!round?'开始练习':done(round)?'再练一次':'继续练习'
+   return `<section class="card"><h2>随机闯关</h2>
+    <p data-pinyin>每轮 8 题，四类题各 2 道。答错后先订正，再进入下一题。</p>
+    <div class="actions">${button('start4',label,true)}</div></section>`
   }
-  return '<h1>测量与图形</h1><h2>分类练习</h2><div class="menu">'+range(4).map(card).join('')+'</div>'+card(4)
+  const row=m=>{
+   const round=latest(m)
+   const status=!round?'开始练习':done(round)?'再练一次':'继续练习'
+   return `<details class="practice-question-group" data-group="${m}" ${expanded.has(m)?'open':''}>
+    <summary data-pinyin>${titles[m]} · 4 道变式</summary>
+    <ul><li><button data-act="start${m}"><span data-pinyin>${labels[m]}</span>
+    <small class="practice-question-status">${round?round.index+' / 4 · ':''}${status}</small></button></li></ul></details>`
+  }
+  return '<section class="practice-question-list"><h2>题目列表</h2>'+range(4).map(row).join('')+'</section>'
  }
+ root.addEventListener('toggle',event=>{
+  const group=event.target
+  if(group.matches('details'))expanded[group.open?'add':'delete'](+group.dataset.group)
+ },true)
  const svg=body=>`<svg viewBox="0 0 336 104" aria-hidden="true" fill="#253c35" text-anchor="middle" font-size="16">${body}</svg>`
  function diagram(q,i){
   const marked=k=>i.marks.includes(k)
-  const track=(n,label,selected=marked)=>'<div class="track">'+range(n).map(k=>`<button class="secondary" data-act="mark${k}" aria-pressed="${selected(k)}">${label(k)}</button>`).join('')+'</div>'
-  if(q.type===0){
-   const base=q.a-q.offset, start=21+42*q.offset
-   return svg(`<rect x="${start}" y="8" width="${42*q.answer}" height="30" rx="4" fill="#eaad72"/><path d="M${start} 38V58M${start+42*q.answer} 38V58" stroke="#253c35" stroke-dasharray="3 2"/><rect x="4" y="48" width="328" height="54" fill="#f6dfaa"/>`+range(8).map(k=>`<path d="M${21+k*42} 48v25${k<7?'m21 -25v12':''}" stroke="#253c35"/><text x="${21+k*42}" y="94">${base+k}</text>`).join(''))+track(8,k=>base+k)+ '点两个刻度，标出彩带两端。'+(i.marks.length===2?'<p>'+range(Math.abs(i.marks[0]-i.marks[1])).map(()=> '┃─').join('')+'┃</p>':'')
-  }
   if(q.type===1)return '每块标出高度（厘米）'+q.layers.map(({h,n},k)=>`<button class="layer" data-act="mark${k}" aria-pressed="${marked(k)}" style="width:${66+k*7}%;height:${h*22}px">${('<span>'+h+'</span>').repeat(n)}</button>`).join('')+'点一层，取一次高度。<br>'+i.marks.map(k=>q.layers[k].h).join(' ＋ ')
   if(q.type===2){
-   return '<div id="rods">'+rods(q,i.slide??0)+'</div><input aria-label="重叠厘米数" type="range" min="0" max="'+Math.min(q.a,q.b)+'" value="'+(i.slide??0)+'"><br>拖动第二根竹竿，试着拼一拼。'
+   return '<small>单位：厘米</small><div id="rods">'+rods(q,i.slide??0)+'</div><input aria-label="重叠厘米数" type="range" min="0" max="'+Math.min(q.a,q.b)+'" value="'+(i.slide??0)+'"><br>拖动滑块，观察重叠段和全长。'
   }
-  const x=k=>18+300*k/(q.n-1)
-  return svg(`<path d="M18 87H318" stroke="#253c35" stroke-width="2"/>`+i.marks.map(code=>{
-   const a=x(Math.floor(code/10)),b=x(code%10)
-   return `<path d="M${a} 87 Q${(a+b)/2} ${87-(b-a)*.51} ${b} 87" fill="none" stroke="#256657" stroke-width="2"/>`
-  }).join('')+range(q.n).map(k=>`<circle cx="${x(k)}" cy="87" r="${i.first===k?10:6}"/>`).join(''))+track(q.n,k=>q.labels[k],k=>i.first===k)+'点两个端点记一条，再点同一对可取消。<br>'+i.marks.map(c=>q.labels[Math.floor(c/10)]+q.labels[c%10]).join(' · ')
+  return segments(q,i)
+ }
+ // Derive the first unfinished group, including lines saved before guided drawing.
+ function segmentGroups(q,i){
+  return range(q.n-1).map(a=>{
+   const ends=range(q.n).filter(b=>b>a&&i.marks.includes(10*a+b))
+   return {a,ends,full:ends.length===q.n-a-1}
+  })
+ }
+ function segments(q,i){
+  const groups=segmentGroups(q,i)
+  const current=groups.find(g=>!g.full)
+  const a=current?.a
+  const step=336/q.n
+  const x=k=>(k+.5)*step
+  const arc=b=>`<path d="M${x(a)} 80 Q${(x(a)+x(b))/2} ${80-(x(b)-x(a))*.49} ${x(b)} 80" stroke="#256657" stroke-width="3" fill="none"/>`
+  const points=range(q.n).map(k=>{
+   const active=k===a, linked=current?.ends.includes(k)
+   const locked=!current||k<=a||linked
+   return `<button type="button" class="point${active?' origin':''}" data-point="${k}"
+    aria-label="${q.labels[k]}${active?' 起点':linked?' 已连接':''}"
+    ${active?'aria-disabled="true"':locked?'disabled':''}><span>${q.labels[k]}${linked?' ✓':''}</span></button>`
+  }).join('')
+  const rows=groups.filter(g=>g.ends.length).map(g=>
+   `<li><b>${q.labels[g.a]} 起点</b><span>${g.ends.map(b=>q.labels[g.a]+q.labels[b]).join('、')}</span><strong>${g.ends.length} 条</strong></li>`
+  ).join('')
+  const instruction=current?`从 ${q.labels[a]} 向右拉线，也可以点右边的点。`:'都连好了，把每组的条数加起来。'
+  return `<div role="status" data-pinyin>${instruction}</div>
+   <div class="connections">
+    ${svg(`<path d="M${x(0)} 80H${x(q.n-1)}" stroke="#253c35" stroke-width="2"/>
+     ${current?current.ends.map(arc).join(''):''}
+     <line class="pull" stroke="#a76524" stroke-width="4" stroke-linecap="round" y1="80" y2="80"/>`)}
+    <div class="points">${points}</div>
+   </div>
+   ${rows?`<ul class="pairs">${rows}</ul>${button('undo','撤销上一条')}`:''}`
+ }
+ function connect(b){
+  const group=segmentGroups(q,i).find(g=>!g.full)
+  if(!group||b<=group.a||b>=q.n||group.ends.includes(b))return
+  i.marks.push(group.a*10+b)
+  delete i.first
+  save();render()
+  root.querySelector('.point:not(:disabled):not(.origin),form input:enabled')?.focus({preventScroll:true})
+ }
+ function pullLine(e){
+  const origin=e.target.closest('.origin')
+  if(!origin||!e.isPrimary||e.button!==0)return
+  const box=origin.parentNode.getBoundingClientRect()
+  const a=+origin.dataset.point
+  const line=root.querySelector('.pull')
+  const endAt=event=>Math.floor((event.clientX-box.left)*q.n/box.width)
+  const start=(a+.5)*336/q.n
+  line.setAttribute('x1',start)
+  line.setAttribute('x2',start)
+  origin.setPointerCapture(e.pointerId)
+  origin.onpointermove=event=>{
+   const pos=(event.clientX-box.left)*336/box.width
+   line.setAttribute('x2',Math.max(start,Math.min(336,pos)))
+  }
+  origin.onpointerup=event=>{
+   line.setAttribute('x2',start)
+   if(event.clientY>=box.top-48&&event.clientY<=box.bottom+12)connect(endAt(event))
+  }
+  origin.onpointercancel=()=>line.setAttribute('x2',start)
  }
  function rods({a,b},c){
-  const u=312/(a+b),left=12+(a-c)*u
-  return svg(`<rect x="12" y="6" width="${a*u}" height="30" rx="8" fill="#9dd1b6"/><rect x="${left}" y="40" width="${b*u}" height="30" rx="8" fill="#efbe81"/><rect x="${left}" y="4" width="${c*u}" height="68" stroke="#884c25" stroke-dasharray="4 3" fill="#884c251c"/><text x="${12+a*u/2}" y="27">${a}</text><text x="${left+b*u/2}" y="61">${b}</text><text x="168" y="96">重叠 ${c} 厘米</text>`)
+  const scale=312/(a+b)
+  const left=12, joint=left+(a-c)*scale, end=left+a*scale, right=joint+b*scale
+  const green='#256657', brown='#884c25', ink='#253c35'
+  function brace(x,z,y,up,label,color){
+   const mid=(x+z)/2
+   const d=Math.min(6,(z-x)/4)
+   // A collapsed interval has one endpoint. Keep its zero label visible.
+   const path=d===0?'M0 0V12':
+    `M0 0 Q0 6 ${d} 6 H${mid-x-d} Q${mid-x} 6 ${mid-x} 12
+     Q${mid-x} 6 ${mid-x+d} 6 H${z-x-d} Q${z-x} 6 ${z-x} 0`
+   return `<g fill="${color}">
+    <path transform="translate(${x} ${y}) scale(1 ${up?-1:1})" d="${path}" fill="none" stroke="${color}" stroke-width="1.6"/>
+    <text x="${mid}" y="${y+(up?-17:31)}">${label}</text></g>`
+  }
+  const total=a+b-c
+  return `<svg viewBox="0 0 336 242" role="img" text-anchor="middle" font-size="18" font-weight="600"
+    aria-label="单位厘米，第一根 ${a}，第二根 ${b}，左段 ${a-c}，重叠 ${c}，右段 ${b-c}，全长 ${total}">
+    ${brace(left,end,39,true,'第一根 '+a,green)}
+    <rect x="${left}" y="43" width="${a*scale}" height="23" rx="5" fill="#9dd1b6"/>
+    <rect x="${joint}" y="70" width="${b*scale}" height="23" rx="5" fill="#efbe81"/>
+    <rect x="${joint}" y="41" width="${c*scale}" height="54" fill="#884c2526" stroke="${brown}" stroke-dasharray="4 3"/>
+    ${brace(joint,right,97,false,'第二根 '+b,brown)}
+    <path d="M${left} 66V144 M${joint} 95V144 M${end} 95V144 M${right} 93V144" stroke="#687970" stroke-dasharray="3 4" opacity=".55"/>
+    ${brace(left,joint,145,false,a-c,green)}
+    ${brace(joint,end,145,false,c,brown)}
+    ${brace(end,right,145,false,b-c,green)}
+    ${brace(left,right,190,false,'全长 '+total+' 厘米',ink)}
+   </svg>`
+ }
+ function ruler(task,position,movable,showOriginal){
+  const n=Math.max(7,task.b), step=300/n
+  const x=k=>18+step*k
+  const width=step*task.answer
+  const ticks=range(n+1).map(k=>`<path d="M${x(k)} 48v23${k<n?'m'+step/2+' -23v10':''}" stroke="#253c35"/>
+   <text x="${x(k)}" y="94">${k}</text>`).join('')
+  return svg(`<rect x="4" y="48" width="328" height="54" fill="#f6dfaa"/>${ticks}
+   ${showOriginal?`<rect x="${x(task.a)}" y="4" width="${width}" height="38" rx="5" fill="none" stroke="#95602d" stroke-dasharray="4 3"/>`:''}
+   <g id="strip" transform="translate(${x(position)} 0)">
+    <rect y="7" width="${width}" height="32" rx="5" fill="#eaad72"/>
+    <path d="M0 39V49M${width} 39V49" stroke="#253c35" stroke-dasharray="3 2"/>
+    ${movable?`<rect id="handle" width="${width}" height="47" fill="transparent" style="touch-action:none;cursor:grab"/>`:''}
+   </g>`)
+ }
+ function guide(){
+  i.draft=''
+  i.ribbon={stage:'move',position:q.a,choices:[],readings:[],checks:[]}
+ }
+ function newExample(){
+  // Vary both the origin and the length, without changing the original score.
+  let seed=i.seed, task
+  do{
+   task=measureQuestion(0,++seed,i.level)
+  }while(task.a===q.a||task.b===q.b||task.answer===q.answer)
+  MathPracticeConstraints.assertQuestions([task])
+  i.ribbon.seed=seed
+  i.ribbon.stage='check'
+  i.draft=''
+ }
+ function ribbonPage(){
+  const g=i.ribbon
+  const stage=g?.stage||'initial'
+  const check=stage==='check'
+  const task=check?measureQuestion(0,g.seed,i.level):q
+  const aligned=['change','read','length','explain'].includes(stage)
+  const moving=stage==='move'
+  const position=moving?g.position:aligned?0:task.a
+  const complete=check?g.checks.at(-1)===task.answer:stage==='initial'&&i.tries.at(-1)===task.answer
+  const prompt={
+   move:'拖动彩带，让左端对准刻度 0。',
+   change:'彩带平移后，长度变了吗？',
+   read:'现在彩带的右端对准哪个刻度？',
+   length:'原来的彩带长多少厘米？',
+   explain:'平移前后，彩带一样长。',
+   check:'换一条彩带，它长多少厘米？'
+  }[stage]||task.prompt
+  let message='',controls=''
+  const next=button('next',r.index+1===r.items.length?'查看结果':'下一题',true)
+  if(complete){
+   message='答对了。'+task.explanation
+   controls=next
+  }else if(moving){
+   if(i.tries.length)message=i.tries.at(-1)===q.b?'你填的是右端刻度。试着把彩带移到左边。':'再量一次，尺子保持不动。'
+   controls=button('left','向左移一格')+button('right','向右移一格')
+  }else if(stage==='change'){
+   if(g.choices.length)message='虚线是原来的位置。彩带只换了位置，有拉长或剪短吗？'
+   controls=button('shorter','变短了')+button('same','没变')+button('longer','变长了')
+  }else if(stage==='explain'){
+   message=q.explanation
+   controls=button('retest','换题复测',true)
+  }else{
+   if(stage==='read'&&g.readings.length)message='沿着右端的虚线向下看。'
+   if(stage==='length'&&i.tries.length>1)message='左端对准 0 后，右端的刻度就是长度。'
+   if(check&&g.checks.length)message=g.checks.length===1?'再检查一下两个端点。':task.explanation
+   controls=`<form><label class="pattern-inputs">${stage==='read'?'刻度':'答'}
+    <input type="text" data-integer-input aria-label="答案" maxlength="2" inputmode="numeric" required value="${i.draft}"> ${stage==='read'?'':'厘米'}</label>
+    <div class="actions">${button('submit','提交答案',true)}</div></form>`
+   if(stage==='initial')controls+='<p>'+button('hint','提示')+' <small>使用提示后不计独立答对</small></p>'
+  }
+  return `<p class="pattern-prompt" data-pinyin>${prompt}</p>
+   <figure>${ruler(task,position,moving,aligned||moving)}${aligned?'原来的位置用虚线标出':''}</figure>
+   ${message?`<aside role="status" data-pinyin>${message}</aside>`:''}
+   <div class="ribbon-controls">${controls}</div>`
+ }
+ function moveTo(position){
+  const g=i.ribbon
+  g.position=Math.max(0,Math.min(q.a,Math.round(position)))
+  if(!g.position)g.stage='change'
+  save();render()
+ }
+ root.onpointerdown=e=>{
+  if(e.target.closest(".origin"))return pullLine(e)
+  if(e.target.id!=='handle'||!e.isPrimary)return
+  const handle=e.target,strip=handle.parentNode
+  const step=300/Math.max(7,q.b)
+  const scale=handle.ownerSVGElement.getScreenCTM().a
+  const initial=i.ribbon.position
+  const at=event=>Math.max(0,Math.min(q.a,initial+(event.clientX-e.clientX)/scale/step))
+  handle.setPointerCapture(e.pointerId)
+  handle.onpointermove=event=>strip.setAttribute('transform',`translate(${18+step*at(event)} 0)`)
+  handle.onpointerup=event=>moveTo(at(event))
+  handle.onpointercancel=()=>moveTo(initial)
  }
  let r,i,q
  function page(){
   r=data.runs[data.active]
   if(!r)return menu()
-  const back=button('back','返回分类')
-  if(done(r))return `<article class="card"><h1>${titles[r.mode]} · 已完成</h1>独立答对 ${r.items.filter(independent).length} / ${r.index}${r.items.map(t=>'<p>'+titles[t.type]+' · '+(independent(t)?'独立答对':t.tries.length>1?'订正后答对':'提示后答对')+'</p>').join('')}<div class="row">${back}${button('start'+r.mode,'再练一次')}</div></article>`
+  const back=button('back',streak?'返回闯关':'返回题目列表')
+  if(done(r))return `<article class="card"><h2>${titles[r.mode]} · 已完成</h2>独立答对 ${r.items.filter(independent).length} / ${r.index}${r.items.map(t=>'<p>'+titles[t.type]+' · '+(independent(t)?'独立答对':t.tries.length>1?'订正后答对':'提示后答对')+(t.ribbon?.checks.length?(t.ribbon.checks.length===1?' · 复测一次答对':' · 复测订正'):'')+'</p>').join('')}<div class="actions">${back}${button('start'+r.mode,'再练一次')}</div></article>`
   i=r.items[r.index]
   q=measureQuestion(i.type,i.seed,i.level)
+  const header= `<div class="back-list">${back}</div><article class="card">
+  <div class="question-meta"><span class="meta">${titles[r.mode]} · 第 ${r.index+1} / ${r.items.length} 题</span></div>
+  <h2 class="question-title" data-pinyin>${labels[i.type]}</h2>
+`
+  if(i.type===0){
+   if(!i.ribbon&&i.tries.at(-1)!==q.answer&&(i.help||i.tries.length))guide()
+   return header+ribbonPage()+'</article>'
+  }
   const ok=i.tries.at(-1)===q.answer
   const last=i.tries.at(-1)
   let hint=q.hint
-  if(i.type===0&&last===q.b)hint='你填的是右端刻度。彩带从刻度几开始？'
+
   if(i.type===1&&last===q.layers.reduce((sum,l)=>sum+l.h*l.n,0))hint='同一层并排放两块，塔会变高吗？点一下这一层。'
   if(i.type===2&&last===q.a+q.b+q.c)hint='试着把两根竹竿叠在一起。重叠越多，全长越短还是越长？'
   if(i.type===3&&last===q.n-1)hint='除了相邻的点，试着连第一个点和第三个点。'
   const feedback=ok?'答对了。'+q.explanation:i.tries.length?'上次填了 '+i.tries.at(-1)+'，再试一次。'+(i.tries.length>1?q.explanation:hint):i.help?q.hint:''
-  return `<div class="row">${back}<b>${titles[r.mode]} · ${r.index+1} / ${r.items.length}</b></div><progress value="${r.index+Number(ok)}" max="${r.items.length}"></progress><article class="card"><h2 data-pinyin>${q.prompt}</h2><figure>${diagram(q,i)}</figure>
-  <form class="row"><label>答 <input type="text" data-integer-input aria-label="答案" maxlength="2" inputmode="numeric" required value="${i.draft}" ${ok?'disabled':''}> ${q.unit}</label>
-  ${ok?'':button('submit','提交答案',true)}</form>
+  return header+`
+  <p class="pattern-prompt" data-pinyin>${q.prompt}</p><figure>${diagram(q,i)}</figure>
+  <form><label class="pattern-inputs">答 <input type="text" data-integer-input aria-label="答案" maxlength="2" inputmode="numeric" required value="${i.draft}" ${ok?'disabled':''}> ${q.unit}</label>
+  ${ok?'':'<div class="actions">'+button('submit','提交答案',true)+'</div>'}</form>
   ${feedback?'<aside role="status" data-pinyin>'+feedback+'</aside>':''}
   ${ok?button('next',r.index+1===r.items.length?'查看结果':'下一题',true):!feedback?'<p>'+button('hint','提示')+' <small>使用提示后不计独立答对</small></p>':''}</article>`
  }
  function render(){
   root.innerHTML=page()
+  const current=streak?'#streak':'#classified'
+  for(const a of document.querySelectorAll('.practice-modes a')){
+   if(a.hash===current)a.setAttribute('aria-current','page')
+   else a.removeAttribute('aria-current')
+  }
+  const rounds=streak?[latest(4)]:range(4).map(latest)
+  document.querySelector('#overall').textContent='已完成 '+rounds.reduce((sum,t)=>sum+(t?.index||0),0)+' / '+(streak?8:16)+' 题'
   PinyinAid.annotate(root)
+ }
+ function switchMode(random){
+  streak=random
+  data.active=-1
+  save()
+  render()
+ }
+ document.querySelector('.practice-modes').onclick=e=>{
+  const a=e.target.closest('a')
+  if(!a||e.ctrlKey||e.metaKey||e.shiftKey)return
+  e.preventDefault()
+  history.replaceState(null,'',a.hash)
+  switchMode(a.hash==='#streak')
+ }
+ if(data.runs[data.active]){
+  if((data.runs[data.active].mode===4)!==streak)data.active=-1
  }
  root.oninput=e=>{
   if(e.target.type==='range'){
@@ -122,35 +335,56 @@
  root.onsubmit=e=>{
   e.preventDefault()
   if(!i.draft)return
-  i.tries.push(+i.draft)
+  const stage=i.ribbon?.stage
+  if(stage==='read'){
+   i.ribbon.readings.push(+i.draft)
+   if(+i.draft===q.answer)i.ribbon.stage='length'
+   i.draft=''
+  }else if(stage==='check'){
+   i.ribbon.checks.push(+i.draft)
+   i.draft=''
+  }else{
+   i.tries.push(+i.draft)
+   if(i.type===0){
+    if(stage==='length'&&+i.draft===q.answer)i.ribbon.stage='explain'
+    if(!stage&&+i.draft!==q.answer)guide()
+   }
+  }
   if(+i.draft!==q.answer)i.draft=''
   save();render()
+  if(i.ribbon?.stage==='explain'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+   const start=q.a*300/Math.max(7,q.b)
+   root.querySelector('#strip').animate([
+    {transform:'translateX('+(18+start)+'px)'},{transform:'translateX(18px)'}
+   ],{duration:1100,easing:'ease-in-out'})
+   root.querySelector('aside').animate([{opacity:0},{opacity:1}],{delay:850,duration:300,fill:'backwards'})
+  }
   root.querySelector('[data-act=next],input[data-integer-input]:enabled')?.focus()
  }
  root.onclick=e=>{
+  const point=e.target.closest('.point')
+  if(point)return connect(+point.dataset.point)
   const act=e.target.closest('button')?.dataset.act
   if(!act||act==='submit')return
   e.preventDefault()
   if(act.startsWith('start'))start(+act.slice(5))
   if(act==='back')data.active=-1
-  if(act==='hint')i.help=true
+  if(act==='hint'){
+   i.help=true
+   if(i.type===0)guide()
+  }
+  if(act==='left'||act==='right')return moveTo(i.ribbon.position+(act==='left'?-1:1))
+  if(['shorter','same','longer'].includes(act)){
+   i.ribbon.choices.push(act)
+   if(act==='same')i.ribbon.stage='read'
+  }
+  if(act==='retest')newExample()
   if(act==='next')r.index++
+  if(act==='undo')i.marks.pop()
   if(act.startsWith('mark')){
-   let k=+act.slice(4)
-   if(i.type===3){
-    if(i.first==null){i.first=k;k=null}
-    else{
-     k=i.first===k?null:10*Math.min(i.first,k)+Math.max(i.first,k)
-     delete i.first
-    }
-   }
-   if(k!==null){
-    if(i.marks.includes(k))i.marks=i.marks.filter(v=>v!==k)
-    else{
-     if(i.type===0&&i.marks.length===2)i.marks=[]
-     i.marks.push(k)
-    }
-   }
+   const k=+act.slice(4)
+   if(i.marks.includes(k))i.marks=i.marks.filter(v=>v!==k)
+   else i.marks.push(k)
   }
   save();render()
   root.querySelector('[data-act="'+act+'"]')?.focus({preventScroll:true})

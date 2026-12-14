@@ -48,11 +48,6 @@
     app.innerHTML = `<section class="review-library">
       <input type="search" aria-label="搜索题型或问法" placeholder="搜索题型或问法">
       <p role="status"></p>
-      <div class="review-featured">${Object.keys(fixed).filter(key=>!key.endsWith('wrong-operator')).map(key => {
-        const entry = catalog.find(item => item.key === key);
-        const title = aliases[entry.variant.form];
-        return `<a class="secondary" href="${url(sample(entry))}">${title}</a>`;
-      }).join('')}</div>
       ${[...groups].map(([group,types]) => `<section><h2>${escape(group)}</h2>
         ${[...types].map(([type,items]) => `<details><summary>${escape(type.title)} · ${items.length}</summary>
           <div>${items.map(link).join('')}</div></details>`).join('')}</section>`).join('')}</section>`;
@@ -60,7 +55,6 @@
     function filter() {
       const term = input.value.trim();
       let count = 0;
-      app.querySelector('.review-featured').hidden = Boolean(term);
       for (const group of app.querySelectorAll('.review-library > section')) {
         let visible = false;
         for (const list of group.querySelectorAll('details')) {
