@@ -3867,7 +3867,7 @@ test('切换图解保留目录各分支开合和滚动位置', async t => {
   assert.deepEqual(await snapshot(), before);
 });
 
-test('测量与图形在窄屏保留操作，四类和混合闯关均可完成', async t => {
+test('测量与图形在窄屏保留操作，五类和混合闯关均可完成', async t => {
   const browser = await startBrowser(t, { pagePath: `${math}/measure-lab.html` });
   await browser.resize(320);
   await browser.evaluate(() => {
@@ -3879,12 +3879,12 @@ test('测量与图形在窄屏保留操作，四类和混合闯关均可完成',
   await browser.reload();
   assert.equal(await browser.evaluate(() =>
     Boolean(document.querySelector('#handle'))), true);
-  for (let mode = 0; mode <= 4; mode++) {
+  for (const mode of [0,1,5,2,3,4]) {
     const types = await browser.evaluate(mode => {
       const click = id => document.querySelector('[data-act=' + id + ']').click();
       const read = () => JSON.parse(localStorage.getItem('brison-tutor:progress:measure-lab:v1')).data.runs.at(-1);
       if (mode === 4) document.querySelector('a[href="#streak"]').click();
-      else if (mode) document.querySelectorAll(".practice-question-group summary")[mode].click();
+      else if (mode) document.querySelector(`[data-group="${mode}"] summary`).click();
       if (mode) click('start' + mode);
       const items = read().items;
       for (const i of items) {
@@ -3948,8 +3948,14 @@ test('测量与图形在窄屏保留操作，四类和混合闯关均可完成',
           point(n-1).click();
           if (document.querySelectorAll('.pairs li').length!==n-1) throw Error('遗漏分组');
         } else {
-          click('mark0');
-          click('mark1');
+          const tower=document.querySelector('.tower');
+          if(tower.classList.contains('mono') !== (i.type===5)) throw Error('配色不符');
+          if(tower.querySelectorAll('.piece-key svg').length!==4) throw Error('缺少高度图例');
+          for(const k of [0,1]){
+            const layer=tower=>tower.querySelector('[data-act=mark'+k+']');
+            layer(document).querySelector('polygon,path').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+            if(layer(document).getAttribute('aria-pressed')!=='true')throw Error('无法选择积木');
+          }
         }
         for (const value of [0, measureQuestion(i.type, i.seed, i.level).answer]) {
           const field = document.querySelector('form input');
@@ -3964,7 +3970,7 @@ test('测量与图形在窄屏保留操作，四类和混合闯关均可完成',
       click('back');
       return items.map(i => i.type).sort();
     }, mode);
-    assert.deepEqual(types, mode === 4 ? [0,0,1,1,2,2,3,3] : Array(4).fill(mode));
+    assert.deepEqual(types, mode === 4 ? [0,0,1,1,2,2,3,3,5,5] : Array(4).fill(mode));
   }
 });
 
@@ -3988,4 +3994,37 @@ test('测量与图形不覆盖未来版本或损坏记录，写入失败有提�
     document.querySelector('[data-act=start1]').click();
     return document.querySelector('[role=alert]').textContent;
   }), /无法读写进度/);
+});
+
+test('测量与图形保留旧闯关草稿，立体彩色与黑白进度各自恢复', async t => {
+  const browser = await startBrowser(t, {pagePath: `${math}/measure-lab.html`});
+  const key = 'brison-tutor:progress:measure-lab:v1';
+  const original = await browser.evaluate(key => {
+    const items = [1,2,0,3,0,1,2,3].map(type => ({seed:17,type,level:1,marks:[],draft:'',tries:[]}));
+    items[0].draft='7';
+    const raw=JSON.stringify({exerciseId:'measure-lab',schemaVersion:1,bankVersion:'1',
+      data:{active:0,runs:[{mode:4,items,index:0}]}});
+    localStorage.setItem(key,raw);
+    return raw;
+  }, key);
+  await browser.reload();
+  assert.deepEqual(await browser.evaluate(key => [
+    localStorage.getItem(key+':backup:1'),document.querySelector('form input').value,
+    document.querySelectorAll('.layer').length
+  ], key), [original,'7',3]);
+  await browser.evaluate(() => {
+    for (const type of [1,5]) {
+      document.querySelector('a[href="#classified"]').click();
+      document.querySelector('[data-act=start'+type+']').click();
+      document.querySelector('[data-act=mark'+(type===1?0:1)+']').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+    }
+  });
+  await browser.reload();
+  assert.deepEqual(await browser.evaluate(() => {
+    const selected=()=>document.querySelector('.tower-view [aria-pressed=true]').dataset.act;
+    const bw=selected();
+    document.querySelector('[data-act=back]').click();
+    document.querySelector('[data-act=start1]').click();
+    return [bw,selected()];
+  }),['mark1','mark0']);
 });

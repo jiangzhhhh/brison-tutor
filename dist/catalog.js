@@ -8,13 +8,13 @@ window.EXERCISES = [
     path: 'exercises/grade-2/semester-1/math/measure-lab.html',
     storage: {
       currentKey: 'brison-tutor:progress:measure-lab:v1', schemaVersion: 1,
-      bankVersion: '1', legacyPrefixes: ['brison-tutor:progress:measure-lab:'],
+      bankVersion: '2', legacyPrefixes: ['brison-tutor:progress:measure-lab:'],
       validate(record) {
         const between = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
         const validItem = i => i && Number.isSafeInteger(i.seed) && i.seed > 0 &&
-          between(i.type, 3) && between(i.level, 3) &&
+          (between(i.type, 3) || i.type === 5) && between(i.level, 3) &&
           Array.isArray(i.tries) && i.tries.every(t => between(t, 99)) &&
-          Array.isArray(i.marks) && i.marks.every(k => between(k, [7, i.level+1, 0, 45][i.type])) &&
+          Array.isArray(i.marks) && i.marks.every(k => between(k, [7, i.level+1, 0, 45, 0, i.level+1][i.type])) &&
           (i.ribbon === undefined || (i.type === 0 && i.ribbon &&
             ['move','change','read','length','explain','check'].includes(i.ribbon.stage) &&
             between(i.ribbon.position,6) && Array.isArray(i.ribbon.choices) &&
@@ -26,8 +26,8 @@ window.EXERCISES = [
         const data = record.data;
         return record.exerciseId === 'measure-lab' && Array.isArray(data?.runs) &&
           (data.active === -1 || between(data.active, data.runs.length-1)) &&
-          data.runs.every(r => r && between(r.mode, 4) && Array.isArray(r.items) &&
-            r.items.length === (r.mode === 4 ? 8 : 4) &&
+          data.runs.every(r => r && between(r.mode, 5) && Array.isArray(r.items) &&
+            r.items.length === (r.mode === 4 ? (r.legacy || record.bankVersion === "1" ? 8 : 10) : 4) &&
             between(r.index, r.items.length) && r.items.every(validItem));
       }
     }

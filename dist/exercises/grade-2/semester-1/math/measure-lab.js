@@ -4,16 +4,33 @@
  const exercise=EXERCISES.find(e=>e.id===bridge.exerciseId)
  const {currentKey:key,schemaVersion,bankVersion}=exercise.storage
  const root=document.querySelector('#lab')
- const titles=['彩带测量','积木高度','竹竿拼接','数线段','随机闯关']
+ // Mode 4 remains reserved for mixed rounds.
+ const categories=[0,1,5,2,3]
+ const titles=['彩带测量','积木高度 · 彩色','竹竿拼接','数线段','随机闯关','积木高度 · 黑白']
  const range=n=>Array.from({length:n},(_,i)=>i)
  const button=(action,text,primary=false)=>`<button class="${primary?'primary':'secondary'}" data-act="${action}">${text}</button>`
  let data={runs:[],active:-1},raw=null
  function warn(){
+  document.querySelector("#warning").classList.add("project-storage-notice")
   bridge.invalidated=true
   document.querySelector('#warning').textContent='无法读写进度，请检查浏览器存储并刷新。'
  }
  try{
-  if(!bridge.invalidated&&(raw=localStorage.getItem(key))!==null)data=JSON.parse(raw).data
+  if(!bridge.invalidated&&(raw=localStorage.getItem(key))!==null){
+   const record=JSON.parse(raw)
+   if(record.schemaVersion!==schemaVersion||!exercise.storage.validate(record))throw Error()
+   if(record.bankVersion==='1'){
+    const backup=key+':backup:1'
+    if(localStorage.getItem(backup)===null)localStorage.setItem(backup,raw)
+    if(localStorage.getItem(backup)!==raw)throw Error()
+    for(const run of record.data.runs)run.legacy=true
+    record.bankVersion=bankVersion
+    if(!exercise.storage.validate(record))throw Error()
+    data=record.data
+    save()
+   }else if(record.bankVersion===bankVersion)data=record.data
+   else throw Error()
+  }
  }catch{warn()}
  function save(){
   if(bridge.invalidated)return
@@ -24,14 +41,15 @@
    raw=next
   }catch{warn()}
  }
- const latest=m=>data.runs.findLast(r=>r.mode===m)
+ const latest=m=>data.runs.findLast(r=>r.mode===m&&!(m===1&&r.legacy))
+ const unfinishedTower=()=>data.runs.findLast(r=>r.mode===1&&r.legacy&&!done(r))
  const done=r=>r.index===r.items.length
  function start(mode){
   let r=latest(mode)
   if(!r||done(r)){
    const items=[]
    for(let level=0;level<4;level+=mode===4?2:1){
-    const types=mode===4?[0,1,2,3]:[mode]
+    const types=mode===4?[...categories]:[mode]
     while(types.length){
      const type=types.splice(Math.floor(Math.random()*types.length),1)[0]
      const seed=1+Math.floor(Math.random()*1e9)
@@ -48,14 +66,14 @@
  }
  const independent=i=>i.tries.length===1&&!i.help
  let streak=location.hash==='#streak'||(!location.hash&&data.runs[data.active]?.mode===4)
- const labels=['在尺上量彩带','分层计算积木高度','拼接与重叠','按端点连线']
+ const labels=['在尺上量彩带','分层计算积木高度 · 彩色','拼接与重叠','按端点连线','','分层计算积木高度 · 黑白']
  const expanded=new Set()
  function menu(){
   if(streak){
    const round=latest(4)
    const label=!round?'开始练习':done(round)?'再练一次':'继续练习'
    return `<section class="card"><h2>随机闯关</h2>
-    <p data-pinyin>每轮 8 题，四类题各 2 道。答错后先订正，再进入下一题。</p>
+    <p data-pinyin>${round?.legacy&&!done(round)?'本轮 8 题，四类题各 2 道。':'每轮 10 题，五类题各 2 道。'}答错后先订正，再进入下一题。</p>
     <div class="actions">${button('start4',label,true)}</div></section>`
   }
   const row=m=>{
@@ -66,7 +84,8 @@
     <ul><li><button data-act="start${m}"><span data-pinyin>${labels[m]}</span>
     <small class="practice-question-status">${round?round.index+' / 4 · ':''}${status}</small></button></li></ul></details>`
   }
-  return '<section class="practice-question-list"><h2>题目列表</h2>'+range(4).map(row).join('')+'</section>'
+  return '<section class="practice-question-list"><h2>题目列表</h2>'+categories.map(row).join('')+
+    (unfinishedTower()?button('resumeTower','继续未完成的平面积木题'):'')+'</section>'
  }
  root.addEventListener('toggle',event=>{
   const group=event.target
@@ -75,6 +94,7 @@
  const svg=body=>`<svg viewBox="0 0 336 104" aria-hidden="true" fill="#253c35" text-anchor="middle" font-size="16">${body}</svg>`
  function diagram(q,i){
   const marked=k=>i.marks.includes(k)
+  if(q.pieces)return towerDiagram(q,i)
   if(q.type===1)return '每块标出高度（厘米）'+q.layers.map(({h,n},k)=>`<button class="layer" data-act="mark${k}" aria-pressed="${marked(k)}" style="width:${66+k*7}%;height:${h*22}px">${('<span>'+h+'</span>').repeat(n)}</button>`).join('')+'点一层，取一次高度。<br>'+i.marks.map(k=>q.layers[k].h).join(' ＋ ')
   if(q.type===2){
    return '<small>单位：厘米</small><div id="rods">'+rods(q,i.slide??0)+'</div><input aria-label="重叠厘米数" type="range" min="0" max="'+Math.min(q.a,q.b)+'" value="'+(i.slide??0)+'"><br>拖动滑块，观察重叠段和全长。'
@@ -277,12 +297,12 @@
   r=data.runs[data.active]
   if(!r)return menu()
   const back=button('back',streak?'返回闯关':'返回题目列表')
-  if(done(r))return `<article class="card"><h2>${titles[r.mode]} · 已完成</h2>独立答对 ${r.items.filter(independent).length} / ${r.index}${r.items.map(t=>'<p>'+titles[t.type]+' · '+(independent(t)?'独立答对':t.tries.length>1?'订正后答对':'提示后答对')+(t.ribbon?.checks.length?(t.ribbon.checks.length===1?' · 复测一次答对':' · 复测订正'):'')+'</p>').join('')}<div class="actions">${back}${button('start'+r.mode,'再练一次')}</div></article>`
+  if(done(r))return `<article class="card"><h2>${r.legacy&&r.mode===1?'积木高度':titles[r.mode]} · 已完成</h2>独立答对 ${r.items.filter(independent).length} / ${r.index}${r.items.map(t=>'<p>'+(r.legacy&&t.type===1?'积木高度':titles[t.type])+' · '+(independent(t)?'独立答对':t.tries.length>1?'订正后答对':'提示后答对')+(t.ribbon?.checks.length?(t.ribbon.checks.length===1?' · 复测一次答对':' · 复测订正'):'')+'</p>').join('')}<div class="actions">${back}${button('start'+r.mode,'再练一次')}</div></article>`
   i=r.items[r.index]
-  q=measureQuestion(i.type,i.seed,i.level)
+  q=measureQuestion(i.type,i.seed,i.level,r.legacy)
   const header= `<div class="back-list">${back}</div><article class="card">
-  <div class="question-meta"><span class="meta">${titles[r.mode]} · 第 ${r.index+1} / ${r.items.length} 题</span></div>
-  <h2 class="question-title" data-pinyin>${labels[i.type]}</h2>
+  <div class="question-meta"><span class="meta">${r.legacy&&r.mode===1?'积木高度':titles[r.mode]} · 第 ${r.index+1} / ${r.items.length} 题</span></div>
+  <h2 class="question-title" data-pinyin>${r.legacy&&i.type===1?'分层计算积木高度':labels[i.type]}</h2>
 `
   if(i.type===0){
    if(!i.ribbon&&i.tries.at(-1)!==q.answer&&(i.help||i.tries.length))guide()
@@ -292,7 +312,7 @@
   const last=i.tries.at(-1)
   let hint=q.hint
 
-  if(i.type===1&&last===q.layers.reduce((sum,l)=>sum+l.h*l.n,0))hint='同一层并排放两块，塔会变高吗？点一下这一层。'
+  if(q.layers&&last===q.layers.reduce((sum,l)=>sum+l.h*l.n,0))hint='同一层并排放两块，塔会变高吗？点一下这一层。'
   if(i.type===2&&last===q.a+q.b+q.c)hint='试着把两根竹竿叠在一起。重叠越多，全长越短还是越长？'
   if(i.type===3&&last===q.n-1)hint='除了相邻的点，试着连第一个点和第三个点。'
   const feedback=ok?'答对了。'+q.explanation:i.tries.length?'上次填了 '+i.tries.at(-1)+'，再试一次。'+(i.tries.length>1?q.explanation:hint):i.help?q.hint:''
@@ -310,8 +330,8 @@
    if(a.hash===current)a.setAttribute('aria-current','page')
    else a.removeAttribute('aria-current')
   }
-  const rounds=streak?[latest(4)]:range(4).map(latest)
-  document.querySelector('#overall').textContent='已完成 '+rounds.reduce((sum,t)=>sum+(t?.index||0),0)+' / '+(streak?8:16)+' 题'
+  const rounds=streak?[latest(4)]:categories.map(latest)
+  document.querySelector('#overall').textContent='已完成 '+rounds.reduce((sum,t)=>sum+(t?.index||0),0)+' / '+(streak?(latest(4)?.items.length??10):20)+' 题'
   PinyinAid.annotate(root)
  }
  function switchMode(random){
@@ -366,13 +386,20 @@
   }
   root.querySelector('[data-act=next],input[data-integer-input]:enabled')?.focus()
  }
+ root.onkeydown=e=>{
+  if(e.target.matches('.tower-view [data-act]')&&['Enter',' '].includes(e.key)){
+   e.preventDefault()
+   if(!e.repeat)e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))
+  }
+ }
  root.onclick=e=>{
   const point=e.target.closest('.point')
   if(point)return connect(+point.dataset.point)
-  const act=e.target.closest('button')?.dataset.act
+  const act=e.target.closest('[data-act]')?.dataset.act
   if(!act||act==='submit')return
   e.preventDefault()
   if(act.startsWith('start'))start(+act.slice(5))
+  if(act==='resumeTower')data.active=data.runs.indexOf(unfinishedTower())
   if(act==='back')data.active=-1
   if(act==='hint'){
    i.help=true

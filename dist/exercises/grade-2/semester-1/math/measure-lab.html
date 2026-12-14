@@ -35,17 +35,26 @@ input[type=range]{width:90%;accent-color:var(--project-primary);height:44px}
 aside{padding:12px;background:var(--project-soft);border-radius:12px;margin:12px 0}
 .ribbon-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.ribbon-controls form{width:100%}
 figure:has(#handle),figure:has(#handle) svg{touch-action:none;user-select:none}
+.tower{padding:8px;border-radius:12px;background:#fffefa}
+.tower.mono{color:#111;background:white}
+.piece-key{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding-bottom:12px;border-bottom:1px solid var(--project-border);font-size:14px}
+.piece-key svg{max-width:156px}
+.tower-view{max-width:300px;max-height:380px}
+.tower-view g{cursor:pointer;touch-action:manipulation}
+.tower-view g:focus-visible{outline:3px solid var(--project-focus)}
+@media(max-width:540px){.piece-key{grid-template-columns:repeat(2,1fr)}.piece-key svg{max-width:114px}.tower-view{max-width:235px}}
 </style>
 <link rel="stylesheet" href="../../../../project.css">
 <script src="../../../../catalog.js"></script>
 <script src="../../../../progress-store.js"></script>
-<script src="../../../../progress-bridge.js" data-exercise="measure-lab"></script>
+<script src="../../../../progress-bridge.js" data-exercise="measure-lab" data-validate-progress="app"></script>
 <script src="../../../../vendor/pinyin-pro-3.29.5.js"></script>
 <script src="../../../../pinyin-data.js"></script>
 <script src="../../../../pinyin.js"></script>
 <script src="../../../../integer-input.js"></script>
 <script src="math-practice-constraints.js"></script>
 <script defer src="measure-bank.js"></script>
+<script defer src="measure-tower.js"></script>
 <script defer src="measure-lab.js"></script>
 </head>
 <body>
