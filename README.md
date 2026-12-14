@@ -22,6 +22,7 @@
 | 二年级 | 上册 | 语文 | 标点应用 | [互动练习](dist/exercises/grade-2/semester-1/chinese/punctuation.html?mode=classified) · [纸笔练习](materials/grade-2/semester-1/chinese/punctuation/practice.md) · [纸笔版答案与解析](materials/grade-2/semester-1/chinese/punctuation/answers.md) |
 | 二年级 | 上册 | 语文 | 中文阅读专项 | [互动练习](dist/exercises/grade-2/semester-1/chinese/reading-quest.html?mode=classified) · [题库、答案及抽查清单](materials/grade-2/semester-1/chinese/reading-quest/README.md) |
 | 二年级 | 上册 | 语文 | 语文期末综合练习 | [打开练习](dist/exercises/grade-2/semester-1/chinese/diagnostic.html) · [专项练习](dist/exercises/grade-2/semester-1/chinese/diagnostic.html#practice) · [题型出处、出题与评阅规则](materials/grade-2/semester-1/chinese/diagnostic/README.md) |
+| 二年级 | 上册 | 数学 | 测量与图形 | [分类练习与随机闯关](dist/exercises/grade-2/semester-1/math/measure-lab.html) · [题型与解析](materials/grade-2/semester-1/math/measure-lab.md) |
 | 二年级 | 上册 | 数学 | 数学期末综合练习 | [打开练习](dist/exercises/grade-2/semester-1/math/math-assessment.html) · [专项练习](dist/exercises/grade-2/semester-1/math/math-assessment.html#practice) · [题型出处、出题与评分规则](materials/grade-2/semester-1/math/math-assessment/README.md) |
 | 二年级 | 上册 | 数学 | 数学思维 | [分类练习](dist/exercises/grade-2/semester-1/math/math-thinking.html) · [随机闯关](dist/exercises/grade-2/semester-1/math/math-thinking-streak.html) · [题型与解析](materials/grade-2/semester-1/math/math-thinking.md) |
 

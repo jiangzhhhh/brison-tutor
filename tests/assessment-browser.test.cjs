@@ -3866,3 +3866,66 @@ test('切换图解保留目录各分支开合和滚动位置', async t => {
   await waitFor(() => browser.evaluate(() => document.querySelector('.flow-tree [aria-current]')?.dataset.path === 'difference-after-transfer.0'), '未进入第二问图解');
   assert.deepEqual(await snapshot(), before);
 });
+
+test('测量与图形在窄屏保留操作，四类和混合闯关均可完成', async t => {
+  const browser = await startBrowser(t, { pagePath: `${math}/measure-lab.html` });
+  await browser.resize(320);
+  await browser.evaluate(() => {
+    document.querySelector('[data-act=start0]').click();
+    document.querySelector('[data-act=mark1]').click();
+    document.querySelector('[data-act=hint]').click();
+  });
+  await browser.reload();
+  assert.equal(await browser.evaluate(() =>
+    document.querySelector('[data-act=mark1]').getAttribute('aria-pressed')), 'true');
+  for (let mode = 0; mode <= 4; mode++) {
+    const types = await browser.evaluate(mode => {
+      const click = id => document.querySelector('[data-act=' + id + ']').click();
+      const read = () => JSON.parse(localStorage.getItem('brison-tutor:progress:measure-lab:v1')).data.runs.at(-1);
+      if (mode) click('start' + mode);
+      const items = read().items;
+      for (const i of items) {
+        if (i.type === 2) {
+          const slider = document.querySelector('input[type=range]');
+          slider.value = 5;
+          slider.dispatchEvent(new Event('input', { bubbles: true }));
+        } else {
+          click('mark0');
+          click('mark1');
+        }
+        for (const value of [0, measureQuestion(i.type, i.seed, i.level).answer]) {
+          const field = document.querySelector('form input');
+          field.value = value;
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+          click('submit');
+          if (document.body.scrollWidth > innerWidth) throw Error('题目溢出 ' + i.type);
+        }
+        click('next');
+      }
+      if (read().index !== items.length) throw Error('未完成');
+      click('back');
+      return items.map(i => i.type).sort();
+    }, mode);
+    assert.deepEqual(types, mode === 4 ? [0,0,1,1,2,2,3,3] : Array(4).fill(mode));
+  }
+});
+
+test('测量与图形不覆盖未来版本或损坏记录，写入失败有提示', async t => {
+  const browser = await startBrowser(t, {pagePath: `${math}/measure-lab.html`});
+  const key = 'brison-tutor:progress:measure-lab:v1';
+  for (const raw of ['{', JSON.stringify({schemaVersion: 2, bankVersion: '2'})]) {
+    await browser.evaluate(([key, raw]) => localStorage.setItem(key, raw), [key, raw]);
+    await browser.reload();
+    assert.deepEqual(await browser.evaluate(key => {
+      document.querySelector('[data-act=start4]').click();
+      return [Boolean(document.querySelector('.project-storage-notice')), localStorage.getItem(key)];
+    }, key), [true, raw]);
+  }
+  await browser.evaluate(key => localStorage.removeItem(key), key);
+  await browser.reload();
+  assert.match(await browser.evaluate(() => {
+    Storage.prototype.setItem = () => {throw new Error('quota')};
+    document.querySelector('[data-act=start1]').click();
+    return document.querySelector('[role=alert]').textContent;
+  }), /无法读写进度/);
+});

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>测量与图形 · Brison 的练习书架</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0}
+main{max-width:720px;margin:12px auto;padding:0 14px 40px}
+.card{border:1px solid;padding:clamp(14px,4vw,26px);margin:12px 0}
+h1,h2,p{margin:8px 0}
+h2{font-size:21px}
+button,input{padding:8px 14px;font-size:17px;font-weight:600;border:0;cursor:pointer}
+button:disabled{opacity:.5}
+.row,.menu{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr))}
+.menu article{margin:0}
+.menu button{width:100%}
+small{color:var(--project-muted)}
+figure,aside,h2{overflow-wrap:anywhere}figure{margin:16px 0;background:linear-gradient(transparent 23px,#253c3509 24px),linear-gradient(90deg,transparent 23px,#253c3509 24px),#f7f7ed;background-size:24px 24px;border-radius:16px;padding:14px 8px;text-align:center}
+svg{width:100%;display:block;max-width:460px;margin:auto}
+svg.mini{float:right;width:76px;margin-top:12px}
+.track{display:flex;justify-content:center;margin:6px auto;max-width:460px}
+.track button{min-height:44px;flex:1;padding:0;border-radius:6px;min-width:0}
+button[aria-pressed=true]{background:var(--project-primary);color:white}
+.layer{display:flex;margin:2px auto;padding:0;justify-content:center;align-items:stretch;background:transparent}
+.layer span{flex:1;border:2px solid #475747;border-radius:5px;background:#a7d6ca;box-shadow:inset 0 -7px #253c3519;display:grid;place-items:center;color:#253c35}
+.layer:nth-child(even) span{background:#f6d191}
+.layer[aria-pressed=true] span{outline:3px solid var(--project-primary);outline-offset:2px}
+input[data-integer-input]{width:80px;height:48px;border:2px solid var(--project-primary);border-radius:12px}
+input[type=range]{width:90%;accent-color:var(--project-primary);height:44px}
+aside{padding:12px;background:var(--project-soft);border-radius:12px;margin:12px 0}
+progress{width:100%;accent-color:var(--project-primary)}
+</style>
+<link rel="stylesheet" href="../../../../project.css">
+<script src="../../../../catalog.js"></script>
+<script src="../../../../progress-store.js"></script>
+<script src="../../../../progress-bridge.js" data-exercise="measure-lab"></script>
+<script src="../../../../vendor/pinyin-pro-3.29.5.js"></script>
+<script src="../../../../pinyin-data.js"></script>
+<script src="../../../../pinyin.js"></script>
+<script src="../../../../integer-input.js"></script>
+<script src="math-practice-constraints.js"></script>
+<script defer src="measure-bank.js"></script>
+<script defer src="measure-lab.js"></script>
+</head>
+<body>
+<nav class="project-nav" aria-label="项目导航"><a href="../../../../index.html">← 返回练习书架</a><a href="../../../../progress.html">进度管理</a></nav>
+<div class="project-version">版本 <code data-page-version>本地预览</code></div>
+<main><div role="alert" id="warning"></div><div id="lab"></div></main>
+</body></html>

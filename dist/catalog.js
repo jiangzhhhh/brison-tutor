@@ -1,6 +1,33 @@
 // 新练习在此登记；路径相对于 dist/index.html。
 window.EXERCISES = [
   {
+    id: 'measure-lab', grade: 2, semester: 1, subject: 'math',
+    title: '测量与图形', subtitle: '分类练习与随机闯关',
+    description: '量长度、搭积木、拼竹竿、数线段。',
+    tags: ['测量', '空间', '计数'],
+    path: 'exercises/grade-2/semester-1/math/measure-lab.html',
+    storage: {
+      currentKey: 'brison-tutor:progress:measure-lab:v1', schemaVersion: 1,
+      bankVersion: '1', legacyPrefixes: ['brison-tutor:progress:measure-lab:'],
+      validate(record) {
+        const between = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+        const validItem = i => i && Number.isSafeInteger(i.seed) && i.seed > 0 &&
+          between(i.type, 3) && between(i.level, 3) &&
+          Array.isArray(i.tries) && i.tries.every(t => between(t, 99)) &&
+          Array.isArray(i.marks) && i.marks.every(k => between(k, [7, i.level+1, 0, 45][i.type])) &&
+          (i.slide === undefined || between(i.slide, 50)) &&
+          (i.first === undefined || between(i.first, i.level+2)) &&
+          typeof i.draft === 'string' && /^\d{0,2}$/.test(i.draft);
+        const data = record.data;
+        return record.exerciseId === 'measure-lab' && Array.isArray(data?.runs) &&
+          (data.active === -1 || between(data.active, data.runs.length-1)) &&
+          data.runs.every(r => r && between(r.mode, 4) && Array.isArray(r.items) &&
+            r.items.length === (r.mode === 4 ? 8 : 4) &&
+            between(r.index, r.items.length) && r.items.every(validItem));
+      }
+    }
+  },
+  {
     id: 'semantic-blocks', storage: {currentKey: 'semantic-blocks-v4', schemaVersion: 4, bankVersion: 4, legacyPrefixes: ['semantic-blocks-v']}, grade: 2, semester: 1, subject: 'chinese',
     title: '语义积木', subtitle: '拆出骨干，拼懂一个故事',
     description: '阅读短文，完成缩句、事件排序和标题选择。',
