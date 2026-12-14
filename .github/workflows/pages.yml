@@ -71,7 +71,14 @@ jobs:
           EOF
           sudo apparmor_parser -r "$profile"
           "$CHROME_BIN" --version
-          node --test tests/assessment-browser.test.cjs
+          set -o pipefail
+          log="$RUNNER_TEMP/browser-tests.log"
+          if ! node --test --test-reporter=spec tests/assessment-browser.test.cjs 2>&1 | tee "$log"; then
+            grep -E '✖|Error:|test at |expected:|actual:|timed out' "$log" | head -20 | while IFS= read -r line; do
+              echo "::error::${line:0:360}"
+            done
+            exit 1
+          fi
       - name: Configure Pages
         uses: actions/configure-pages@v6
       - name: Stamp page versions
