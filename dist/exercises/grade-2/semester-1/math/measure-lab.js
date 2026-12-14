@@ -94,7 +94,12 @@
   const a=current?.a
   const step=336/q.n
   const x=k=>(k+.5)*step
-  const arc=b=>`<path d="M${x(a)} 80 Q${(x(a)+x(b))/2} ${80-(x(b)-x(a))*.49} ${x(b)} 80" stroke="#256657" stroke-width="3" fill="none"/>`
+  const arcs=groups.flatMap(group=>group.ends.map(b=>{
+   const left=x(group.a),right=x(b)
+   const active=group===current||!current
+   return `<path class="segment-arc" d="M${left} 80 Q${(left+right)/2} ${80-(right-left)*.49} ${right} 80"
+    stroke="${active?'#256657':'#77998e'}" stroke-width="${active?3:2}" fill="none"/>`
+  })).join('')
   const points=range(q.n).map(k=>{
    const active=k===a, linked=current?.ends.includes(k)
    const locked=!current||k<=a||linked
@@ -109,8 +114,8 @@
   return `<div role="status" data-pinyin>${instruction}</div>
    <div class="connections">
     ${svg(`<path d="M${x(0)} 80H${x(q.n-1)}" stroke="#253c35" stroke-width="2"/>
-     ${current?current.ends.map(arc).join(''):''}
-     <line class="pull" stroke="#a76524" stroke-width="4" stroke-linecap="round" y1="80" y2="80"/>`)}
+     ${arcs}
+     <line class="pull" stroke="#a76524" stroke-width="4" stroke-linecap="butt" y1="80" y2="80"/>`)}
     <div class="points">${points}</div>
    </div>
    ${rows?`<ul class="pairs">${rows}</ul>${button('undo','撤销上一条')}`:''}`

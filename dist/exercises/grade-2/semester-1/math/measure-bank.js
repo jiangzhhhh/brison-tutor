@@ -15,7 +15,7 @@ function measureQuestion(type,seed,level){
   Object.assign(q,{a,b,c,reverse,answer:reverse?c:total,prompt:`两根竹竿分别长 ${a} 和 ${b} 厘米，`+(reverse?`接好后全长 ${total} 厘米。重叠多少厘米？`:`重叠 ${c} 厘米。接好后全长多少厘米？`),hint:'把两根长度相加，重叠部分就算了两次。',explanation:`${a} ＋ ${b} − ${reverse?total:c} ＝ ${reverse?c:total} 厘米。`})
  }else{
   const n=level+3,answer=n*(n-1)/2
-  Object.assign(q,{n,labels:"ABCDEFGH".slice(seed%3,seed%3+n),answer,unit:'条',prompt:'用图上的点作端点，一共有多少条不同的线段？',hint:'从最左边的点向右连，再换下一个起点。反过来连是同一条。',explanation:'按起点从左往右数，'+Array.from({length:n-1},(_,i)=>n-i-1).join(' ＋ ')+` ＝ ${answer} 条。`})
+  Object.assign(q,{n,labels:"ABCDEF".slice(0,n),answer,unit:'条',prompt:'用图上的点作端点，一共有多少条不同的线段？',hint:'从最左边的点向右连，再换下一个起点。反过来连是同一条。',explanation:'按起点从左往右数，'+Array.from({length:n-1},(_,i)=>n-i-1).join(' ＋ ')+` ＝ ${answer} 条。`})
  }
  return q
 }

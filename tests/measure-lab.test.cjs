@@ -21,6 +21,7 @@ test('测量与图形：分层、刻度、长度并集与端点枚举独立验�
     if(q.reverse?left&&right:left||right)count++
    }
   }
+  if(type===3)assert.equal(q.labels,["ABC","ABCD","ABCDE","ABCDEF"][level])
   if(type===3)for(let a=0;a<q.n;a++)for(let b=a+1;b<q.n;b++)count++
   assert.equal(q.answer,count)
   assert.ok(count>0&&count<100)

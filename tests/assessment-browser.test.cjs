@@ -3927,16 +3927,23 @@ test('测量与图形在窄屏保留操作，四类和混合闯关均可完成',
           }
         } else if (i.type === 3) {
           const n = i.level + 3;
+          const arcs = () => document.querySelectorAll('.segment-arc').length;
+          let drawn = 0;
           const point = k => document.querySelector('[data-point="' + k + '"]');
           for (let a=0; a<n-1; a++) {
             for (let b=n-1; b>a; b--) {
               if (!point(a).classList.contains('origin')) throw Error('起点错误');
+              const origin = point(a).getBoundingClientRect();
+              const label = point(a).querySelector('span').getBoundingClientRect();
+              if (label.top - origin.top < 26) throw Error('按钮与起点外圈间距不足');
               point(b).click();
+              if (arcs() !== ++drawn) throw Error('换起点后弧线丢失');
               if (b>a+1 && !point(b).disabled) throw Error('未锁定已连端点');
             }
           }
           if (document.querySelector('.origin')) throw Error('没有结束连线');
           click('undo');
+          if (arcs() !== drawn-1) throw Error('撤销应只移除最后一条弧线');
           if (!point(n-2).classList.contains('origin')) throw Error('撤销未恢复起点');
           point(n-1).click();
           if (document.querySelectorAll('.pairs li').length!==n-1) throw Error('遗漏分组');
