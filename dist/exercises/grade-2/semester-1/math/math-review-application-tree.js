@@ -163,7 +163,7 @@
         { requires: ['recover-middle'], targets: [1] })];
   }
 
-  function calculationRecovery(q) {
+  function calculationRecovery(q, illustrated = false) {
     const [original, correctValue, delta, wrongNumberMode] = q.parameters;
     const wrongNumber = q.form === 'wrong-number';
     const subtract = Boolean(wrongNumber ? wrongNumberMode : delta);
@@ -171,6 +171,46 @@
     const actualValue = wrongNumber ? correctValue + delta : correctValue;
     const shown = original + (wrongSubtract ? -actualValue : actualValue);
     const targets = q.fields.map((_, index) => index);
+    if (illustrated) {
+      const action = wrongSubtract ? '拿走' : '放进';
+      const actual = (wrongSubtract ? '－' : '＋') + actualValue;
+      const intended = (subtract ? '－' : '＋') + correctValue;
+      const undo = (wrongSubtract ? '＋' : '－') + actualValue;
+      const flow = (...cells) => ({ kind: 'review-flow', cells });
+      const compare = second => table(['算法', '开始', '变化', '结果'], [
+        ['错算', String(original), actual, String(shown)], ['应算', second, intended, '？']
+      ]);
+      const resultTargets = [wrongNumber ? 1 : 0];
+      return [
+        { ...choose('identify-start', '认出原来的数', '看错算的这一行，点出“原来的数”。',
+          '第一格', ['第一格', '第二格', '第三格'],
+          `想象盒里有一些糖，${action} ${actualValue} 颗后有 ${shown} 颗。还没${action}时，盒里有几颗？这个数藏在方框里。`,
+          { targets, diagram: flow('① □', `② ${actual}`, `③ ${shown}`) }),
+          cellLabels: ['□', actual, String(shown)],
+          reconnect: {
+            equation: '第一格就是原来的数。',
+            why: `${shown} 颗是最后才有的。用手遮住后两列。第一列里的方框，就是一开始盒里的糖数。`,
+            diagram: table(['开始', '后来', '最后'], [
+              ['□ 颗', `${action} ${actualValue} 颗`, `${shown} 颗`], ['□', actual, String(shown)]
+            ])
+          } },
+        choose('undo-actual', '找回开始的数', `从 ${shown} 往回走，要怎样回到开始的数？`,
+          undo, [undo, actual, ...(wrongNumber ? [(wrongSubtract ? '＋' : '－') + correctValue] : [])],
+          `顺着看，□ ${actual} 得到 ${shown}。倒着走，把刚才${wrongSubtract ? '减去的加回来' : '加上的减掉'}。`,
+          { targets, requires: ['identify-start'], diagram: flow('□', actual, String(shown)) }),
+        numeric('recover-original', '算出原来的数', '沿着箭头倒回去，开始时是多少？', original,
+          `从错算的结果出发，算 ${shown} ${undo}。把得到的数放回方框，看看能不能算出 ${shown}。`,
+          { targets, requires: ['undo-actual'], diagram: flow(String(shown), undo, '□') }),
+        choose('same-start', '换回正确的算法', '两行从同一个数开始。下面一行的方框里填几？',
+          String(original), [...new Set([original, shown, correctValue, actualValue])].map(String),
+          '手指沿着“开始”这一列往下移。换了算法，开始的数还和上面一样。',
+          { targets: resultTargets, requires: ['recover-original'],
+            diagram: compare('□') }),
+        numeric('correct-result', '算出正确结果', '只看下面一行，从开始的数出发，结果是多少？',
+          original + (subtract ? -correctValue : correctValue), `从 ${original} 开始，算 ${original} ${intended}。`,
+          { targets: resultTargets, requires: ['same-start'], diagram: compare(String(original)) })
+      ];
+    }
     return [
       choose('wrong-equation', '辨认实际做错的算式', '做到题里给出的错结果时，实际用了哪种运算？',
         wrongSubtract ? '减法' : '加法', ['减法', '加法'], '先找到“错算”或“却用了”后面的做法。', { targets }),
@@ -788,7 +828,7 @@
     'minimum-needed': minimumNeeded,
     'maximum-affordable': maximumAffordable,
     'reverse-operation': reverseOperation,
-    'calculation-recovery': calculationRecovery,
+    'calculation-recovery': q => calculationRecovery(q),
     'combined-constraints': combinedConstraints,
     'cycle-position': cyclePosition,
     'state-tracking': stateTracking,
@@ -802,5 +842,5 @@
     'sum-and-difference': sumAndDifference
   };
 
-  return Object.freeze({ builders: Object.freeze(builders), lanternSteps });
+  return Object.freeze({ builders: Object.freeze(builders), lanternSteps, recoverySteps: q => calculationRecovery(q, true) });
 });

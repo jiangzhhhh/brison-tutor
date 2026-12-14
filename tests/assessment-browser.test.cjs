@@ -3717,27 +3717,152 @@ for (const [mode, label] of [['pass', '通过核验后呈现新题并可刷新�
   });
 }
 
-test('错算引导只填两次，原数同步后才能答第二问',async t=>{
-  const b=await startBrowser(t,{pagePath:'recovery-review.html#step=0&view=embedded'});
-  for(const width of [320,788]){
-    await b.resize(width);
-    await b.reload();
-    const check=()=>b.evaluate(()=>{
-      const inputs=document.querySelectorAll('.sums input');
-      return [inputs.length,document.querySelector('.sums output').textContent,inputs[1].disabled,
-        document.documentElement.scrollWidth<=innerWidth];
-    });
-    const fill=(index,value)=>b.evaluate(([i,v])=>{
-      const input=document.querySelectorAll('.sums input')[i];
-      input.value=v;
-      input.dispatchEvent(new Event('input',{bubbles:true}));
-    },[index,value]);
-    await fill(0,'64');
-    assert.deepEqual(await check(),[2,'□',true,true]);
-    await fill(0,'48');
-    assert.deepEqual(await check(),[2,'48',false,true]);
-    await fill(1,'54');
-    assert.match(await b.evaluate(()=>document.querySelector('[role=status]').textContent),/两问都答对/);
-    await fill(0,'');
+async function fillRecovery(browser, index, value) {
+  await browser.evaluate(([i, v]) => {
+    const input = document.querySelectorAll('.sums input')[i];
+    input.value = v;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, [index, value]);
+}
+
+test('错算双填空保留草稿、错因和换题复测', async t => {
+  const browser = await startBrowser(t);
+  const id = 'calculation-recovery:param-v1:wrong-number:48-6-10-0';
+  await browser.seed(id, 320, [], { covered: true });
+  await click(browser, '[data-action="request-review"]');
+  await click(browser, '[data-action="return-from-help"]');
+  await submit(browser, ['64', '70'], true);
+  const check = () => browser.evaluate(() => {
+    const [a,b] = document.querySelectorAll('.sums input');
+    return [a.value, document.querySelector('.sums output').textContent, b.disabled,
+      document.documentElement.scrollWidth <= innerWidth];
+  });
+  await fillRecovery(browser, 0, '64');
+  await fillRecovery(browser, 0, '4');
+  await browser.reload();
+  assert.deepEqual(await check(), ['4', '□', true, true]);
+  await fillRecovery(browser, 0, '48');
+  await browser.reload();
+  assert.deepEqual(await check(), ['48', '48', false, true]);
+  await fillRecovery(browser, 1, '54');
+  const state = await until(browser, s => s.original && s.id !== id, '没有复测');
+  assert.equal(bank.getQuestion(state.id).form, 'wrong-number');
+  assert.equal(state.history.at(-1).finding.code, 'recover-original');
+  assert.ok(state.valid);
+});
+
+test('引导书架按问法检索，原题和双填空均不写学习记录', async t => {
+  const browser = await startBrowser(t);
+  await browser.seed('calculation-recovery:param-v1:wrong-number:48-6-10-0', 788);
+  const saved = () => browser.evaluate(key => navigator.locks.request(key, () => localStorage.getItem(key)), key);
+  const before = await saved();
+  assert.ok(before);
+  await browser.open('?review=library');
+  const entries = await browser.evaluate(() => {
+    const input = document.querySelector('.review-library input');
+    input.value = '错算';
+    input.dispatchEvent(new Event('input'));
+    return [...document.querySelectorAll('.review-library details a:not([hidden])')].map(a => a.href);
+  });
+  assert.equal(entries.length, 2);
+  await browser.open(entries.find(url => url.includes('wrong-number')));
+  await fillRecovery(browser, 0, '48');
+  await fillRecovery(browser, 1, '54');
+  assert.ok(await browser.evaluate(() => Boolean(document.querySelector('#adaptive-answer-form'))));
+  assert.equal(await saved(), before);
+});
+
+test('引导书架跨题型直达与刷新保留同一题图', async t => {
+  const browser = await startBrowser(t, { pagePath: math + '/math-assessment.html?review=library' });
+  const examples = [
+    ['sum-and-difference/age-difference','age-bar-unit','.age-practice-diagram'],
+    ['sum-and-difference/two-and-four-legs','frame-1','#seat-slider .seat-slide'],
+    ['arrangement/two-digit-numbers','digit-card-ones-8','.review-digit-board'],
+    ['calculation-recovery/wrong-number','retry','.sums output']
+  ];
+  for (const [topic, stage, selector] of examples) {
+    await browser.open('?review=' + encodeURIComponent(topic) + '&stage=' + stage);
+    for (const repeat of [false,true]) {
+      if (repeat) await browser.reload();
+      assert.deepEqual(await browser.evaluate(selector => [
+        document.querySelector('.flow-tree [aria-current]')?.dataset.step,
+        Boolean(document.querySelector(selector)?.getBoundingClientRect().width)
+      ], selector), [stage,true], topic);
+      if (stage === 'digit-card-ones-8') {
+        assert.equal(await browser.evaluate(() => document.querySelector('[data-digit-tens="8"]').getAttribute('aria-pressed')), 'true');
+      }
+    }
   }
+});
+
+test('引导书架逐问法打开，预览可见且无脚本异常', async t => {
+  const browser = await startBrowser(t, { pagePath: math + '/math-assessment.html?review=library' });
+  const library = require(join(dist, math, 'math-review-library.js'));
+  for (const entry of library.catalog) {
+    const q = library.sample(entry, null, () => .41);
+    await browser.open(library.url(q));
+    assert.ok(await browser.evaluate(() => Boolean(document.querySelector('.flow-tree [aria-current]') &&
+      document.querySelector('#seat-trial-form, form.recovery')?.getBoundingClientRect().height)), entry.key);
+  }
+});
+
+test('分糖题流程树可展开第二问错答、直达图解并刷新', async t => {
+  const browser = await startBrowser(t, { pagePath: math + '/math-assessment.html?review=sum-and-difference%3Aparam-v1%3Atransfer-to-equal%3A26-8&stage=difference-after-transfer&wrong=1' });
+  assert.deepEqual(await browser.evaluate(() => [
+    document.querySelectorAll('.flow-tree [data-step="current-difference"][data-path=""]').length,
+    document.querySelectorAll('[data-route="0 1"] [data-trigger]').length,
+    document.querySelector('[data-route="2"] summary')?.textContent
+  ]), [1,2,'第1格填 16']);
+  const href = await browser.evaluate(() => {
+    const step = document.querySelector('.flow-tree [aria-current]');
+    step.nextElementSibling.querySelector('summary').click();
+    return step.nextElementSibling.querySelector('a').href;
+  });
+  assert.match(href, /path=difference-after-transfer.0/);
+  await browser.open(href);
+  await browser.reload();
+  assert.deepEqual(await browser.evaluate(() => {
+    const link = document.querySelector('.flow-tree [aria-current]');
+    return [link.dataset.path, link.closest('details').open, link.dataset.step.startsWith('frame-')];
+  }), ['difference-after-transfer.0',true,true]);
+});
+
+test('引导预览展开目录不挤动题面，窄屏可收起目录', async t => {
+  const browser = await startBrowser(t, { pagePath: math + '/math-assessment.html?review=sum-and-difference%3Aparam-v1%3Atransfer-to-equal%3A26-8&stage=current-difference&wrong=1' });
+  await browser.resize(815);
+  assert.equal(await browser.evaluate(() => document.querySelectorAll('[data-width], #assessment iframe').length), 0);
+  assert.deepEqual(await browser.evaluate(() => {
+    const nav = document.querySelector('.review-preview');
+    const app = document.querySelector('#assessment');
+    const before = app.getBoundingClientRect();
+    nav.querySelector('[data-expand]').click();
+    const after = app.getBoundingClientRect();
+    return [nav.getBoundingClientRect().right < after.left, before.top === after.top,
+      nav.scrollHeight > nav.clientHeight, app.scrollHeight === app.clientHeight,
+      document.documentElement.scrollHeight === innerHeight];
+  }), [true,true,true,true,true]);
+  await browser.resize(375);
+  await browser.reload();
+  assert.ok(await browser.evaluate(() => !document.querySelector('.flow-tree').open &&
+    document.documentElement.scrollWidth === innerWidth && document.documentElement.scrollHeight === innerHeight));
+});
+
+test('切换图解保留目录各分支开合和滚动位置', async t => {
+  const browser = await startBrowser(t, { pagePath: math + '/math-assessment.html?review=sum-and-difference%3Aparam-v1%3Atransfer-to-equal%3A26-8&stage=current-difference' });
+  await browser.resize(815, 680);
+  const snapshot = () => browser.evaluate(() => {
+    const nav = document.querySelector('.review-preview');
+    return [nav.scrollTop, ...Array.from(nav.querySelectorAll('details'), item => item.open)];
+  });
+  await browser.evaluate(() => {
+    const nav = document.querySelector('.review-preview');
+    nav.querySelector('[data-expand]').click();
+    nav.querySelector('li details summary').click();
+    nav.scrollTop = 105;
+  });
+  const before = await snapshot();
+  assert.equal(before[0], 105);
+  await browser.evaluate(() => document.querySelector('a[data-path="difference-after-transfer.0"]').click());
+  await waitFor(() => browser.evaluate(() => document.querySelector('.flow-tree [aria-current]')?.dataset.path === 'difference-after-transfer.0'), '未进入第二问图解');
+  assert.deepEqual(await snapshot(), before);
 });

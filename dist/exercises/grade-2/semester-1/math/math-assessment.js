@@ -1,6 +1,8 @@
 (() => {
   'use strict';
 
+  const params = new URLSearchParams(location.search);
+  const preview = params.has('review');
   const bridge = window.ProgressBridge;
   const exercise = window.EXERCISES.find(item => item.id === bridge.exerciseId);
   const { currentKey, schemaVersion } = exercise.storage;
@@ -151,6 +153,7 @@
   }
 
   function save() {
+    if (preview) return;
     if (bridge.withWriteLock) return bridge.withWriteLock(persist).catch(() => storageError('进度保存失败，离开页面后可能丢失。'));
     return persist();
   }
@@ -314,6 +317,11 @@
     if (!stepId || stepId === 'retry') {
       const examFields = examUI.renderAnswer(original, values, item.fields);
       if (examFields) return examFields;
+    }
+    if (item.cellLabels) {
+      const [field] = item.fields;
+      const optionLabels = Object.fromEntries(field.options.map((value, i) => [value, item.cellLabels[i]]));
+      return `<div class="recovery-cells">${renderFields([{ ...field, optionLabels }], values, { group })}</div>`;
     }
     return renderFields(item.fields, values, { group, figuresFor: field => reviewVisuals.forOptions(original, stepId, field) });
   }
@@ -678,10 +686,28 @@
 
   function renderReview(records, protocol) {
     const trial = records.current;
+    if (preview) window.MathReviewLibrary.sync(trial, protocol);
     const entering = view !== 'seat-trial' || visibleReview?.records !== records;
     visibleReview = { records, protocol };
     view = 'seat-trial';
     const question = protocol.questionFor(trial);
+    if (protocol === questionReview && window.MathRecovery.isTrial(trial)) {
+      if (!trial.current) return;
+      const back = trial.trigger === 'help' ? button('return-from-help', '回去答题') : '';
+      mount(card(window.MathRecovery.markup(question, back)), false);
+      noteProbe(trial);
+      window.MathRecovery.bind(app, question, trial, value => {
+        if (protocol.update(trial, 0, value)) save();
+      }, () => {
+        if (records.current !== trial || !protocol.complete(trial)) return;
+        const last = trial.attempts.at(-1);
+        recordReview(trial, 'probeAnswer', { step: last.stepId, source: last.source, correct: last.correct[0],
+          fields: last.correct, ...elapsedSince(probePresentation?.at) });
+        save();
+        void continueReview(records, protocol);
+      });
+      return;
+    }
     const age = protocol === questionReview && questionReview.isAgeTrial(trial) ? window.MathReviewGuidance.agePractice(question) : null;
     const flagRoad = protocol === questionReview && questionReview.isFlagRoadTrial(trial);
     const digitCards = protocol === questionReview && questionReview.isDigitCardsTrial(trial);
@@ -1219,7 +1245,7 @@
       recordReview(trial, 'reviewStart', { trigger: trial.trigger ?? 'wrong' });
       save();
     }
-    if (adaptive && maybeGuide(records, protocol, round)) return;
+    if (adaptive && !window.MathRecovery.isTrial(trial) && maybeGuide(records, protocol, round)) return;
     if (protocol.walkthroughFrame?.(trial)) {
       renderReview(records, protocol);
       return;
@@ -1715,6 +1741,12 @@
     }
     if (event.target.closest('[data-action="seat-start"]')) startSeatTrial();
   });
+
+  // 预览只使用内存中的独立练习，不读取学习进度或初始化远程服务。
+  if (preview) {
+    if (window.MathReviewLibrary.start(app, params, state)) resumeAdaptive();
+    return;
+  }
 
   try {
     const apiKey = window.BrisonGrading.consumeApiKey(location, history, document, logAgent);

@@ -5,6 +5,7 @@ const { retestHistory } = require('./math-sampling-helpers.cjs');
 const folder = '../dist/exercises/grade-2/semester-1/math/';
 const bank = require(folder + 'math-assessment-bank.js');
 const model = require(folder + 'math-assessment-model.js');
+const recovery = require(folder + 'math-recovery.js');
 const review = require(folder + 'math-question-review.js');
 const seat = require(folder + 'math-seat-review.js');
 const guidance = require(folder + 'math-review-guidance.js');
@@ -678,11 +679,11 @@ test('综合练习的所有问法都可以追问、提示后重答并换题复�
       correct(next).forEach((value, index) => assert.ok(protocol.update(trial, index, value), id));
       assert.ok(protocol.complete(trial), id);
     }
-    if (review.isAgeTrial(trial) || review.isPaperAngleTrial(trial)) assert.equal(protocol.walkthroughFrame(trial), null, id);
+    if (recovery.isTrial(trial) || review.isAgeTrial(trial) || review.isPaperAngleTrial(trial)) assert.equal(protocol.walkthroughFrame(trial), null, id);
     else assert.ok(protocol.walkthroughFrame(trial), id);
     assert.ok(model.validData(roundTrip(state)), id);
     assert.notEqual(finishAfterGuidance(protocol, records, now), null, id);
-    if (review.isAgeTrial(trial) || review.isDigitCardsTrial(trial)) assert.equal(records.history[0].finding.corrected, true, id);
+    if (recovery.isTrial(trial) || review.isAgeTrial(trial) || review.isDigitCardsTrial(trial)) assert.equal(records.history[0].finding.corrected, true, id);
     else assert.equal(records.history[0].coaching.result.correct, true, id);
     assert.ok(model.scheduleReviewRetest(state, records.history[0], options), id);
     const next = bank.getQuestion(round.questionIds[round.current]);
@@ -1126,4 +1127,52 @@ test('归档边界等追问完成才切换，原答与归因跨刷新和跨批�
   assert.equal(recent.at(-1).review.code, first.id);
   assert.equal(recent.at(-1).status, 'wrong');
   assert.equal(model.adaptiveRequest(restored.draft, restored.history, options).recentAnswers.at(-1).review.code, first.id);
+});
+
+test('把结果当起点时用糖盒对齐算式，旧记录仍从辨认运算开始', () => {
+  for (const [form, params, action, change, end] of [
+    ['wrong-number', '48-6-10-0', '放进', '＋16', '64'],
+    ['wrong-number', '28-10-4-1', '拿走', '－14', '14'],
+    ['wrong-operator', '25-4-0', '拿走', '－4', '21'],
+    ['wrong-operator', '70-14-1', '放进', '＋14', '84']
+  ]) {
+    const id = 'calculation-recovery:param-v1:' + form + ':' + params;
+    const trial = review.startForQuestion(id, wrong(bank.getQuestion(id)), now);
+    assert.equal(review.available({ ...trial, version: 7 })[0].id, 'wrong-equation');
+    const q = bank.getQuestion(id);
+    const scene = recovery.scene(q);
+    assert.equal(scene.total, Number(end));
+    assert.equal(scene.result, q.fields.at(-1).expected);
+    assert.equal(scene.actual === '−', action === '拿走');
+    assert.equal(recovery.isTrial(trial), true);
+    trial.version = 18;
+    answer(trial, 'identify-start', () => ['第三格']);
+    assert.ok(review.walkthroughFrame(trial).why.includes(action));
+    review.moveWalkthrough(trial, 1);
+    const { rows } = review.walkthroughFrame(roundTrip(trial)).diagram;
+    assert.deepEqual(rows[1], ['□', change, end]);
+    assert.ok(rows[0][1].startsWith(action));
+  }
+});
+
+test('引导书架按正式协议重放每种问法的提示和错答步骤', () => {
+  const library = require(folder + 'math-review-library.js');
+  assert.equal(library.catalog.length, bank.streamTypes.flatMap(t => bank.formsFor(t.id)).length);
+  for (const entry of library.catalog) {
+    const q = library.sample(entry, null, () => .41);
+    assert.equal(q.typeId + '/' + bank.describeForm(q).form, entry.key);
+    const protocol = q.scenario ? seat : review;
+    for (const trigger of ['help', undefined]) {
+      const original = trigger ? model.emptyAnswers(q) : wrong(q);
+      const trial = protocol.startForQuestion(q.id, q.scenario ? original[0] : original, now, trigger);
+      const points = library.checkpoints(protocol, trial);
+      assert.ok(points.length, entry.key);
+      assert.equal(new Set(points.map(p => p.id)).size, points.length, entry.key);
+      for (const point of points) {
+        assert.ok(point.title, entry.key);
+        assert.ok(protocol.validData({current: roundTrip(point.trial), history: []}), entry.key + '/' + point.id);
+      }
+      assert.deepEqual(trial.attempts, []);
+    }
+  }
 });

@@ -9,6 +9,8 @@
   if(!exercise) return;
   const isManagementFrame=parent!==window && location.hash.startsWith('#brison-progress=');
   const bridge=window.ProgressBridge={exerciseId,isManagementFrame,invalidated:false};
+  // 引导书架使用内存样本，不读写真实进度，也不监听其他标签页的进度变更。
+  if(!isManagementFrame && script.dataset.previewParam && new URLSearchParams(location.search).has(script.dataset.previewParam)) return;
   if(isManagementFrame) {
     document.documentElement.hidden=true;
     const token=location.hash.slice('#brison-progress='.length);

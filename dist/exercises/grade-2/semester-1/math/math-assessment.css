@@ -232,6 +232,9 @@
 .assessment .option:has(> input:checked) { box-shadow: inset 0 0 0 1px var(--project-primary); }
 .assessment .option:has(> input:focus-visible) { outline: 2px solid var(--project-focus); outline-offset: 2px; }
 .assessment .picture-field { inline-size: min(100%, 380px); }
+.assessment .recovery-cells .options { display: grid; grid-template-columns: repeat(3, 1fr); }
+.assessment .recovery-cells .option { justify-content: center; min-height: 48px; font-size: 1.25rem; }
+.assessment .recovery-cells legend,
 .assessment .picture-legend {
   position: absolute;
   inline-size: 1px;
@@ -681,6 +684,18 @@
 }
 .assessment-table { border-collapse: collapse; margin: 12px 0 16px; }
 .assessment-table td, .assessment-table th { padding: 6px 10px; border: 1px solid var(--project-border); overflow-wrap: anywhere; }
+.assessment-table.review-equations td {
+  border: none;
+  padding: 4px 8px;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+.assessment-table.review-equations td:first-child {
+  background: var(--project-soft);
+  font-weight: 700;
+}
 .assessment-table th { background: var(--project-soft); text-align: start; }
 .assessment .assessment-campus-map { inline-size: min(100%, 15rem); table-layout: fixed; }
 .assessment .assessment-campus-map td {
@@ -1580,3 +1595,96 @@
 .assessment .review-animal-legs { display: flex; gap: 3px; margin-block: 3px; }
 .assessment .review-animal-legs > i { inline-size: 3px; block-size: 9px; border-radius: 2px; background: var(--project-ink); }
 .assessment .review-animal-legs > [data-added] { outline: 1px dashed var(--project-primary); background: var(--project-surface); }
+
+.recovery{max-width:720px;margin:auto;font-size:20px;line-height:1.9}
+.recovery p{margin:0 0 12px}
+.recovery mark{background:var(--light);color:var(--green-dark);font-weight:700}
+.recovery .sums{display:grid;grid-template-columns:auto minmax(46px,76px) auto minmax(28px,56px) auto minmax(46px,76px);gap:14px;align-items:center;justify-content:center;text-align:center;font-size:25px;font-variant-numeric:tabular-nums;margin:20px 0;padding:22px 0;border-block:1px solid var(--line)}
+.recovery .sums small{font-size:17px}
+.recovery .sums input,.recovery .sums output{width:100%;padding:0;text-align:center;line-height:48px;height:50px;font-size:24px;border:2px solid var(--green);background:var(--light);color:var(--green-dark);font-weight:650;border-radius:12px}
+.recovery .sums output,.recovery .sums input:disabled{border-color:transparent}
+.recovery .sums input:disabled{background:var(--bg);cursor:default}
+.recovery .sums input::placeholder{color:var(--green-dark);opacity:1}
+.recovery [role=status]{font-size:17px;color:var(--green);min-height:32px}
+@media(max-width:520px){
+  .recovery{font-size:17px}
+  .recovery .sums{gap:6px;font-size:20px;grid-template-columns:auto 1fr auto 1fr auto 1fr}
+  .recovery .sums small{font-size:14px}
+  .recovery .sums input{min-width:0}
+}
+
+.review-library input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);font-size:16px}
+.review-library > section{background:var(--paper);border-radius:20px;padding:18px;margin:16px 0}
+.review-library details+details{border-top:1px solid var(--line)}
+.review-library summary{cursor:pointer;min-height:44px;padding:10px 0}
+.review-library details div,.review-featured,.review-preview{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.review-library a,.review-preview a{display:inline-flex;min-height:44px;align-items:center;padding:6px 12px;border-radius:12px;color:var(--green);background:var(--light);text-decoration:none}
+.review-preview{margin-bottom:16px}
+.review-preview strong{width:100%}
+.review-library a:hover,.review-preview a:hover{color:white;background:var(--green)}
+.review-library [hidden]{display:none}
+.review-preview [hidden]{display:none}
+
+.review-preview > strong{flex:1;min-width:14em}
+.flow-tree{width:100%;background:var(--paper);padding:12px 16px;border-radius:16px}
+.flow-tree summary{cursor:pointer;font-weight:700;padding:6px 0}
+.flow-tree > div{display:grid;gap:10px}
+.flow-tree > div > details{border-top:1px solid var(--light);padding:6px 0;min-width:0}
+.flow-tree ol{list-style:none;margin:0 0 0 8px;padding:0}
+.flow-tree li{position:relative;padding:0 0 4px 17px;border-left:2px solid var(--light)}
+.flow-tree li::before{content:"";position:absolute;top:19px;left:0;width:16px;border-top:2px solid var(--light)}
+.flow-tree li details{margin-left:12px;font-size:.94rem}
+.flow-tree li summary,.flow-tree small{font-weight:400;color:var(--muted)}
+.flow-tree small{margin-left:14px}
+.flow-tree a{background:transparent;min-height:38px;padding:6px 9px;border-radius:8px}
+.flow-tree a[aria-current]{color:white;background:var(--green);font-weight:700}
+.flow-tree > a{background:var(--light);margin:4px 0 12px}
+.flow-tree [data-expand]{float:right;min-height:38px;padding:6px 10px;font-size:.94rem}
+
+.flow-tree .active-trigger{background:var(--light);text-decoration:underline;text-underline-offset:4px}
+
+/* 独立预览的目录和题面分别滚动，正式练习保持原布局。 */
+html:has(.review-workspace){scrollbar-gutter:auto}
+body.review-workspace{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+.review-workspace .project-nav{padding:0 16px}
+.review-workspace .project-version{padding:2px 16px 0}
+.review-workspace main.assessment{
+  width:100%;max-width:none;flex:1;min-height:0;margin:0;padding:0 14px 14px;
+  display:grid;grid-template-columns:clamp(232px,26vw,320px) minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr);gap:12px
+}
+.review-workspace .assessment-header{grid-column:1/-1;display:flex;align-items:center;gap:8px;margin:0}
+.review-workspace .assessment-header div{flex:1;min-width:0}
+.review-workspace .assessment-header h1{font-size:20px;line-height:1.5}
+.review-workspace .assessment-header strong{font-size:14px;font-weight:400;color:var(--project-muted)}
+.review-workspace .assessment-header button{flex:none;padding:6px 12px;font-size:14px}
+.review-workspace :is(.review-preview,#assessment){min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;margin:0}
+.review-workspace .review-preview{display:block;background:var(--project-surface);border:1px solid var(--project-border);border-radius:16px;font-size:14px}
+.review-workspace .flow-tree{position:relative;padding:8px 10px;background:transparent;overflow-wrap:anywhere}
+.review-workspace .flow-tree summary{min-height:30px;padding:4px 0;line-height:1.5}
+.review-workspace .flow-tree > summary{font-size:16px;padding-right:74px}
+.review-workspace .flow-tree [data-expand]{position:absolute;right:8px;top:6px;min-height:32px;padding:2px 6px;font-size:13px}
+.review-workspace .flow-tree a{padding:4px 6px;min-height:30px;line-height:1.5}
+.review-workspace .flow-tree li{padding:0 0 3px 10px}
+.review-workspace .flow-tree li::before{top:15px;width:10px}
+.review-workspace .flow-tree li details{margin-left:5px;font-size:13px}
+.review-workspace .flow-tree ol{margin-left:5px}
+.review-workspace .flow-tree small{margin-left:8px;font-size:12px}
+.review-workspace .flow-tree details > :last-child{margin-bottom:2px}
+.review-workspace .flow-tree > div{gap:2px;grid-template-columns:minmax(0,1fr)}
+.review-workspace #assessment .card{margin:0;padding:16px}
+@media (min-width:640px) and (max-width:1010px){
+  .review-workspace #assessment .seat-layout{display:flex;flex-direction:column;gap:10px}
+  .review-workspace #assessment .seat-slider{min-block-size:0}
+  .review-workspace #assessment .seat-slide{padding:10px 12px}
+  .review-workspace #assessment .question{font-size:18px;line-height:1.65}
+  .review-workspace #assessment .actions{margin-top:10px}
+}
+@media (max-width:639px){
+  .review-workspace main.assessment{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);padding:0 8px 8px;gap:6px}
+  .review-workspace .review-preview{max-height:40dvh}
+  .review-workspace .assessment-header h1{font-size:16px}
+  .review-workspace .assessment-header strong{font-size:12px}
+  .review-workspace .assessment-header button{padding:4px 6px;font-size:13px}
+  .review-workspace .project-nav{padding:0 8px;gap:0}
+}

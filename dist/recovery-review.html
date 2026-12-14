@@ -1,25 +1,16 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>错算还原 · 引导预览</title>
-<link rel="stylesheet" href="assessment.css">
-<link rel="stylesheet" href="exercises/grade-2/semester-1/math/math-assessment.css">
-<link rel="stylesheet" href="project.css">
-<link rel="stylesheet" href="recovery-review.css?v=two1">
-<nav class="project-nav"><a href="index.html">← 返回练习书架</a><a href="progress.html">进度管理</a></nav>
-<div class="project-version">版本 <code data-page-version>本地预览</code></div>
-<main>
-  <header><h1>错算还原</h1><button class="secondary" id="mode">嵌入预览</button></header>
-  <section id="tools" aria-label="引导预览工具">
-    <nav id="steps" aria-label="跳到指定步骤"></nav>
-    <button id="change" class="secondary">换一组数字</button>
-  </section>
-  <div id="guide"></div>
-</main>
-<script src="vendor/pinyin-pro-3.29.5.js"></script>
-<script src="pinyin-data.js"></script>
-<script src="pinyin.js"></script>
-<script src="assessment-controls.js"></script>
-<script src="recovery-review.js?v=two1"></script>
+<a href="exercises/grade-2/semester-1/math/math-assessment.html?review=calculation-recovery%2Fwrong-number">打开错算还原</a>
+<script>
+  const params = new URLSearchParams(location.hash.slice(1));
+  const samples = ['48-6-10-0','41-8-4-0','35-7-8-0'];
+  const sample = samples[Number(params.get('case'))] || samples[0];
+  const target = new URL(document.querySelector('a').href);
+  target.searchParams.set('review','calculation-recovery:param-v1:wrong-number:' + sample);
+  if (params.get('step') === '-1') target.searchParams.set('stage','original');
+  if (params.get('step') === '1') target.searchParams.set('stage','retry');
+  location.replace(target);
+</script>
 </html>

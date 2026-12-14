@@ -67,7 +67,7 @@ test('综合练习和专项过滤旧候选，同时还能恢复已填的除法�
 test('数学追问的脚本共用版本化地址，避免浏览器混用新旧接口', () => {
   const page = readFileSync(require.resolve('../dist/exercises/grade-2/semester-1/math/math-assessment.html'), 'utf8');
   const urls = [...page.matchAll(/<script\s+src="([^"]+)"/g)].map(match => new URL(match[1], 'http://localhost/'));
-  const coupled = ['math-assessment-variants.js', 'math-review-guidance.js', 'math-seat-review.js',
+  const coupled = ['math-recovery.js', 'math-review-library.js', 'math-assessment-variants.js', 'math-review-guidance.js', 'math-seat-review.js',
     'math-review-tree.js', 'math-difference-review.js', 'math-question-review.js',
     'math-assessment-model.js', 'math-review-visuals.js', 'math-assessment-figures.js', 'math-assessment-diagrams.js',
     'assessment-controls.js', 'math-assessment-exam-ui.js', 'math-assessment.js',

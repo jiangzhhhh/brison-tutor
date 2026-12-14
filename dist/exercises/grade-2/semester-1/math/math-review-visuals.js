@@ -296,9 +296,15 @@
       flow('原来？', `拿走一半再拿 ${b} 个`, '□', `拿走一半再拿 ${c} 个`, `最后 ${a} 个`) :
       q.form === 'undo-two-changes' ? flow('原来？', `${d ? '拿走' : '放进'} ${b}`, '□', `${d ? '放进' : '拿走'} ${c}`, `最后 ${a}`) :
       flow('原来？', `${q.form === 'before-giving' ? '送出' : '收到'} ${b}`, `现在 ${a}`),
-    'calculation-recovery': q => {
-      const [intended, mistaken] = q.prompt.split(/错算成了|，却用了/u);
-      return table(['原来要算', '实际算成'], [intended, mistaken?.split(/。/u)[0] ?? '']);
+    'calculation-recovery': (q, start, value, delta, mode) => {
+      const wrongNumber = q.form === 'wrong-number';
+      const subtract = Boolean(wrongNumber ? mode : delta);
+      const actual = wrongNumber ? value + delta : value;
+      const wrongSubtract = wrongNumber ? subtract : !subtract;
+      return { kind: 'table', equations: true, rows: [
+        ['□', subtract ? '−' : '+', value, '=', '○'],
+        ['□', wrongSubtract ? '−' : '+', actual, '=', start + (wrongSubtract ? -actual : actual)]
+      ] };
     },
     'combined-constraints': q => facts(q, ['条件', '数量']),
     'cycle-position': prepareCycle,
@@ -471,6 +477,8 @@
   }
 
   function forStep(question, step) {
+    // 作答时用可点选的格子替代静态图，讲解仍保留原图。
+    if (step.cellLabels) return;
     if (step.diagram) return step.diagram;
     if (question.flagGroups && step.id === 'remaining-reds') {
       return { kind: 'review-flag-cycle', colors: question.flagGroups.colors, counted: question.flagGroups.remainder };

@@ -588,6 +588,7 @@
   function renderTable(diagram) {
     const isCampusMap = diagram.kind === 'campus-map';
     const table = node('table', isCampusMap ? 'assessment-table assessment-campus-map' : 'assessment-table');
+    if (diagram.equations) table.classList.add('review-equations');
     if (isCampusMap) table.setAttribute('aria-label', '校园图，上方是北');
     if (diagram.headers) {
       const head = table.createTHead().insertRow();

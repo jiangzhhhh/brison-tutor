@@ -347,7 +347,7 @@
   function questionReviews(round) {
     const details = (trial, review) => ({ trigger: trial.trigger, review,
       assisted: trial.coaching?.done ? { correct: trial.coaching.result.correct } :
-        questionReview.isAgeTrial(trial) ? { correct: review.corrected } : undefined });
+        (questionReview.isAgeTrial(trial) || questionReview.isRecoveryTrial(trial)) ? { correct: review.corrected } : undefined });
     const reviews = new Map(round.adaptive?.questionReview?.history.map(trial => [trial.questionId, details(trial, trial.finding)]));
     for (const trial of round.adaptive?.seatReview?.history ?? []) {
       if (trial.trigger !== 'help' && !isStream(round)) continue;
