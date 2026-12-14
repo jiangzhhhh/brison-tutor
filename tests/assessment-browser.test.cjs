@@ -3716,3 +3716,28 @@ for (const [mode, label] of [['pass', '通过核验后呈现新题并可刷新�
     }
   });
 }
+
+test('错算引导只填两次，原数同步后才能答第二问',async t=>{
+  const b=await startBrowser(t,{pagePath:'recovery-review.html#step=0&view=embedded'});
+  for(const width of [320,788]){
+    await b.resize(width);
+    await b.reload();
+    const check=()=>b.evaluate(()=>{
+      const inputs=document.querySelectorAll('.sums input');
+      return [inputs.length,document.querySelector('.sums output').textContent,inputs[1].disabled,
+        document.documentElement.scrollWidth<=innerWidth];
+    });
+    const fill=(index,value)=>b.evaluate(([i,v])=>{
+      const input=document.querySelectorAll('.sums input')[i];
+      input.value=v;
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    },[index,value]);
+    await fill(0,'64');
+    assert.deepEqual(await check(),[2,'□',true,true]);
+    await fill(0,'48');
+    assert.deepEqual(await check(),[2,'48',false,true]);
+    await fill(1,'54');
+    assert.match(await b.evaluate(()=>document.querySelector('[role=status]').textContent),/两问都答对/);
+    await fill(0,'');
+  }
+});
