@@ -27,7 +27,9 @@ window.EXERCISES = [
         return record.exerciseId === 'measure-lab' && Array.isArray(data?.runs) &&
           (data.active === -1 || between(data.active, data.runs.length-1)) &&
           data.runs.every(r => r && between(r.mode, 5) && Array.isArray(r.items) &&
-            r.items.length === (r.mode === 4 ? (r.legacy || record.bankVersion === "1" ? 8 : 10) : 4) &&
+            (r.continuous === true
+              ? r.mode !== 4 && !r.legacy && r.items.length === r.index+1 && r.items.every(i=>i?.type===r.mode)
+              : r.items.length === (r.mode === 4 ? (r.legacy || record.bankVersion === "1" ? 8 : 10) : 4)) &&
             between(r.index, r.items.length) && r.items.every(validItem));
       }
     }

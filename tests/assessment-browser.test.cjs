@@ -3867,7 +3867,7 @@ test('切换图解保留目录各分支开合和滚动位置', async t => {
   assert.deepEqual(await snapshot(), before);
 });
 
-test('测量与图形在窄屏保留操作，五类和混合闯关均可完成', async t => {
+test('测量与图形在窄屏保留操作，四类五种练习和混合闯关均可完成', async t => {
   const browser = await startBrowser(t, { pagePath: `${math}/measure-lab.html` });
   await browser.resize(320);
   await browser.evaluate(() => {
@@ -3884,10 +3884,18 @@ test('测量与图形在窄屏保留操作，五类和混合闯关均可完成',
       const click = id => document.querySelector('[data-act=' + id + ']').click();
       const read = () => JSON.parse(localStorage.getItem('brison-tutor:progress:measure-lab:v1')).data.runs.at(-1);
       if (mode === 4) document.querySelector('a[href="#streak"]').click();
-      else if (mode) document.querySelector(`[data-group="${mode}"] summary`).click();
+      else if (mode) {
+        const groups=document.querySelectorAll('.practice-question-group');
+        const group=document.querySelector(`[data-group="${mode===5?1:mode}"]`);
+        if(groups.length!==4 || !group.querySelector(`[data-act=start${mode}]`)) throw Error('分类入口错误');
+        if(!group.open) group.querySelector('summary').click();
+      }
       if (mode) click('start' + mode);
-      const items = read().items;
-      for (const i of items) {
+      const items = [];
+      for (let k=0;k<(mode===4?10:6);k++) {
+        const i=read().items[k];
+        if(mode===3 && i.level===items.at(-1)?.level) throw Error('连续重复线段题');
+        items.push(i);
         if (i.type === 0) {
           const submit = n => {
             const field = document.querySelector('form input');
@@ -3967,10 +3975,11 @@ test('测量与图形在窄屏保留操作，五类和混合闯关均可完成',
         click('next');
       }
       if (read().index !== items.length) throw Error('未完成');
+      if(mode!==4 && !read().items[6])throw Error('分类练习未继续随机出题');
       click('back');
       return items.map(i => i.type).sort();
     }, mode);
-    assert.deepEqual(types, mode === 4 ? [0,0,1,1,2,2,3,3,5,5] : Array(4).fill(mode));
+    assert.deepEqual(types, mode === 4 ? [0,0,1,1,2,2,3,3,5,5] : Array(6).fill(mode));
   }
 });
 

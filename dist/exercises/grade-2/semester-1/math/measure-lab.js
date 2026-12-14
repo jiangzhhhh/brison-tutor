@@ -5,7 +5,8 @@
  const {currentKey:key,schemaVersion,bankVersion}=exercise.storage
  const root=document.querySelector('#lab')
  // Mode 4 remains reserved for mixed rounds.
- const categories=[0,1,5,2,3]
+ const groupsByTopic=[[0],[1,5],[2],[3]]
+ const categories=groupsByTopic.flat()
  const titles=['彩带测量','积木高度 · 彩色','竹竿拼接','数线段','随机闯关','积木高度 · 黑白']
  const range=n=>Array.from({length:n},(_,i)=>i)
  const button=(action,text,primary=false)=>`<button class="${primary?'primary':'secondary'}" data-act="${action}">${text}</button>`
@@ -44,22 +45,33 @@
  const latest=m=>data.runs.findLast(r=>r.mode===m&&!(m===1&&r.legacy))
  const unfinishedTower=()=>data.runs.findLast(r=>r.mode===1&&r.legacy&&!done(r))
  const done=r=>r.index===r.items.length
+ const continuous=run=>run.mode!==4&&!run.legacy
+ function randomItem(type,previous){
+  const seed=1+Math.floor(Math.random()*1e9)
+  const level=Math.floor(Math.random()*4)
+  const generate=item=>measureQuestion(type,item.seed,item.level)
+  const signature=q=>JSON.stringify([q.a,q.b,q.c,q.reverse,q.n,q.layers])
+  const last=previous&&signature(generate(previous))
+  for(let attempt=0;attempt<32;attempt++){
+   const item={type,seed:seed+attempt*7919,level:(level+attempt)%4,marks:[],tries:[],draft:''}
+   const task=generate(item)
+   if(signature(task)===last)continue
+   MathPracticeConstraints.assertQuestions([task])
+   return item
+  }
+  throw Error('无法生成不同的题目')
+ }
  function start(mode){
   let r=latest(mode)
   if(!r||done(r)){
    const items=[]
-   for(let level=0;level<4;level+=mode===4?2:1){
-    const types=mode===4?[...categories]:[mode]
-    while(types.length){
-     const type=types.splice(Math.floor(Math.random()*types.length),1)[0]
-     const seed=1+Math.floor(Math.random()*1e9)
-     const difficulty=mode===4?level+Math.floor(Math.random()*2):level
-     MathPracticeConstraints.assertQuestions([measureQuestion(type,seed,difficulty)])
-     items.push({type,seed,level:difficulty,marks:[],tries:[],draft:''})
-    }
-
+   const pool=mode===4?[...categories,...categories]:[mode]
+   while(pool.length){
+    const type=pool.splice(Math.floor(Math.random()*pool.length),1)[0]
+    const previous=items.findLast(item=>item.type===type)??r?.items.findLast(item=>item.type===type)
+    items.push(randomItem(type,previous))
    }
-   r={mode,index:0,items}
+   r={mode,index:0,items,continuous:mode!==4}
    data.runs.push(r)
   }
   data.active=data.runs.indexOf(r)
@@ -73,18 +85,24 @@
    const round=latest(4)
    const label=!round?'开始练习':done(round)?'再练一次':'继续练习'
    return `<section class="card"><h2>随机闯关</h2>
-    <p data-pinyin>${round?.legacy&&!done(round)?'本轮 8 题，四类题各 2 道。':'每轮 10 题，五类题各 2 道。'}答错后先订正，再进入下一题。</p>
+    <p data-pinyin>${round?.legacy&&!done(round)?'本轮 8 题，四类题各 2 道。':'每轮 10 题，积木彩色、黑白各 2 道，其余三类各 2 道。'}答错后先订正，再进入下一题。</p>
     <div class="actions">${button('start4',label,true)}</div></section>`
   }
   const row=m=>{
    const round=latest(m)
    const status=!round?'开始练习':done(round)?'再练一次':'继续练习'
-   return `<details class="practice-question-group" data-group="${m}" ${expanded.has(m)?'open':''}>
-    <summary data-pinyin>${titles[m]} · 4 道变式</summary>
-    <ul><li><button data-act="start${m}"><span data-pinyin>${labels[m]}</span>
-    <small class="practice-question-status">${round?round.index+' / 4 · ':''}${status}</small></button></li></ul></details>`
+   const name=m===1?'彩色积木塔':m===5?'黑白积木塔':labels[m]
+   return `<li><button data-act="start${m}"><span data-pinyin>${name}</span>
+    <small class="practice-question-status">${round?'已练 '+round.index+' 题 · ':''}${status}</small></button></li>`
   }
-  return '<section class="practice-question-list"><h2>题目列表</h2>'+categories.map(row).join('')+
+  const group=modes=>{
+   const id=modes[0]
+   const name=id===1?'积木高度':titles[id]
+   return `<details class="practice-question-group" data-group="${id}" ${expanded.has(id)?'open':''}>
+    <summary data-pinyin>${name}</summary>
+    <ul>${modes.map(row).join('')}</ul></details>`
+  }
+  return '<section class="practice-question-list"><h2>题目列表</h2>'+groupsByTopic.map(group).join('')+
     (unfinishedTower()?button('resumeTower','继续未完成的平面积木题'):'')+'</section>'
  }
  root.addEventListener('toggle',event=>{
@@ -246,7 +264,7 @@
    check:'换一条彩带，它长多少厘米？'
   }[stage]||task.prompt
   let message='',controls=''
-  const next=button('next',r.index+1===r.items.length?'查看结果':'下一题',true)
+  const next=button('next',!continuous(r)&&r.index+1===r.items.length?'查看结果':'下一题',true)
   if(complete){
    message='答对了。'+task.explanation
    controls=next
@@ -301,7 +319,7 @@
   i=r.items[r.index]
   q=measureQuestion(i.type,i.seed,i.level,r.legacy)
   const header= `<div class="back-list">${back}</div><article class="card">
-  <div class="question-meta"><span class="meta">${r.legacy&&r.mode===1?'积木高度':titles[r.mode]} · 第 ${r.index+1} / ${r.items.length} 题</span></div>
+  <div class="question-meta"><span class="meta">${r.legacy&&r.mode===1?'积木高度':titles[r.mode]} · 第 ${r.index+1}${continuous(r)?'':' / '+r.items.length} 题</span></div>
   <h2 class="question-title" data-pinyin>${r.legacy&&i.type===1?'分层计算积木高度':labels[i.type]}</h2>
 `
   if(i.type===0){
@@ -321,7 +339,7 @@
   <form><label class="pattern-inputs">答 <input type="text" data-integer-input aria-label="答案" maxlength="2" inputmode="numeric" required value="${i.draft}" ${ok?'disabled':''}> ${q.unit}</label>
   ${ok?'':'<div class="actions">'+button('submit','提交答案',true)+'</div>'}</form>
   ${feedback?'<aside role="status" data-pinyin>'+feedback+'</aside>':''}
-  ${ok?button('next',r.index+1===r.items.length?'查看结果':'下一题',true):!feedback?'<p>'+button('hint','提示')+' <small>使用提示后不计独立答对</small></p>':''}</article>`
+  ${ok?button('next',!continuous(r)&&r.index+1===r.items.length?'查看结果':'下一题',true):!feedback?'<p>'+button('hint','提示')+' <small>使用提示后不计独立答对</small></p>':''}</article>`
  }
  function render(){
   root.innerHTML=page()
@@ -331,7 +349,7 @@
    else a.removeAttribute('aria-current')
   }
   const rounds=streak?[latest(4)]:categories.map(latest)
-  document.querySelector('#overall').textContent='已完成 '+rounds.reduce((sum,t)=>sum+(t?.index||0),0)+' / '+(streak?(latest(4)?.items.length??10):20)+' 题'
+  document.querySelector('#overall').textContent='已完成 '+rounds.reduce((sum,t)=>sum+(t?.index||0),0)+(streak?' / '+(latest(4)?.items.length??10):'')+' 题'
   PinyinAid.annotate(root)
  }
  function switchMode(random){
@@ -411,7 +429,14 @@
    if(act==='same')i.ribbon.stage='read'
   }
   if(act==='retest')newExample()
-  if(act==='next')r.index++
+  if(act==='next'){
+   // Old fixed rounds may still have unattempted, pre-generated questions.
+   if(continuous(r)){
+    r.items.splice(r.index+1, r.items.length, randomItem(r.mode,i))
+    r.continuous=true
+   }
+   r.index++
+  }
   if(act==='undo')i.marks.pop()
   if(act.startsWith('mark')){
    const k=+act.slice(4)
