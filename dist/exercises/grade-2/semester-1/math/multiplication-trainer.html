@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>乘法反向训练</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      .app {
+        width: min(520px, 94%);
+        margin: 8px auto 24px;
+        font-variant-numeric: tabular-nums;
+      }
+      .top,
+      .equation {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      h1 {
+        font-size: clamp(24px, 5vw, 32px);
+      }
+      button {
+        cursor: pointer;
+        border: 1px solid transparent;
+        border-radius: 12px;
+        padding: 8px 12px;
+        font-size: 16px;
+        font-weight: 650;
+      }
+      button.secondary:hover:enabled {
+        border-color: var(--green);
+        background: var(--light);
+      }
+      button:disabled:not(.slot) {
+        opacity: 0.5;
+      }
+      .stats,
+      .pad {
+        display: grid;
+        gap: 8px;
+        margin: 12px 0;
+      }
+      .stats {
+        grid-template-columns: repeat(5, 1fr);
+        gap: 0;
+        padding: 10px 0;
+      }
+      .stat,
+      .question,
+      .help {
+        text-align: center;
+      }
+      .stat + .stat {
+        border-left: 1px solid var(--line);
+      }
+      .stat b {
+        display: block;
+        color: var(--green);
+        font-size: clamp(16px, 4vw, 22px);
+        line-height: 1.3;
+      }
+      .stat span,
+      .help {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .card {
+        border: 1px solid;
+      }
+      .question {
+        padding: 20px;
+      }
+      .product {
+        font-size: clamp(52px, 10vh, 84px);
+        font-weight: 750;
+        line-height: 1.2;
+        color: var(--green);
+      }
+      .equation {
+        justify-content: center;
+        gap: 12px;
+        font-size: 28px;
+        font-weight: 700;
+        margin-top: 12px;
+      }
+      .slot {
+        width: clamp(48px, 14vw, 64px);
+        aspect-ratio: 1;
+        font-size: inherit;
+        padding: 0;
+      }
+      .slot.selected {
+        background: var(--light);
+        border: 2px solid var(--green);
+      }
+      .flash {
+        background: var(--light);
+      }
+      .flash .prompt {
+        font-size: 0;
+      }
+      .flash .prompt:after {
+        content: "答对了";
+        font-size: 16px;
+      }
+      .pad {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      .key {
+        min-height: clamp(46px, 7vh, 64px);
+        padding: 4px;
+      }
+      .key[data-digit] {
+        font-size: 24px;
+      }
+      .feedback {
+        border-top: 1px solid var(--line);
+        margin-top: 16px;
+        padding-top: 12px;
+      }
+      .feedback h2,
+      #warning {
+        color: var(--red);
+        font-size: 18px;
+      }
+      .solutions {
+        font-size: 20px;
+        font-weight: 650;
+        margin: 6px 0 12px;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      @media (max-height: 740px) {
+        .question {
+          padding: 10px;
+        }
+        .stats,
+        .pad {
+          margin: 6px 0;
+        }
+        .pad {
+          gap: 4px;
+        }
+        .equation {
+          margin-top: 4px;
+        }
+        .product {
+          font-size: 48px;
+        }
+      }
+    </style>
+    <link rel="stylesheet" href="../../../../project.css" />
+    <script src="../../../../catalog.js"></script>
+    <script src="../../../../progress-store.js"></script>
+    <script defer src="../../../../vendor/pinyin-pro-3.29.5.js"></script>
+    <script defer src="../../../../pinyin-data.js"></script>
+    <script defer src="../../../../pinyin.js"></script>
+  </head>
+  <body>
+    <nav class="project-nav" aria-label="项目导航">
+      <a href="../../../../index.html#grade=2&semester=1&subject=math">← 返回练习书架</a>
+      <a href="../../../../progress.html">进度管理</a>
+    </nav>
+    <div class="project-version">版本 <code data-page-version>本地预览</code></div>
+    <p id="warning" role="alert"></p>
+    <main class="app">
+      <header class="top">
+        <h1>乘法反向训练</h1>
+        <button class="reset" id="reset">再练一次</button>
+      </header>
+      <section class="stats card" aria-label="训练记录">
+        <div class="stat"><b id="correct">0</b><span>答对</span></div>
+        <div class="stat"><b id="wrong">0</b><span>答错</span></div>
+        <div class="stat"><b id="streak">0</b><span>连对</span></div>
+        <div class="stat"><b id="bank">31</b><span>题库</span></div>
+        <div class="stat"><b id="time">0:00</b><span>用时</span></div>
+      </section>
+      <section class="question card" data-pinyin id="card" aria-label="当前题目">
+        <div class="prompt">填入两个乘数</div>
+        <div class="product" id="product">?</div>
+        <div class="equation">
+          <button id="slot0" class="secondary slot selected" aria-label="第一个乘数">?</button><span>×</span
+          ><button id="slot1" class="secondary slot" aria-label="第二个乘数">?</button><span>=</span
+          ><span id="result">?</span>
+        </div>
+        <div class="feedback" id="feedback" hidden>
+          <h2 id="feedbackTitle"></h2>
+          <p id="attempt"></p>
+          <p>正确答案</p>
+          <div class="solutions" id="solutions"></div>
+          <button class="primary next" id="next">我知道了，下一题</button>
+        </div>
+      </section>
+      <section class="pad" id="pad" aria-label="数字键盘">
+        <button class="secondary key" data-digit="1">1</button
+        ><button class="secondary key" data-digit="2">2</button
+        ><button class="secondary key" data-digit="3">3</button>
+        <button class="secondary key" data-digit="4">4</button
+        ><button class="secondary key" data-digit="5">5</button
+        ><button class="secondary key" data-digit="6">6</button>
+        <button class="secondary key" data-digit="7">7</button
+        ><button class="secondary key" data-digit="8">8</button
+        ><button class="secondary key" data-digit="9">9</button>
+        <button class="secondary key action" id="del">⌫ 删除</button
+        ><button class="secondary key action skip" id="skip">不会</button
+        ><button class="primary key action confirm" id="submit">确定</button>
+      </section>
+      <p class="help">支持数字键、退格键和回车键。</p>
+      <div id="announce" class="sr-only" aria-live="polite"></div>
+    </main>
+    <script src="multiplication-bank.js"></script>
+    <script src="../../../../progress-bridge.js" data-exercise="multiplication-trainer"></script>
+    <script defer src="multiplication-trainer.js"></script>
+  </body>
+</html>

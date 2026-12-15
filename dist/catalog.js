@@ -210,6 +210,18 @@ window.EXERCISES = [
     path: 'exercises/grade-2/semester-1/math/fruit-labels.html'
   },
   {
+    id: 'multiplication-trainer', grade: 2, semester: 1, subject: 'math',
+    title: '乘法反向训练', subtitle: '乘法表',
+    description: '看积填两个乘数，答错或不会的题会再次出现。',
+    tags: ['乘法口诀', '反向口算'],
+    storage: {
+      currentKey: 'brison-tutor:progress:multiplication-trainer:v1', schemaVersion: 1,
+      bankVersion: '1.0', legacyPrefixes: ['brison-tutor:progress:multiplication-trainer:'],
+      validate: record => record.exerciseId === 'multiplication-trainer' && window.validMultiplicationProgress(record.data)
+    },
+    path: 'exercises/grade-2/semester-1/math/multiplication-trainer.html'
+  },
+  {
     id: 'math-streak', parentId: 'math-focus',
     storage: {
       currentKey: 'brison-tutor:progress:math-streak:v1', schemaVersion: 1, bankVersion: '2026-11-21.1', legacyPrefixes: [],

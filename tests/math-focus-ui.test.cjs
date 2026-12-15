@@ -95,7 +95,7 @@ test('数学书架保留综合练习与数学思维，搜索已合并专项可�
     return nodes.results.innerHTML;
   }
   const links=results();
-  assert.deepEqual([...links.matchAll(/<h3>([^<]+)<\/h3>/g)].map(match=>match[1]),['测量与图形','数学期末综合练习','数学思维']);
+  assert.deepEqual([...links.matchAll(/<h3>([^<]+)<\/h3>/g)].map(match=>match[1]),['测量与图形','数学期末综合练习','数学思维','乘法反向训练']);
   for(const name of ['应用题分类练习','长度与距离','乘除意义与运算顺序','交换数位找规律']) {
     assert.match(results(name),/打开练习：数学期末综合练习/);
   }

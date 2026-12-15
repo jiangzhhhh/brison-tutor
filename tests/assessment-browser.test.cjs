@@ -3142,7 +3142,7 @@ async function focusedLength(browser) {
   await until(browser, state => state.currentAnswers[mixed]?.[0] === '1', '综合题草稿未保存');
   await browser.open('/index.html#grade=2&semester=1&subject=math');
   const cards = await browser.evaluate(() => [...document.querySelectorAll('#results h3')].map(node => node.textContent));
-  assert.deepEqual(cards, ['测量与图形', '数学期末综合练习', '数学思维']);
+  assert.deepEqual(cards, ['测量与图形', '数学期末综合练习', '数学思维', '乘法反向训练']);
   const assessmentLink = await browser.evaluate(() => document.querySelector('#results .start[href$="math-assessment.html"]').href);
   await browser.open(assessmentLink);
   await click(browser, '#practice-link');
