@@ -157,10 +157,11 @@ async function startBrowser(t, { mockAgent = false, pagePath = `${math}/math-ass
 
   let seededRounds = 0;
   async function seed(id, width, queued = [], { version = bank.bankVersion, answers = {}, exam = false,
-    covered = false, preserveQueue = false } = {}) {
+    history = [], covered = false, preserveQueue = false } = {}) {
     errors.length = 0;
     await command('Emulation.setDeviceMetricsOverride', { width, height: 820, deviceScaleFactor: 1, mobile: width < 600 });
     const data = model.emptyState();
+    data.history.push(...history);
     if (id) {
       const startedAt = new Date(Date.parse(now) + ++seededRounds * 1000).toISOString();
       if (covered) {
@@ -830,6 +831,35 @@ function guideComponents(text, extra = false) {
   return items;
 }
 
+test('学习情况用文字显示有足够独立作答的问法', { skip: !executable }, async t => {
+  const browser = await startBrowser(t);
+  const history = [];
+  for (const [type, form, size, correct] of [
+    ['carry', 'over-ten', 16, 16], ['borrow', 'zero-ones', 5, 1], ['borrow', 'borrow-ones', 5, 5]
+  ]) {
+    const questions = [];
+    while (questions.length < size) {
+      const question = bank.variants.generate(type, { form, exclude: questions, random: () => .37 });
+      assert.ok(question);
+      questions.push(question);
+    }
+    const [round] = coverageHistory(now, (item, variant) => item.id === type && variant.form === form);
+    history.push({ ...round, questionIds: questions.map(q => q.id), current: size,
+      answers: Object.fromEntries(questions.map((q, i) => [q.id, q.fields.map(f => String(Number(f.expected) + (i < correct ? 0 : 1)))])) });
+  }
+  await browser.seed('ruler:param-v1:offset-mark:3-9', 320, [], { history });
+  await click(browser, '#learning-status-link');
+  const labels = await waitFor(() => browser.evaluate(() => {
+    const rows = [...document.querySelectorAll('.variant-distribution small')];
+    return rows.length && rows.map(row => {
+      const copy = row.cloneNode(true);
+      copy.querySelectorAll('rt, rp').forEach(node => node.remove());
+      return copy.textContent.trim();
+    });
+  }), '未显示问法反馈');
+  assert.deepEqual(labels.sort(), ['还需多练', '再试几道看看', '已熟练掌握'].sort());
+});
+
 test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   timeout: 45000,
   skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
@@ -847,7 +877,7 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
   await t.test('加减法提示用竖式对齐数位并将运算符放在左侧', () => verticalCalculations(browser));
   await t.test('题卡误跳后可以回到上一题，两题草稿都能刷新恢复', () => deferredPractice(browser));
   await t.test('第 5 道保留随机位，跳过、撤销并刷新后同一曝光只记一次', () => randomExposure(browser));
-  await t.test('学习情况在问法旁显示语义状态和无提示作答次数', async () => {
+  await t.test('学习情况在独立作答不足时隐藏掌握反馈和次数', async () => {
     const id = 'ruler:param-v1:offset-mark:3-9';
     const question = bank.getQuestion(id);
     await browser.seed(id, 320);
@@ -867,12 +897,15 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
       const forms = typeRow.querySelector('.variant-distribution');
       forms.open = true;
       const formRow = [...forms.querySelectorAll('li > p')].find(node => text(node) === formTitle)?.parentElement;
-      return { type: text(typeRow.querySelector('small')), form: text(formRow.querySelector('small')),
+      if (!formRow) return null;
+      return { type: !!typeRow.querySelector(':scope > small'), form: !!formRow.querySelector('small'),
+        summary: text(forms.querySelector('summary')),
         overflow: document.documentElement.scrollWidth > innerWidth };
     }, { typeTitle: bank.streamTypes.find(type => type.id === question.typeId).title, formTitle: bank.describeForm(question).label });
-    const evidence = await waitFor(display, '没有显示题型和问法的掌握状态');
-    assert.match(evidence.type, /问法待补.*无提示答对 1 \/ 1/);
-    assert.match(evidence.form, /样本较少.*曝光 1 次.*无提示答对 1 \/ 1/);
+    const evidence = await waitFor(display, '没有显示题型和问法');
+    assert.equal(evidence.type, false);
+    assert.equal(evidence.form, false);
+    assert.equal(evidence.summary, '查看问法');
     assert.equal(evidence.overflow, false);
     await browser.reload();
     assert.deepEqual(await waitFor(display, '刷新后没有恢复掌握状态'), evidence);

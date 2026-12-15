@@ -1468,11 +1468,6 @@
     return stats;
   }
 
-  function summarizeGroup(group, rows) {
-    const stats = groupCounts(rows);
-    return `${group} · ${stats.total ? statText(stats) : '未测'}`;
-  }
-
   function renderPerformanceChart(rows) {
     const groups = [...new Set(rows.map(row => row.group))];
     const items = groups.map(group => {
@@ -1503,10 +1498,16 @@
       row('换问法', '迁移', diagnostic.migration)];
   }
 
-  function masteryText({ status, shown, attempted, correct, sampleSize }) {
-    if (!shown) return status;
-    const samples = sampleSize !== undefined && sampleSize < attempted ? ` · 不同题 ${sampleSize} 道` : '';
-    return `${status} · 曝光 ${shown} 次${attempted ? ` · 无提示答对 ${correct} / ${attempted}` : ' · 暂无独立作答'}${samples}`;
+  const masteryLabels = {
+    '需要加强': '还需多练',
+    '继续验证': '再试几道看看',
+    '完全掌握': '已熟练掌握'
+  };
+
+  function masteryFeedback({ status, forms }) {
+    if (forms && Object.values(forms).some(form => !masteryLabels[form.status])) return '';
+    const label = masteryLabels[status];
+    return label ? `<small data-pinyin>${label}</small>` : '';
   }
 
   function renderLearningStatus() {
@@ -1543,13 +1544,11 @@
           item.assisted.correct ? ' · 提示后答对' : ' · 提示后仍需练习' : ''}</small></li>`).join('')}</ul>`) : '',
       card(`${heading('题型分布')}${groupedRows(rows, row => {
         const evidence = mastery[row.id];
-        const covered = row.forms.filter(({ form }) => evidence.forms[form].attempted).length;
-        return `<li><h3 data-pinyin>${escape(row.title)}</h3><small data-pinyin>${masteryText(evidence)}</small>
-          ${row.counts.total ? bar(row.counts) : ''}
-          <details class="variant-distribution"><summary data-pinyin>已测 ${covered} / ${row.forms.length} 种问法</summary>
+        return `<li><h3 data-pinyin>${escape(row.title)}</h3>${masteryFeedback(evidence)}
+          <details class="variant-distribution"><summary data-pinyin>查看问法</summary>
             <ul class="rows">${row.forms.map(({ form, label }) => `<li><p data-pinyin>${escape(label)}</p>
-              <small data-pinyin>${masteryText(evidence.forms[form])}</small></li>`).join('')}</ul></details></li>`;
-      }, summarizeGroup)}`)
+              ${masteryFeedback(evidence.forms[form])}</li>`).join('')}</ul></details></li>`;
+      })}`)
     ].join(''), true);
     updateAdvice(state.draft?.adaptive?.advice);
     if (total.total && adaptiveClient && !cached) void refreshLearningStatus({ total, rows, recent, seat });
