@@ -75,8 +75,6 @@
   let pendingUpgrade;
   let pendingResumedBackup = null;
   let view;
-  let pendingSummary;
-  let reviewRevision = 0;
   let seatClient = null;
   let visibleReview = null;
   const pendingReviewStep = new WeakSet();
@@ -210,15 +208,11 @@
     if (question.diagram) renderDiagram(container.querySelector('[data-diagram]'), question.diagram);
   }
 
-  function statText(counts) {
-    return `${counts.total} 题 · ${counts.correct} 对 · ${counts.wrong} 错`;
-  }
-
   function bar(counts) {
     return `<span class="bar" aria-hidden="true"><span style="flex:${counts.correct}"></span><span style="flex:${counts.wrong}"></span><span style="flex:${counts.blank}"></span></span>`;
   }
 
-  function practiceLibrary(mastery, distribution) {
+  function practiceLibrary(mastery, distribution, topic) {
     const base = preview ? 'math-assessment.html' : '';
     const aliases = {'two-and-four-legs':'鸡兔同笼','age-difference':'年龄问题','two-digit-numbers':'摆两位数','wrong-number':'错算还原'};
     const link = (title, href, label = title, mark) =>
@@ -253,11 +247,13 @@
       <div class="practice-section-action">${randomLink(section, '本板块随机练')}</div>
       <ul class="rows">${section.types.map(typeRow).join('')}</ul></details>`).join('');
     return card(`<div class="library-heading">${heading('学习情况')}
-      ${mastery ? `<details class="mastery-key">
-        <summary aria-label="掌握情况边框图例"><span aria-hidden="true">?</span></summary>
-        <ul>${Object.entries(markLabels).map(([mark, label]) =>
-          `<li><span data-mastery="${mark}" aria-hidden="true"></span><span data-pinyin>${label}</span></li>`).join('')}</ul>
-      </details>` : ''}</div>
+      ${mastery ? `<ul class="mastery-key" aria-label="掌握情况图例">${Object.entries(markLabels).map(([mark, label]) =>
+        `<li data-mastery="${mark}" aria-label="${label}" title="${label}">${shortMarks[mark]}</li>`).join('')}</ul>` : ''}</div>
+      ${mastery ? `<p id="practice-advice" class="muted" role="status" hidden data-pinyin></p>
+        <div class="actions">
+          <a class="primary route-link" href="${topic ? practiceHash(topic.id) : '#'}">${pinyin(topic ? '继续练习 · ' + topic.title : '继续综合练习')}</a>
+          ${topic ? '<a class="secondary route-link" href="#" data-pinyin>继续综合练习</a>' : ''}
+        </div>` : ''}
       <section class="practice-library">
         <input type="search" aria-label="搜索题型或问法" placeholder="搜索题型或问法">
         ${hasWeak ? '<label class="weak-filter"><input type="checkbox"><span data-pinyin>只看「还需多练」</span></label>' : ''}
@@ -1317,7 +1313,6 @@
         recordReview(trial, 'retest', { stage: 'scheduled', immediate: scheduled,
           ...(scheduled ? { id: round.questionIds[round.current] } : {}) });
         delete state.streamSummary;
-        reviewRevision++;
       }
       recordReview(trial, 'reviewFinish', { finding: trial.finding.code, attempts: trial.attempts.length,
         ...(trial.coaching?.result ? { assistedCorrect: trial.coaching.result.correct } : {}) });
@@ -1489,6 +1484,7 @@
       row('换问法', '迁移', diagnostic.migration)];
   }
 
+  const shortMarks = { pending: '待定', weak: '多练', checking: '再测', mastered: '掌握' };
   const markLabels = {
     pending: '练习不足，暂不判断',
     weak: '还需多练',
@@ -1512,33 +1508,15 @@
   function renderPracticeHub() {
     view = 'summary';
     const topic = model.topicFor(state.draft);
-    const { rounds, distribution, total, forms, recent } = model.practiceContext(state);
-    const rows = bank.streamTypes.map(type => ({ ...type, counts: distribution[type.id], forms: forms[type.id] }));
+    const { rounds, distribution, recent } = model.practiceContext(state);
     const seat = seatResult(rounds, state.seatReview?.history);
     const seatSection = seat ? card(`${heading('座位题诊断')}<ul class="rows" data-seat-evidence>${seat.map(item =>
       `<li><h3 data-pinyin>${item.title}</h3><small data-pinyin>${item.status}${item.correct + item.wrong ?
         ` · 答对 ${item.correct} · 答错 ${item.wrong}` : ''}</small></li>`).join('')}</ul>`) : '';
-    const cached = state.streamSummary?.count === total.total ? state.streamSummary : null;
-    const activity = journal.totals(state.practiceJournal);
     const recentReviews = recent.filter(item => item.review).slice(-5).reverse();
     const mastery = model.practiceMastery(state);
-    const remaining = rows.filter(row => !mastery[row.id].attempted).length;
     mount([
-      card(`${heading('学习概览')}
-        ${total.total ? `<p class="stat-line" data-pinyin>${statText(total)} · ${remaining} 类未测</p>${bar(total)}` : ''}
-        <p id="practice-advice" class="muted" role="status" hidden data-pinyin></p>
-        <div id="practice-summary" aria-live="polite">${cached ? summaryText(cached) :
-          !total.total ? '<p class="muted" data-pinyin>完成练习后，这里会显示学习情况。</p>' :
-          adaptiveClient ? '<p class="muted" data-pinyin>正在整理学习情况。</p>' : ''}</div>
-        <div class="actions">
-          <a class="primary route-link" href="${topic ? practiceHash(topic.id) : '#'}">${pinyin(topic ? '继续练习 · ' + topic.title : '继续综合练习')}</a>
-          ${topic ? '<a class="secondary route-link" href="#" data-pinyin>继续综合练习</a>' : ''}
-        </div>`),
-      practiceLibrary(mastery, distribution),
-      activity.shown ? card(`${heading('练习记录')}
-        <p data-pinyin>提交 ${activity.submitted} 次 · 跳过 ${activity.skipped} 次 · 求助 ${activity.help} 次</p>
-        <p data-pinyin>Agent 推荐后展示 ${activity.agentShown} 题 · 引导 ${activity.agentGuided} 次 · 独立复测 ${activity.retests} 次</p>
-        <div class="actions">${button('export-practice-journal', '导出练习记录')}</div>`) : '',
+      practiceLibrary(mastery, distribution, topic),
       seatSection,
       recentReviews.length ? card(`${heading('最近追问')}<ul class="rows">${recentReviews.map(item =>
         `<li><h3 data-pinyin>${escape(item.formLabel ?? item.type)}</h3>
@@ -1547,62 +1525,6 @@
     ].join(''), true);
     bindPracticeLibrary();
     updateAdvice(state.draft?.adaptive?.advice);
-    if (total.total && adaptiveClient && !cached) void refreshLearningStatus({ total, rows, recent, seat });
-  }
-
-  function summaryText(summary) {
-    return `<p data-pinyin>${escape(summary.overview)}</p>${summary.findings?.length ? `<ul class="rows">${summary.findings.map(item =>
-      `<li><h3 data-pinyin>${escape(item.observation)}</h3><p data-pinyin>${escape(item.practice)}</p></li>`).join('')}</ul>` : ''}`;
-  }
-
-  async function refreshLearningStatus({ total, rows, recent, seat }) {
-    const count = total.total;
-    const revision = reviewRevision;
-    const key = `${count}:${revision}`;
-    if (pendingSummary === key) return;
-    pendingSummary = key;
-    const requested = record('summaryRequest', { answers: recent.length, total: count });
-    save();
-    const started = performance.now();
-    try {
-      const { value, error } = await requestAdaptive('summary', client => client.summarizeAssessment({
-        streaming: true, answers: recent, total, seatDiagnostic: seat,
-        history: rows.map(({ title, counts, forms }) => ({ type: title, correct: counts.correct, wrong: counts.wrong,
-          untestedForms: forms.filter(form => !form.counts.total).length,
-          forms: forms.filter(form => form.counts.total).map(form => ({ name: form.label, transfer: Boolean(form.transfer),
-            correct: form.counts.correct, wrong: form.counts.wrong })) }))
-      }));
-      const text = (value, limit) => typeof value === 'string' && Boolean(value.trim()) && value.length <= limit;
-      if (bridge.invalidated) return;
-      const stale = reviewRevision !== revision || model.practiceContext(state).total.total !== count;
-      const accepted = text(value?.overview, 500);
-      record('summaryResult', { requested, outcome: stale ? 'stale' : accepted ? 'accepted' : error ?? 'invalid', ...elapsedSince(started) });
-      if (!stale && accepted) {
-        const findings = Array.isArray(value.findings) ? value.findings.filter(item =>
-          text(item?.observation, 120) && text(item?.practice, 120)).slice(0, 3) : [];
-        state.streamSummary = { count, overview: value.overview, findings: findings.map(({ observation, practice }) => ({ observation, practice })) };
-      }
-      save();
-      if (stale) return;
-      const panel = app.querySelector('#practice-summary');
-      if (!panel) return;
-      panel.innerHTML = state.streamSummary?.count === count ? summaryText(state.streamSummary) :
-        '<p class="muted" data-pinyin>这次先看下方的作答记录。</p>';
-      window.PinyinAid.annotate(panel);
-    } finally {
-      if (pendingSummary === key) pendingSummary = undefined;
-    }
-  }
-
-  function exportPracticeJournal() {
-    const events = state.practiceJournal;
-    const report = { ...events, totals: journal.totals(events) };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
-    const download = document.createElement('a');
-    download.href = url;
-    download.download = 'math-practice-journal.json';
-    download.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   app.addEventListener('input', event => {
@@ -1686,10 +1608,6 @@
 
   app.addEventListener('click', event => {
     const option = event.target;
-    if (option.closest('[data-action="export-practice-journal"]')) {
-      exportPracticeJournal();
-      return;
-    }
     const closeGuide = option.closest('[data-action="close-agent-guide"]');
     if (view === 'seat-trial' && closeGuide) {
       if (closeGuide.disabled || closeGuide.closest('[inert]')) return;

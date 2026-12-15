@@ -367,20 +367,31 @@
   background: var(--project-primary);
   vertical-align: super;
 }
-#practice-summary { overflow-wrap: anywhere; }
-#practice-summary .rows { grid-template-columns: minmax(0, 1fr); }
-.library-heading { display: grid; grid-template-columns: 1fr auto; align-items: center; }
-.library-heading h2 { margin: 0; }
-.mastery-key { display: contents; }
-.mastery-key summary { display: grid; place-items: center; width: 44px; cursor: pointer; }
-.mastery-key summary::-webkit-details-marker { display: none; }
-.mastery-key summary span {
-  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
-  background: var(--project-soft); color: var(--project-primary); font-weight: 700;
+.library-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.library-heading h2 { margin: 0; white-space: nowrap; }
+.mastery-key {
+  display: flex;
+  align-items: center;
+  gap: clamp(4px, 1vw, 10px);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+  white-space: nowrap;
 }
-.mastery-key ul { grid-column: 1 / -1; padding: 8px 0; margin: 0; list-style: none; }
-.mastery-key li { display: flex; align-items: center; gap: 12px; padding: 5px 0; }
-.mastery-key [data-mastery] { width: 42px; height: 24px; border-radius: 7px; }
+.mastery-key li {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: 32px;
+  width: clamp(40px, 10vw, 60px);
+  border-radius: 8px;
+}
+@media (max-width: 380px) {
+  .library-heading h2 { font-size: 18px; }
+  .mastery-key { font-size: 12px; gap: 3px; }
+  .mastery-key li { width: 35px; height: 28px; }
+}
 .assessment [data-mastery="pending"] { border: 1px dashed var(--project-muted); }
 .assessment [data-mastery="weak"] { border: 2px solid var(--project-danger); }
 .assessment [data-mastery="checking"] { border: 2px dotted var(--project-focus); }

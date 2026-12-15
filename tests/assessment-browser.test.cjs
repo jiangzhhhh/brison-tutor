@@ -501,7 +501,7 @@ test('数学题号旁反映 Agent 状态，本机书架配置可续用', {
   });
 });
 
-test('综合练习由本地出题，Agent 仍可生成学习总结和追问引导', {
+test('综合练习由本地出题，Agent 仍可提供追问引导', {
   timeout: 30000,
   skip: executable ? false : '没有找到 Chrome 或 Chromium，可用 CHROME_BIN 指定浏览器'
 }, async t => {
@@ -533,7 +533,7 @@ test('综合练习由本地出题，Agent 仍可生成学习总结和追问引�
     await submit(browser, answers);
     return request('guide');
   };
-  await t.test('配置 Agent 后仍本地出题，跳过、撤销和学习总结可用', async () => {
+  await t.test('配置 Agent 后仍本地出题，跳过和撤销后可续练，查看学习情况不请求总结', async () => {
     const first = 'ruler:param-v1:offset-mark:3-9';
     await browser.seed(first, 914);
     await browser.open('?api_key=math-fixture');
@@ -550,11 +550,9 @@ test('综合练习由本地出题，Agent 仍可生成学习总结和追问引�
     await until(browser, item => item.id === local && item.original, '不能撤销跳过');
     assert.equal(await recommendationCount(), 0);
     await click(browser, '#practice-link');
-    await waitFor(() => browser.evaluate(() => {
-      const summary = document.querySelector('#practice-summary')?.cloneNode(true);
-      summary?.querySelectorAll('rt, rp').forEach(note => note.remove());
-      return summary?.textContent.includes('这次练了读尺子。');
-    }), '没有显示 Agent 生成的学习总结');
+    await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '未打开学习情况');
+    assert.ok(await browser.evaluate(() => !document.querySelector('#practice-summary') &&
+      !window.mathAgentFixture.some(item => item.kind === 'summary')));
     await click(browser, '#assessment a.primary.route-link');
     await until(browser, item => item.id === local && item.original, '没有从学习情况恢复本地题');
     await browser.reload();
@@ -654,22 +652,12 @@ test('综合练习由本地出题，Agent 仍可生成学习总结和追问引�
       ['guideAction', 2, 'try-again']
     ]);
     await click(browser, '#practice-link');
-    await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('[data-action="export-practice-journal"]'))), '没有提供归档导出');
-    const exported = await browser.evaluate(async () => {
-      const create = URL.createObjectURL;
-      let exported;
-      URL.createObjectURL = blob => {
-        exported = blob;
-        return create(blob);
-      };
-      document.querySelector('[data-action="export-practice-journal"]').click();
-      URL.createObjectURL = create;
-      return JSON.parse(await exported.text());
-    });
-    assert.equal(exported.version, 1);
-    assert.equal(exported.totals.agentGuided, 1);
-    assert.equal(exported.totals.assistedWrong, 1);
-    assert.equal(exported.totals.correct, 0);
+    await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '未打开学习情况');
+    assert.equal(await browser.evaluate(() => !!document.querySelector('[data-action="export-practice-journal"]')), false);
+    const totals = await browser.evaluate(events => window.MathPracticeJournal.totals(events), (await state()).practiceJournal);
+    assert.equal(totals.agentGuided, 1);
+    assert.equal(totals.assistedWrong, 1);
+    assert.equal(totals.correct, 0);
   });
 
   await t.test('数线段的 Agent 引导沿原边着色，切换和刷新不叠提示框', async () => {
@@ -831,7 +819,7 @@ function guideComponents(text, extra = false) {
   return items;
 }
 
-test('学习情况以边框标识问法，问号展开图例', { skip: !executable }, async t => {
+test('学习情况以边框标识问法，标题同行常显图例', { skip: !executable }, async t => {
   const browser = await startBrowser(t);
   const history = [];
   for (const [type, form, size, correct] of [
@@ -850,14 +838,21 @@ test('学习情况以边框标识问法，问号展开图例', { skip: !executab
   await browser.seed('ruler:param-v1:offset-mark:3-9', 320, [], { history });
   await click(browser, '#practice-link');
   await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.mastery-key'))), '未显示图例入口');
-  await click(browser, '.mastery-key summary');
   assert.deepEqual(await browser.evaluate(() => [...document.querySelectorAll('.mastery-key [data-mastery]')].map(sample => {
     const link = document.querySelector(`.practice-forms a[data-mastery="${sample.dataset.mastery}"]`);
     if (!sample.getClientRects().length || !link || getComputedStyle(link).border !== getComputedStyle(sample).border) return null;
     return getComputedStyle(link).borderTopStyle;
   })), ['dashed', 'solid', 'dotted', 'double']);
-  await click(browser, '.mastery-key summary');
-  assert.equal(await browser.evaluate(() => document.querySelector('.mastery-key').open), false);
+  for (const width of [820, 390, 320]) {
+    await browser.resize(width);
+    assert.ok(await browser.evaluate(() => {
+      const title = document.querySelector('.library-heading h2').getBoundingClientRect();
+      const key = document.querySelector('.mastery-key').getBoundingClientRect();
+      const parent = document.querySelector('.library-heading').getBoundingClientRect();
+      return title.right <= key.left && Math.abs(parent.right - key.right) < 1 &&
+        Math.abs(title.top + title.bottom - key.top - key.bottom) < 2 && document.documentElement.scrollWidth <= innerWidth;
+    }), `${width}px 图例应与标题同行且靠右`);
+  }
   assert.deepEqual(await browser.evaluate(() => {
     const summary = document.querySelector('[data-group="计算"] > summary');
     return {
