@@ -3297,8 +3297,12 @@ async function focusedCatalog(browser) {
   assert.deepEqual(await browser.evaluate(() => [
     document.querySelectorAll('.practice-library .practice-section-action a').length,
     document.querySelectorAll('.practice-library [data-practice-type]').length,
-    document.querySelectorAll('.practice-library .practice-forms a').length
+    document.querySelectorAll('.practice-library .practice-forms a[href^="#practice/"]').length
   ]), [7, bank.streamTypes.length, bank.streamTypes.reduce((total, type) => total + bank.formsFor(type.id).length, 0)]);
+  assert.ok(await browser.evaluate(() => [...document.querySelectorAll('.practice-forms li')].every(row => {
+    const topic = row.querySelector('a.secondary').hash.slice('#practice/'.length);
+    return new URL(row.querySelector('.practice-guide').href).searchParams.get('review') === topic;
+  })));
   await click(browser, `${section} > summary`);
   assert.equal(await browser.evaluate(selector => document.querySelector(selector).getClientRects().length, sectionLink), 1);
   assert.equal(await browser.evaluate(selector => document.querySelector(selector).ariaLabel, sectionLink), '本板块随机练：认识时间');
@@ -3752,17 +3756,17 @@ test('错算双填空保留草稿、错因和换题复测', async t => {
 });
 
 test('引导书架按问法检索，原题和双填空均不写学习记录', async t => {
-  const browser = await startBrowser(t);
+  const browser = await startBrowser(t, { pagePath: math + '/math-assessment.html?review=library' });
   await browser.seed('calculation-recovery:param-v1:wrong-number:48-6-10-0', 788);
   const saved = () => browser.evaluate(key => navigator.locks.request(key, () => localStorage.getItem(key)), key);
   const before = await saved();
   assert.ok(before);
   await browser.open('?review=library');
   const entries = await browser.evaluate(() => {
-    const input = document.querySelector('.review-library input');
+    const input = document.querySelector('.practice-library input');
     input.value = '错算';
     input.dispatchEvent(new Event('input'));
-    return [...document.querySelectorAll('.review-library details a:not([hidden])')].map(a => a.href);
+    return [...document.querySelectorAll('.practice-library li:not([hidden]) > .practice-guide')].map(a => a.href);
   });
   assert.equal(entries.length, 2);
   await browser.open(entries.find(url => url.includes('wrong-number')));

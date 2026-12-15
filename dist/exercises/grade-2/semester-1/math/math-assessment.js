@@ -230,9 +230,11 @@
 
   function renderPracticeMenu() {
     view = 'practice';
+    const base = preview ? 'math-assessment.html' : '';
+    const aliases = {'two-and-four-legs':'鸡兔同笼','age-difference':'年龄问题','two-digit-numbers':'摆两位数','wrong-number':'错算还原'};
     const link = (title, href, label = title) =>
       `<a class="secondary route-link" href="${escape(href)}" aria-label="${escape(label)}">${pinyin(title)}</a>`;
-    const randomLink = (topic, title) => `<a class="primary route-link" href="${practiceHash(topic.id)}"
+    const randomLink = (topic, title) => `<a class="primary route-link" href="${base}${practiceHash(topic.id)}"
       aria-label="${escape(`${title}：${topic.title}`)}">${pinyin(title)}</a>`;
     const typeRow = type => {
       const lesson = practiceLessons.get(type.id);
@@ -243,7 +245,11 @@
             ${lesson ? link(lesson.title, lesson.href) : ''}
           </div>
           <ul class="practice-forms">${type.variants.map(variant =>
-            `<li>${link(variant.title, practiceHash(variant.id), `随机练这个问法：${variant.title}`)}</li>`).join('')}</ul>
+            `<li data-search="${escape(type.title + variant.title + (aliases[variant.forms[0]] ?? ''))}">
+              ${link(variant.title, base + practiceHash(variant.id), `随机练这个问法：${variant.title}`)}
+              <a class="primary route-link practice-guide" href="?review=${encodeURIComponent(variant.id)}"
+                aria-label="${escape('进入引导：' + variant.title)}">${pinyin('进入引导')}</a>
+            </li>`).join('')}</ul>
         </div>
       </details></li>`;
     };
@@ -252,15 +258,53 @@
       <div class="practice-section-action">${randomLink(section, '本板块随机练')}</div>
       <ul class="rows">${section.types.map(typeRow).join('')}</ul></details>`).join('');
     mount(card(`${heading('专项练习')}
-      <section class="practice-library"><h3 data-pinyin>按范围随机练</h3>${library}</section>
-      <div class="actions"><a class="primary route-link" href="#">${pinyin('继续综合练习')}</a></div>`), true);
-    for (const disclosure of app.querySelectorAll('.practice-library details')) {
+      <section class="practice-library"><p data-pinyin>点问法自己练，点「进入引导」跟着步骤学。</p>
+        <input type="search" aria-label="搜索题型或问法" placeholder="搜索题型或问法">
+        <p role="status"></p>${library}</section>
+      <div class="actions"><a class="primary route-link" href="${base}#">${pinyin('继续综合练习')}</a></div>`), true);
+    const menu = app.querySelector('.practice-library');
+    const search = menu.querySelector('input');
+    for (const disclosure of menu.querySelectorAll('details')) {
       const id = disclosure.dataset.group ?? disclosure.dataset.practiceType;
       disclosure.open = expandedPractice.has(id);
       disclosure.addEventListener('toggle', () => {
+        if (search.value.trim()) return;
         if (disclosure.open) expandedPractice.add(id);
         else expandedPractice.delete(id);
       });
+    }
+    function filter() {
+      const term = search.value.trim();
+      let count = 0;
+      for (const group of menu.querySelectorAll('[data-group]')) {
+        const before = count;
+        for (const type of group.querySelectorAll('[data-practice-type]')) {
+          const start = count;
+          for (const row of type.querySelectorAll('[data-search]')) {
+            row.hidden = !group.dataset.group.includes(term) && !row.dataset.search.includes(term);
+            if (!row.hidden) count++;
+          }
+          type.parentElement.hidden = count === start;
+          type.open = term ? count > start : expandedPractice.has(type.dataset.practiceType);
+        }
+        group.hidden = count === before;
+        group.open = term ? count > before : expandedPractice.has(group.dataset.group);
+      }
+      menu.querySelector('[role=status]').textContent = term ? `找到 ${count} 种问法` : '';
+    }
+    search.addEventListener('input', filter);
+    const focus = params.get('focus');
+    if (focus) {
+      const guide = [...menu.querySelectorAll('.practice-guide')].find(a => a.search === '?review=' + encodeURIComponent(focus));
+      if (guide) {
+        guide.closest('[data-group]').open = guide.closest('[data-practice-type]').open = true;
+        guide.focus();
+        guide.scrollIntoView({block: 'center'});
+      }
+      params.delete('focus');
+      const url = new URL(location.href);
+      url.searchParams.delete('focus');
+      history.replaceState(history.state, '', url);
     }
   }
 
@@ -1745,6 +1789,7 @@
   // 预览只使用内存中的独立练习，不读取学习进度或初始化远程服务。
   if (preview) {
     if (window.MathReviewLibrary.start(app, params, state)) resumeAdaptive();
+    else renderPracticeMenu();
     return;
   }
 

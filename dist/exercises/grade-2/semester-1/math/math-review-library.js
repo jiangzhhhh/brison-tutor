@@ -34,49 +34,6 @@
     return '?' + params;
   }
 
-  function shelf(app) {
-    const { escape } = window.AssessmentControls;
-    const groups = new Map();
-    for (const item of catalog) {
-      if (!groups.has(item.type.group)) groups.set(item.type.group, new Map());
-      const types = groups.get(item.type.group);
-      if (!types.has(item.type)) types.set(item.type, []);
-      types.get(item.type).push(item);
-    }
-    const aliases = {'two-and-four-legs':'鸡兔同笼','age-difference':'年龄问题','two-digit-numbers':'摆两位数','wrong-number':'错算还原'};
-    const link = item => `<a data-alias="${aliases[item.variant.form] ?? ''}" href="?review=${encodeURIComponent(item.key)}">${escape(item.variant.label)}</a>`;
-    app.innerHTML = `<section class="review-library">
-      <input type="search" aria-label="搜索题型或问法" placeholder="搜索题型或问法">
-      <p role="status"></p>
-      ${[...groups].map(([group,types]) => `<section><h2>${escape(group)}</h2>
-        ${[...types].map(([type,items]) => `<details><summary>${escape(type.title)} · ${items.length}</summary>
-          <div>${items.map(link).join('')}</div></details>`).join('')}</section>`).join('')}</section>`;
-    const input = app.querySelector('input');
-    function filter() {
-      const term = input.value.trim();
-      let count = 0;
-      for (const group of app.querySelectorAll('.review-library > section')) {
-        let visible = false;
-        for (const list of group.querySelectorAll('details')) {
-          const match = (group.querySelector('h2').textContent + list.querySelector('summary').textContent).includes(term);
-          const links = [...list.querySelectorAll('a')];
-          for (const a of links) {
-            a.hidden = !match && !(a.textContent + a.dataset.alias).includes(term);
-            if (!a.hidden) count++;
-          }
-          list.hidden = links.every(a => a.hidden);
-          list.open = Boolean(term) && !list.hidden;
-          if (!list.hidden) visible = true;
-        }
-        group.hidden = !visible;
-      }
-      app.querySelector('[role=status]').textContent = term ? '找到 ' + count + ' 种问法' :
-        bank.streamTypes.length + ' 个题型 · ' + count + ' 种问法';
-    }
-    input.oninput = filter;
-    filter();
-  }
-
   // 按正式协议回放前置题，不修改原题答案，也不跳过依赖校验。
   const wrongValue = f => f.options ? f.options.find(v => v !== f.expected) : String(f.expected === 0 ? 1 : 0);
   function answer(protocol, trial, step, miss = -1) {
@@ -316,12 +273,12 @@
     const title = document.querySelector('.assessment-header h1');
     document.querySelector('#practice-link').href = 'math-assessment.html#practice';
     document.querySelector('#learning-status-link').href = 'math-assessment.html#learning-status';
-    title.textContent = document.title = '数学引导书架';
     const key = params.get('review');
     const source = catalog.find(item => item.key === key);
     const q = source ? sample(source) : key && key !== 'library' ? bank.getQuestion(key) : null;
     const entry = q && catalog.find(item => item.type.id === q.typeId && item.variant.form === bank.describeForm(q)?.form);
-    if (!entry) { shelf(app); return; }
+    if (!entry) return false;
+    document.querySelector('#practice-link').href = 'math-assessment.html?focus=' + encodeURIComponent(entry.key) + '#practice';
     const wrong = params.has('wrong');
     if (source) {
       params.set('review',q.id);
