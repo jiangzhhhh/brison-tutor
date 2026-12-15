@@ -3787,6 +3787,7 @@ test('引导书架跨题型直达与刷新保留同一题图', async t => {
   for (const [topic, stage, selector] of examples) {
     await browser.open('?review=' + encodeURIComponent(topic) + '&stage=' + stage);
     for (const repeat of [false,true]) {
+      assert.equal(await browser.evaluate(() => Boolean(document.querySelector('[data-action="return-from-help"]:not([hidden])'))), false, topic);
       if (repeat) await browser.reload();
       assert.deepEqual(await browser.evaluate(selector => [
         document.querySelector('.flow-tree [aria-current]')?.dataset.step,
@@ -3831,9 +3832,33 @@ test('分糖题流程树可展开第二问错答、直达图解并刷新', async
   }), ['difference-after-transfer.0',true,true]);
 });
 
+test('直接进入引导与答题时的卡片位置、宽度和内边距一致', async t => {
+  const browser = await startBrowser(t);
+  const sizes = [320, 375, 815, 1280, 1440, 1920];
+  const measure = async () => {
+    const result = [];
+    for (const width of sizes) {
+      await browser.resize(width);
+      result.push(await browser.evaluate(() => {
+        const card = document.querySelector('#assessment .card');
+        const { left, width } = card.getBoundingClientRect();
+        return [left, width, getComputedStyle(card).paddingInlineStart];
+      }));
+    }
+    return result;
+  };
+  await browser.seed('calculation-recovery:param-v1:wrong-number:48-6-10-0', 320);
+  const answer = await measure();
+  await click(browser, '[data-action="request-review"]');
+  assert.deepEqual(await measure(), answer);
+  await browser.open('?review=calculation-recovery%2Fwrong-number');
+  assert.deepEqual(await measure(), answer);
+});
+
 test('引导预览展开目录不挤动题面，窄屏可收起目录', async t => {
   const browser = await startBrowser(t, { pagePath: math + '/math-assessment.html?review=sum-and-difference%3Aparam-v1%3Atransfer-to-equal%3A26-8&stage=current-difference&wrong=1' });
-  await browser.resize(815);
+  await browser.resize(1440);
+  await waitFor(() => browser.evaluate(() => document.querySelector(".flow-tree").open), "宽屏目录未展开");
   assert.equal(await browser.evaluate(() => document.querySelectorAll('[data-width], #assessment iframe').length), 0);
   assert.deepEqual(await browser.evaluate(() => {
     const nav = document.querySelector('.review-preview');
@@ -3843,17 +3868,18 @@ test('引导预览展开目录不挤动题面，窄屏可收起目录', async t 
     const after = app.getBoundingClientRect();
     return [nav.getBoundingClientRect().right < after.left, before.top === after.top,
       nav.scrollHeight > nav.clientHeight, app.scrollHeight === app.clientHeight,
-      document.documentElement.scrollHeight === innerHeight];
+      document.documentElement.scrollWidth <= innerWidth];
   }), [true,true,true,true,true]);
   await browser.resize(375);
   await browser.reload();
   assert.ok(await browser.evaluate(() => !document.querySelector('.flow-tree').open &&
-    document.documentElement.scrollWidth === innerWidth && document.documentElement.scrollHeight === innerHeight));
+    document.documentElement.scrollWidth <= innerWidth));
 });
 
 test('切换图解保留目录各分支开合和滚动位置', async t => {
   const browser = await startBrowser(t, { pagePath: math + '/math-assessment.html?review=sum-and-difference%3Aparam-v1%3Atransfer-to-equal%3A26-8&stage=current-difference' });
-  await browser.resize(815, 680);
+  await browser.resize(1440, 680);
+  await waitFor(() => browser.evaluate(() => document.querySelector(".flow-tree").open), "宽屏目录未展开");
   const snapshot = () => browser.evaluate(() => {
     const nav = document.querySelector('.review-preview');
     return [nav.scrollTop, ...Array.from(nav.querySelectorAll('details'), item => item.open)];

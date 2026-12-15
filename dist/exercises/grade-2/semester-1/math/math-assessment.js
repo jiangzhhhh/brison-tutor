@@ -730,6 +730,7 @@
 
   function renderReview(records, protocol) {
     const trial = records.current;
+    const canReturn = !preview && trial.trigger === 'help';
     if (preview) window.MathReviewLibrary.sync(trial, protocol);
     const entering = view !== 'seat-trial' || visibleReview?.records !== records;
     visibleReview = { records, protocol };
@@ -737,7 +738,7 @@
     const question = protocol.questionFor(trial);
     if (protocol === questionReview && window.MathRecovery.isTrial(trial)) {
       if (!trial.current) return;
-      const back = trial.trigger === 'help' ? button('return-from-help', '回去答题') : '';
+      const back = canReturn ? button('return-from-help', '回去答题') : '';
       mount(card(window.MathRecovery.markup(question, back)), false);
       noteProbe(trial);
       window.MathRecovery.bind(app, question, trial, value => {
@@ -771,7 +772,7 @@
     app.querySelector('#seat-slider').removeAttribute('data-agent-guide');
     if (app.querySelector('.seat-scene[data-agent-scene]')) applyAgentScene(question);
     const returnButton = app.querySelector('[data-action="return-from-help"]');
-    returnButton.hidden = trial.trigger !== 'help';
+    returnButton.hidden = !canReturn;
     if (!returnButton.hidden) window.PinyinAid.annotate(returnButton);
     const frame = protocol.walkthroughFrame?.(trial);
     const showingHint = Boolean(frame || trial.coaching);
@@ -1760,7 +1761,7 @@
       }
       return;
     }
-    if (view === 'seat-trial' && option.closest('[data-action="return-from-help"]')) {
+    if (!preview && view === 'seat-trial' && option.closest('[data-action="return-from-help"]')) {
       const round = state.draft;
       const trial = visibleReview.records.current;
       if (visibleReview.records === model.pendingReview(round) && model.returnFromHelp(round)) {
