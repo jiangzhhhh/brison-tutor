@@ -242,8 +242,13 @@
     const key = 'brison.math.review.directory';
     const branches = [...tree.querySelectorAll('details')];
     const layout = matchMedia('(max-width: 1359px)');
-    layout.addEventListener('change', () => { tree.open = !layout.matches; });
-    tree.open = !layout.matches;
+    // 切换宽度后可能先触发 pagehide，保存时应使用目录已经应用的布局。
+    let compact = layout.matches;
+    layout.addEventListener('change', () => {
+      compact = layout.matches;
+      tree.open = !compact;
+    });
+    tree.open = !compact;
     let saved;
     try {
       saved = JSON.parse(sessionStorage.getItem(key));
@@ -251,7 +256,7 @@
       // 存储不可用时仍可按链接打开当前步骤。
     }
     if (saved?.id === q.id && Array.isArray(saved.open) && saved.open.length === branches.length) {
-      if (saved.compact === layout.matches) tree.open = saved.root;
+      if (saved.compact === compact) tree.open = saved.root;
       branches.forEach((branch,i) => {
         branch.open = saved.open[i] || Boolean(branch.querySelector('[aria-current="step"]'));
       });
@@ -262,7 +267,7 @@
     window.addEventListener('pagehide', () => {
       try {
         sessionStorage.setItem(key, JSON.stringify({
-          id:q.id, compact:layout.matches, root:tree.open, open:branches.map(branch => branch.open), top:tools.scrollTop
+          id:q.id, compact, root:tree.open, open:branches.map(branch => branch.open), top:tools.scrollTop
         }));
       } catch {
         // 目录偏好不影响作答与进度保存。
