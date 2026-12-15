@@ -34,7 +34,6 @@
   if (bridge.isManagementFrame) return;
 
   const app = document.getElementById('assessment');
-  const statusLink = document.getElementById('learning-status-link');
   const practiceLink = document.getElementById('practice-link');
   const practicePrefix = '#practice/';
   const practiceHash = topic => `${practicePrefix}${topic}`;
@@ -216,82 +215,91 @@
   }
 
   function bar(counts) {
-    return `<div class="bar" aria-hidden="true"><span style="flex:${counts.correct}"></span><span style="flex:${counts.wrong}"></span><span style="flex:${counts.blank}"></span></div>`;
+    return `<span class="bar" aria-hidden="true"><span style="flex:${counts.correct}"></span><span style="flex:${counts.wrong}"></span><span style="flex:${counts.blank}"></span></span>`;
   }
 
-  function groupedRows(rows, renderRow, renderGroup = group => group) {
-    const groups = [...new Set(rows.map(row => row.group))];
-    return groups.map(group => {
-      const groupRows = rows.filter(row => row.group === group);
-      return `<details data-group="${escape(group)}"><summary data-pinyin>${escape(renderGroup(group, groupRows))}</summary>
-        <ul class="rows">${groupRows.map(renderRow).join('')}</ul></details>`;
-    }).join('');
-  }
-
-  function renderPracticeMenu() {
-    view = 'practice';
+  function practiceLibrary(mastery, distribution) {
     const base = preview ? 'math-assessment.html' : '';
     const aliases = {'two-and-four-legs':'鸡兔同笼','age-difference':'年龄问题','two-digit-numbers':'摆两位数','wrong-number':'错算还原'};
-    const link = (title, href, label = title) =>
-      `<a class="secondary route-link" href="${escape(href)}" aria-label="${escape(label)}">${pinyin(title)}</a>`;
+    const link = (title, href, label = title, mark) =>
+      `<a class="secondary route-link" href="${escape(href)}" ${markAttributes(mark, label)}>${pinyin(title)}</a>`;
     const randomLink = (topic, title) => `<a class="primary route-link" href="${base}${practiceHash(topic.id)}"
       aria-label="${escape(`${title}：${topic.title}`)}">${pinyin(title)}</a>`;
+    let hasWeak = false;
     const typeRow = type => {
       const lesson = practiceLessons.get(type.id);
-      return `<li><details data-practice-type="${type.id}"><summary data-pinyin>${escape(type.title)}</summary>
+      const evidence = mastery?.[type.id];
+      return `<li><details data-practice-type="${type.id}"><summary data-pinyin ${markAttributes(masteryMark(evidence), type.title)}>${escape(type.title)}</summary>
         <div class="practice-type-options">
           <div class="practice-type-actions">
             ${randomLink(type, '本题型随机练')}
             ${lesson ? link(lesson.title, lesson.href) : ''}
           </div>
-          <ul class="practice-forms">${type.variants.map(variant =>
-            `<li data-search="${escape(type.title + variant.title + (aliases[variant.forms[0]] ?? ''))}">
-              ${link(variant.title, base + practiceHash(variant.id), `随机练这个问法：${variant.title}`)}
+          <ul class="practice-forms">${type.variants.map(variant => {
+            const result = evidence?.forms[variant.forms[0]];
+            const mark = masteryMark(result);
+            if (mark === 'weak') hasWeak = true;
+            return `<li data-search="${escape(type.title + variant.title + (aliases[variant.forms[0]] ?? ''))}">
+              <div>${link(variant.title, base + practiceHash(variant.id), `随机练这个问法：${variant.title}`, mark)}</div>
               <a class="primary route-link practice-guide" href="?review=${encodeURIComponent(variant.id)}"
                 aria-label="${escape('进入引导：' + variant.title)}">${pinyin('进入引导')}</a>
-            </li>`).join('')}</ul>
+            </li>`;
+          }).join('')}</ul>
         </div>
       </details></li>`;
     };
     const library = model.practiceSections.map(section => `<details data-group="${escape(section.title)}">
-      <summary data-pinyin>${escape(section.title)}</summary>
+      <summary><span data-pinyin>${escape(section.title)}</span>${sectionPerformance(section, distribution)}</summary>
       <div class="practice-section-action">${randomLink(section, '本板块随机练')}</div>
       <ul class="rows">${section.types.map(typeRow).join('')}</ul></details>`).join('');
-    mount(card(`${heading('专项练习')}
-      <section class="practice-library"><p data-pinyin>点问法自己练，点「进入引导」跟着步骤学。</p>
+    return card(`<div class="library-heading">${heading('学习情况')}
+      ${mastery ? `<details class="mastery-key">
+        <summary aria-label="掌握情况边框图例"><span aria-hidden="true">?</span></summary>
+        <ul>${Object.entries(markLabels).map(([mark, label]) =>
+          `<li><span data-mastery="${mark}" aria-hidden="true"></span><span data-pinyin>${label}</span></li>`).join('')}</ul>
+      </details>` : ''}</div>
+      <section class="practice-library">
         <input type="search" aria-label="搜索题型或问法" placeholder="搜索题型或问法">
-        <p role="status"></p>${library}</section>
-      <div class="actions"><a class="primary route-link" href="${base}#">${pinyin('继续综合练习')}</a></div>`), true);
+        ${hasWeak ? '<label class="weak-filter"><input type="checkbox"><span data-pinyin>只看「还需多练」</span></label>' : ''}
+        <p role="status"></p>${library}</section>`);
+  }
+
+  function bindPracticeLibrary() {
     const menu = app.querySelector('.practice-library');
-    const search = menu.querySelector('input');
+    const search = menu.querySelector('[type=search]');
+    const weak = menu.querySelector('.weak-filter input');
     for (const disclosure of menu.querySelectorAll('details')) {
       const id = disclosure.dataset.group ?? disclosure.dataset.practiceType;
       disclosure.open = expandedPractice.has(id);
       disclosure.addEventListener('toggle', () => {
-        if (search.value.trim()) return;
+        if (search.value.trim() || weak?.checked) return;
         if (disclosure.open) expandedPractice.add(id);
         else expandedPractice.delete(id);
       });
     }
     function filter() {
       const term = search.value.trim();
+      const filtering = term || weak?.checked;
+      menu.classList.toggle('weak-only', Boolean(weak?.checked));
       let count = 0;
       for (const group of menu.querySelectorAll('[data-group]')) {
         const before = count;
         for (const type of group.querySelectorAll('[data-practice-type]')) {
           const start = count;
           for (const row of type.querySelectorAll('[data-search]')) {
-            row.hidden = !group.dataset.group.includes(term) && !row.dataset.search.includes(term);
+            row.hidden = (weak?.checked && !row.querySelector('[data-mastery="weak"]')) ||
+              (!group.dataset.group.includes(term) && !row.dataset.search.includes(term));
             if (!row.hidden) count++;
           }
           type.parentElement.hidden = count === start;
-          type.open = term ? count > start : expandedPractice.has(type.dataset.practiceType);
+          type.open = filtering ? count > start : expandedPractice.has(type.dataset.practiceType);
         }
         group.hidden = count === before;
-        group.open = term ? count > before : expandedPractice.has(group.dataset.group);
+        group.open = filtering ? count > before : expandedPractice.has(group.dataset.group);
       }
-      menu.querySelector('[role=status]').textContent = term ? `找到 ${count} 种问法` : '';
+      menu.querySelector('[role=status]').textContent = filtering ? (count ? `找到 ${count} 种问法` : '没有匹配的问法') : '';
     }
+    weak?.addEventListener('change', filter);
     search.addEventListener('input', filter);
     const focus = params.get('focus');
     if (focus) {
@@ -323,27 +331,19 @@
       record('scope', { route });
       save();
     }
-    const practicing = location.hash === '#practice' || location.hash.startsWith(practicePrefix);
-    if (practicing) practiceLink.setAttribute('aria-current', 'page');
-    else practiceLink.removeAttribute('aria-current');
-    if (practicing) {
-      statusLink.removeAttribute('aria-current');
-      const topic = model.practiceTopic(location.hash.slice(practicePrefix.length));
+    const hub = route === 'practice' || route === 'learning-status' || /^history(?:\/\d+)?$/.test(route);
+    if (hub || route.startsWith('practice/')) {
+      practiceLink.setAttribute('aria-current', 'page');
+      const topic = !hub && model.practiceTopic(location.hash.slice(practicePrefix.length));
       if (topic) resumePractice(topic.id);
-      else renderPracticeMenu();
+      else renderPracticeHub();
       return;
     }
+    practiceLink.removeAttribute('aria-current');
     if (location.hash === '#seat-review') {
-      statusLink.removeAttribute('aria-current');
       startSeatTrial();
       return;
     }
-    if (location.hash === '#learning-status' || /^#history(?:\/\d+)?$/.test(location.hash)) {
-      statusLink.setAttribute('aria-current', 'page');
-      renderLearningStatus();
-      return;
-    }
-    statusLink.removeAttribute('aria-current');
     if (/^#(?:debug|given-difference)(?:\/|$)/.test(location.hash)) {
       const url = new URL(location.href);
       url.hash = '';
@@ -440,8 +440,8 @@
   }
 
   function updateAdvice(advice) {
-    statusLink.toggleAttribute('data-pause-suggested', Boolean(advice));
-    statusLink.setAttribute('aria-label', advice ? '学习情况，可以休息一下' : '学习情况');
+    practiceLink.toggleAttribute('data-pause-suggested', Boolean(advice));
+    practiceLink.setAttribute('aria-label', advice ? '学习情况，可以休息一下' : '学习情况');
     const message = app.querySelector('#practice-advice');
     if (!message) return;
     message.hidden = !advice;
@@ -1459,30 +1459,21 @@
     void continueReview(records, protocol);
   }
 
-  function groupCounts(rows) {
-    const stats = { correct: 0, wrong: 0, blank: 0, total: 0, covered: 0 };
-    for (const row of rows) {
-      for (const status of ['correct', 'wrong', 'blank', 'total']) stats[status] += row.counts[status];
-      if (row.counts.total) stats.covered++;
+  function sectionPerformance(section, distribution) {
+    if (!distribution) return '';
+    const stats = { correct: 0, wrong: 0, blank: 0, total: 0 };
+    let covered = 0;
+    for (const type of section.types) {
+      const counts = distribution[type.id];
+      for (const key of Object.keys(stats)) stats[key] += counts[key];
+      if (counts.total) covered++;
     }
-    return stats;
-  }
-
-  function renderPerformanceChart(rows) {
-    const groups = [...new Set(rows.map(row => row.group))];
-    const items = groups.map(group => {
-      const types = rows.filter(row => row.group === group);
-      const counts = groupCounts(types);
-      const result = counts.total ? `答对 ${counts.correct} / ${counts.total} 题` : '未测';
-      return `<li>
-        <div class="performance-label"><h3 data-pinyin>${escape(group)}</h3><span data-pinyin>${result}</span></div>
-        ${counts.total ? bar(counts) : '<div class="performance-empty" aria-hidden="true"></div>'}
-        <small class="muted" data-pinyin>已测 ${counts.covered} / ${types.length} 类</small>
-      </li>`;
-    }).join('');
-    return card(`${heading('板块表现')}
-      <div class="performance-legend"><span data-pinyin>答对</span><span data-pinyin>答错</span></div>
-      <ul class="performance-chart">${items}</ul>`);
+    if (!stats.total) return '';
+    return `<span class="section-performance">
+      <span class="section-results" data-pinyin>答对 ${stats.correct} / ${stats.total} 题</span>
+      <span class="muted" data-pinyin>已练 ${covered} / ${section.types.length} 类</span>
+      ${bar(stats)}
+    </span>`;
   }
 
   function seatResult(history, trials) {
@@ -1498,19 +1489,27 @@
       row('换问法', '迁移', diagnostic.migration)];
   }
 
-  const masteryLabels = {
-    '需要加强': '还需多练',
-    '继续验证': '再试几道看看',
-    '完全掌握': '已熟练掌握'
+  const markLabels = {
+    pending: '练习不足，暂不判断',
+    weak: '还需多练',
+    checking: '再试几道看看',
+    mastered: '已熟练掌握'
   };
+  const statusMarks = { '需要加强': 'weak', '继续验证': 'checking', '完全掌握': 'mastered' };
 
-  function masteryFeedback({ status, forms }) {
-    if (forms && Object.values(forms).some(form => !masteryLabels[form.status])) return '';
-    const label = masteryLabels[status];
-    return label ? `<small data-pinyin>${label}</small>` : '';
+  function masteryMark(evidence) {
+    if (!evidence) return;
+    const { status, forms } = evidence;
+    if (forms && Object.values(forms).some(form => !statusMarks[form.status])) return;
+    return statusMarks[status] ?? (forms ? undefined : 'pending');
   }
 
-  function renderLearningStatus() {
+  function markAttributes(mark, label) {
+    return mark ? `data-mastery="${mark}" aria-label="${escape(label)}，${markLabels[mark]}"` :
+      `aria-label="${escape(label)}"`;
+  }
+
+  function renderPracticeHub() {
     view = 'summary';
     const topic = model.topicFor(state.draft);
     const { rounds, distribution, total, forms, recent } = model.practiceContext(state);
@@ -1525,14 +1524,17 @@
     const mastery = model.practiceMastery(state);
     const remaining = rows.filter(row => !mastery[row.id].attempted).length;
     mount([
-      card(`${heading('学习情况')}
-        <p class="stat-line" data-pinyin>${statText(total)} · ${remaining} 类未测</p>${bar(total)}
+      card(`${heading('学习概览')}
+        ${total.total ? `<p class="stat-line" data-pinyin>${statText(total)} · ${remaining} 类未测</p>${bar(total)}` : ''}
         <p id="practice-advice" class="muted" role="status" hidden data-pinyin></p>
         <div id="practice-summary" aria-live="polite">${cached ? summaryText(cached) :
-          `<p class="muted" data-pinyin>${!recent.length ? '答几道题后，这里会显示学习情况。' : total.total && adaptiveClient ?
-            '正在整理学习情况。' : '下方是作答记录。'}</p>`}</div>
-        <div class="actions"><a class="primary route-link" href="${topic ? practiceHash(topic.id) : '#'}">${pinyin('继续练习')}</a></div>`),
-      renderPerformanceChart(rows),
+          !total.total ? '<p class="muted" data-pinyin>完成练习后，这里会显示学习情况。</p>' :
+          adaptiveClient ? '<p class="muted" data-pinyin>正在整理学习情况。</p>' : ''}</div>
+        <div class="actions">
+          <a class="primary route-link" href="${topic ? practiceHash(topic.id) : '#'}">${pinyin(topic ? '继续练习 · ' + topic.title : '继续综合练习')}</a>
+          ${topic ? '<a class="secondary route-link" href="#" data-pinyin>继续综合练习</a>' : ''}
+        </div>`),
+      practiceLibrary(mastery, distribution),
       activity.shown ? card(`${heading('练习记录')}
         <p data-pinyin>提交 ${activity.submitted} 次 · 跳过 ${activity.skipped} 次 · 求助 ${activity.help} 次</p>
         <p data-pinyin>Agent 推荐后展示 ${activity.agentShown} 题 · 引导 ${activity.agentGuided} 次 · 独立复测 ${activity.retests} 次</p>
@@ -1542,14 +1544,8 @@
         `<li><h3 data-pinyin>${escape(item.formLabel ?? item.type)}</h3>
         <small data-pinyin>${item.trigger === 'help' ? '主动求助 · ' : ''}${escape(item.review.label)}${item.assisted ?
           item.assisted.correct ? ' · 提示后答对' : ' · 提示后仍需练习' : ''}</small></li>`).join('')}</ul>`) : '',
-      card(`${heading('题型分布')}${groupedRows(rows, row => {
-        const evidence = mastery[row.id];
-        return `<li><h3 data-pinyin>${escape(row.title)}</h3>${masteryFeedback(evidence)}
-          <details class="variant-distribution"><summary data-pinyin>查看问法</summary>
-            <ul class="rows">${row.forms.map(({ form, label }) => `<li><p data-pinyin>${escape(label)}</p>
-              ${masteryFeedback(evidence.forms[form])}</li>`).join('')}</ul></details></li>`;
-      })}`)
     ].join(''), true);
+    bindPracticeLibrary();
     updateAdvice(state.draft?.adaptive?.advice);
     if (total.total && adaptiveClient && !cached) void refreshLearningStatus({ total, rows, recent, seat });
   }
@@ -1792,7 +1788,10 @@
   // 预览只使用内存中的独立练习，不读取学习进度或初始化远程服务。
   if (preview) {
     if (window.MathReviewLibrary.start(app, params, state)) resumeAdaptive();
-    else renderPracticeMenu();
+    else {
+      mount(practiceLibrary(), true);
+      bindPracticeLibrary();
+    }
     return;
   }
 

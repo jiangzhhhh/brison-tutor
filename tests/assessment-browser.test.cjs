@@ -549,7 +549,7 @@ test('综合练习由本地出题，Agent 仍可生成学习总结和追问引�
     await click(browser, '[data-action="undo-skip"]');
     await until(browser, item => item.id === local && item.original, '不能撤销跳过');
     assert.equal(await recommendationCount(), 0);
-    await click(browser, '#learning-status-link');
+    await click(browser, '#practice-link');
     await waitFor(() => browser.evaluate(() => {
       const summary = document.querySelector('#practice-summary')?.cloneNode(true);
       summary?.querySelectorAll('rt, rp').forEach(note => note.remove());
@@ -653,7 +653,7 @@ test('综合练习由本地出题，Agent 仍可生成学习总结和追问引�
       ['guideRequest', 2, undefined], ['guideResult', 2, 'accepted'], ['guideShown', 2, undefined],
       ['guideAction', 2, 'try-again']
     ]);
-    await click(browser, '#learning-status-link');
+    await click(browser, '#practice-link');
     await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('[data-action="export-practice-journal"]'))), '没有提供归档导出');
     const exported = await browser.evaluate(async () => {
       const create = URL.createObjectURL;
@@ -831,7 +831,7 @@ function guideComponents(text, extra = false) {
   return items;
 }
 
-test('学习情况用文字显示有足够独立作答的问法', { skip: !executable }, async t => {
+test('学习情况以边框标识问法，问号展开图例', { skip: !executable }, async t => {
   const browser = await startBrowser(t);
   const history = [];
   for (const [type, form, size, correct] of [
@@ -848,16 +848,39 @@ test('学习情况用文字显示有足够独立作答的问法', { skip: !execu
       answers: Object.fromEntries(questions.map((q, i) => [q.id, q.fields.map(f => String(Number(f.expected) + (i < correct ? 0 : 1)))])) });
   }
   await browser.seed('ruler:param-v1:offset-mark:3-9', 320, [], { history });
-  await click(browser, '#learning-status-link');
-  const labels = await waitFor(() => browser.evaluate(() => {
-    const rows = [...document.querySelectorAll('.variant-distribution small')];
-    return rows.length && rows.map(row => {
-      const copy = row.cloneNode(true);
-      copy.querySelectorAll('rt, rp').forEach(node => node.remove());
-      return copy.textContent.trim();
-    });
-  }), '未显示问法反馈');
-  assert.deepEqual(labels.sort(), ['还需多练', '再试几道看看', '已熟练掌握'].sort());
+  await click(browser, '#practice-link');
+  await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.mastery-key'))), '未显示图例入口');
+  await click(browser, '.mastery-key summary');
+  assert.deepEqual(await browser.evaluate(() => [...document.querySelectorAll('.mastery-key [data-mastery]')].map(sample => {
+    const link = document.querySelector(`.practice-forms a[data-mastery="${sample.dataset.mastery}"]`);
+    if (!sample.getClientRects().length || !link || getComputedStyle(link).border !== getComputedStyle(sample).border) return null;
+    return getComputedStyle(link).borderTopStyle;
+  })), ['dashed', 'solid', 'dotted', 'double']);
+  await click(browser, '.mastery-key summary');
+  assert.equal(await browser.evaluate(() => document.querySelector('.mastery-key').open), false);
+  assert.deepEqual(await browser.evaluate(() => {
+    const summary = document.querySelector('[data-group="计算"] > summary');
+    return {
+      result: summary.querySelector('.section-results').textContent.replace(/[^0-9/]/g, ''),
+      visible: !!summary.querySelector('.bar').getClientRects().length,
+      measured: document.querySelectorAll('.practice-library .section-performance').length,
+      fits: document.documentElement.scrollWidth <= innerWidth + 1
+    };
+  }), { result: '22/26', visible: true, measured: 1, fits: true });
+  await click(browser, '.weak-filter input');
+  const weakLink = '.practice-library a[data-mastery="weak"]';
+  assert.deepEqual(await browser.evaluate(selector => ({
+    border: getComputedStyle(document.querySelector(selector)).borderTopStyle,
+    visible: [...document.querySelectorAll('.practice-forms a.secondary')].filter(a => a.getClientRects().length).map(a => a.hash),
+    fits: document.documentElement.scrollWidth <= innerWidth + 1,
+    guide: Boolean(document.querySelector(selector).closest('li').querySelector('.practice-guide').getClientRects().length)
+  }), weakLink), { border: 'solid', visible: ['#practice/borrow/zero-ones'], fits: true, guide: true });
+  await click(browser, weakLink);
+  await untilPractice(browser, 'borrow/zero-ones', state => state.original, '未直接进入薄弱问法');
+  await browser.evaluate(() => { location.hash = '#learning-status'; });
+  await waitFor(() => browser.evaluate(() => document.querySelector('.practice-library') &&
+    document.querySelector('.practice-library .section-performance') && document.querySelector('#practice-link').ariaCurrent === 'page'),
+    '旧学习情况链接没有打开合并页');
 });
 
 test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
@@ -883,29 +906,21 @@ test('数学错题图解在桌面和窄屏可完成重答与换题复测', {
     await browser.seed(id, 320);
     await submit(browser, question.fields.map(field => String(field.expected)), true);
     await until(browser, item => item.id !== id && item.confirmed === 1, '没有保存无提示作答');
-    await click(browser, '#learning-status-link');
-    const display = () => browser.evaluate(({ typeTitle, formTitle }) => {
-      const text = node => {
-        const clone = node.cloneNode(true);
-        clone.querySelectorAll('rt, rp').forEach(item => item.remove());
-        return clone.textContent.trim();
-      };
-      const heading = [...document.querySelectorAll('details[data-group] > ul > li > h3')].find(node => text(node) === typeTitle);
-      if (!heading) return null;
-      const typeRow = heading.parentElement;
-      typeRow.closest('details[data-group]').open = true;
-      const forms = typeRow.querySelector('.variant-distribution');
-      forms.open = true;
-      const formRow = [...forms.querySelectorAll('li > p')].find(node => text(node) === formTitle)?.parentElement;
+    await click(browser, '#practice-link');
+    const display = () => browser.evaluate(() => {
+      const typeRow = document.querySelector('[data-practice-type="ruler"]');
+      if (!typeRow) return null;
+      typeRow.closest('details[data-group]').open = typeRow.open = true;
+      const formRow = typeRow.querySelector('[href="#practice/ruler/offset-mark"]')?.closest('li');
       if (!formRow) return null;
-      return { type: !!typeRow.querySelector(':scope > small'), form: !!formRow.querySelector('small'),
-        summary: text(forms.querySelector('summary')),
+      return { type: !!typeRow.querySelector('summary small'), form: !!formRow.querySelector('small'),
+        border: getComputedStyle(formRow.querySelector('a.secondary')).borderTopStyle,
         overflow: document.documentElement.scrollWidth > innerWidth };
-    }, { typeTitle: bank.streamTypes.find(type => type.id === question.typeId).title, formTitle: bank.describeForm(question).label });
+    });
     const evidence = await waitFor(display, '没有显示题型和问法');
     assert.equal(evidence.type, false);
     assert.equal(evidence.form, false);
-    assert.equal(evidence.summary, '查看问法');
+    assert.equal(evidence.border, 'dashed');
     assert.equal(evidence.overflow, false);
     await browser.reload();
     assert.deepEqual(await waitFor(display, '刷新后没有恢复掌握状态'), evidence);
@@ -1269,7 +1284,7 @@ async function questionNameTip(browser) {
   assert.equal((await read()).hidden, true);
   await click(browser, '#practice-link');
   await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '未返回专项菜单');
-  await click(browser, '.practice-library + .actions > a');
+  await click(browser, '.actions > a[href="#"]');
   await until(browser, state => state.original && state.id === seats, '未返回原来的座位题');
 }
 
@@ -3196,7 +3211,7 @@ async function focusedLength(browser) {
   await untilPractice(browser, form, state => state.review?.current, '长度题答错后没有子题');
   await click(browser, '#practice-link');
   await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '未回到专项菜单');
-  await click(browser, '.practice-library + .actions > a');
+  await click(browser, '.actions > a[href="#"]');
   const resumed = await until(browser, state => state.original && state.id === mixed, '恢复综合题失败');
   assert.equal(resumed.currentAnswers[mixed][0], '1');
   await click(browser, '#practice-link');
@@ -3214,13 +3229,12 @@ async function focusedLength(browser) {
   }
   await until(browser, state => state.title === '按提示试一次', '长度题没有出现提示重答');
   await finishReview(browser, original.id, String(original.fields[0].expected));
-  await click(browser, '#learning-status-link');
-  const resumeHref = await waitFor(() => browser.evaluate(() => location.hash === '#learning-status' &&
+  await click(browser, '#practice-link');
+  const resumeHref = await waitFor(() => browser.evaluate(() => location.hash === '#practice' &&
     document.querySelector('#assessment .primary.route-link')?.getAttribute('href')),
     '学习情况未提供续练');
   assert.equal(resumeHref, '#practice/ruler/rope-path');
-  await click(browser, '#practice-link');
-  await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('[href="#practice/minimum-needed"]'))), '专项菜单未返回');
+
   await expandPracticeType(browser, '解决问题', 'minimum-needed');
   await click(browser, '[href="#practice/minimum-needed"]');
   await until(browser, state => state.original && state.id?.startsWith('minimum-needed:'), '应用题专项未出题');

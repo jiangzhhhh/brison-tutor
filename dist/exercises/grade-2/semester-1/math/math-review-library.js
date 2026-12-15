@@ -278,7 +278,6 @@
   function start(app, params, state) {
     const title = document.querySelector('.assessment-header h1');
     document.querySelector('#practice-link').href = 'math-assessment.html#practice';
-    document.querySelector('#learning-status-link').href = 'math-assessment.html#learning-status';
     const key = params.get('review');
     const source = catalog.find(item => item.key === key);
     const q = source ? sample(source) : key && key !== 'library' ? bank.getQuestion(key) : null;

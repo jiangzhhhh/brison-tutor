@@ -357,7 +357,7 @@
 .review-agent-content .guide-row { display: flex; flex-wrap: wrap; gap: 0.65rem; }
 .review-agent-content p { margin: 0; overflow-wrap: anywhere; }
 .review-agent-content button { justify-self: start; max-inline-size: 100%; }
-#learning-status-link[data-pause-suggested]::after {
+#practice-link[data-pause-suggested]::after {
   content: '';
   display: inline-block;
   inline-size: 5px;
@@ -369,51 +369,43 @@
 }
 #practice-summary { overflow-wrap: anywhere; }
 #practice-summary .rows { grid-template-columns: minmax(0, 1fr); }
-.assessment .variant-distribution { margin: 4px 0 0; }
-.assessment .variant-distribution .rows { grid-template-columns: minmax(0, 1fr); }
-.assessment .variant-distribution p { margin: 0; }
-.assessment .performance-legend {
+.library-heading { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+.library-heading h2 { margin: 0; }
+.mastery-key { display: contents; }
+.mastery-key summary { display: grid; place-items: center; width: 44px; cursor: pointer; }
+.mastery-key summary::-webkit-details-marker { display: none; }
+.mastery-key summary span {
+  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--project-soft); color: var(--project-primary); font-weight: 700;
+}
+.mastery-key ul { grid-column: 1 / -1; padding: 8px 0; margin: 0; list-style: none; }
+.mastery-key li { display: flex; align-items: center; gap: 12px; padding: 5px 0; }
+.mastery-key [data-mastery] { width: 42px; height: 24px; border-radius: 7px; }
+.assessment [data-mastery="pending"] { border: 1px dashed var(--project-muted); }
+.assessment [data-mastery="weak"] { border: 2px solid var(--project-danger); }
+.assessment [data-mastery="checking"] { border: 2px dotted var(--project-focus); }
+.assessment [data-mastery="mastered"] { border: 4px double var(--project-primary); }
+.practice-library summary[data-mastery] { padding: 6px 10px; border-radius: 12px; margin-block: 6px; }
+.practice-library .weak-filter { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.practice-library .weak-filter input { width: 20px; height: 20px; accent-color: var(--project-primary); }
+.practice-library.weak-only :is(.practice-section-action, .practice-type-actions) { display: none; }
+.practice-forms .secondary { width: 100%; }
+.practice-forms .secondary[data-mastery] { color: var(--project-ink); }
+.practice-library summary { min-height: 44px; cursor: pointer; }
+.assessment .actions .route-link { white-space: normal; overflow-wrap: anywhere; }
+.practice-library [role=status]:empty { margin: 8px 0; }
+.practice-library > details > summary { padding-block: 10px; }
+.section-performance {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  margin-block: 8px 16px;
-  color: var(--project-muted);
-  font-size: 14px;
-}
-.assessment .performance-legend > span::before {
-  content: '';
-  display: inline-block;
-  inline-size: 8px;
-  block-size: 8px;
-  margin-inline-end: 5px;
-  border-radius: 2px;
-  background: var(--project-primary);
-  vertical-align: .1em;
-}
-.assessment .performance-legend > span:nth-child(2)::before { background: var(--project-danger); }
-.assessment .performance-chart {
-  display: grid;
-  gap: 16px;
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-.assessment .performance-label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
   justify-content: space-between;
-  gap: 0 12px;
-  margin-block-end: 4px;
+  gap: 4px 12px;
+  margin: 4px 0 0 16px;
+  font-size: 14px;
+  font-weight: 400;
 }
-.assessment .performance-label h3 { margin: 0; font-size: 17px; }
-.assessment .performance-label > span { font-size: 14px; }
-.assessment .performance-chart .bar,
-.assessment .performance-empty {
-  block-size: 10px;
-  margin-block-end: 2px;
-}
-.assessment .performance-empty { border: 1px dashed var(--project-border); border-radius: 8px; }
+.section-results { color: var(--project-primary); }
+.assessment .section-performance .bar { flex-basis: 100%; height: 6px; margin: 0; }
 .assessment .seat-layout { display: grid; gap: 16px; }
 .assessment .seat-scene .question, .assessment .seat-slide .question { font-size: 20px; margin: 0 0 8px; }
 .assessment .seat-scene .diagram { width: min(100%, 300px); margin: 0; }
