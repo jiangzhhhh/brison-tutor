@@ -12,6 +12,7 @@
   const builders = Object.assign({}, ...groups);
 
   function build(question, legacy, { recoveryDiagram = false, replacementProbes = false, lanternExample = false } = {}) {
+    if (question.measureSteps) return [...question.measureSteps];
     if (question.relationProbe) return [question.relationProbe];
     const retry = legacy.find(step => step.id === 'retry');
     const nodes = recoveryDiagram ? application.recoverySteps(question) : lanternExample ? application.lanternSteps(question) :

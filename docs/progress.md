@@ -33,7 +33,7 @@
 | 标点应用 · 分类练习 | `brison-tutor:progress:punctuation-classified:v2` | `schemaVersion: 2` | `2.1` | `brison-tutor:progress:punctuation-classified:` |
 | 中文阅读专项 · 随机闯关 | `brison-tutor:progress:reading-quest:v1` | `schemaVersion: 1` | `1.0` | `brison-tutor:progress:reading-quest:` |
 | 语文期末综合练习 | `brison-tutor:progress:chinese-diagnostic:v1` | `schemaVersion: 1` | `1.4` | `brison-tutor:progress:chinese-diagnostic:` |
-| 数学期末综合练习 | `brison-tutor:progress:math-assessment:v1` | `schemaVersion: 1` | `1.4` | `brison-tutor:progress:math-assessment:` |
+| 数学期末综合练习 | `brison-tutor:progress:math-assessment:v1` | `schemaVersion: 1` | `1.7` | `brison-tutor:progress:math-assessment:` |
 | 中文阅读专项 · 分类练习 | `brison-tutor:progress:reading-quest-classified:v1` | `schemaVersion: 1` | `1.0` | `brison-tutor:progress:reading-quest-classified:` |
 | 乘除意义与运算顺序 | `brison-tutor:progress:arithmetic-foundations:v3` | `schemaVersion: 3` | `1.2` | 本练习命名空间 |
 | 乘除意义与运算顺序 · 分类练习 | `brison-tutor:progress:arithmetic-foundations-classified:v1` | `schemaVersion: 1` | `1.2` | `brison-tutor:progress:arithmetic-foundations-classified:` |
@@ -102,11 +102,13 @@
 
 `1.6` 以有步骤题每一步首次提交都正确作为连对依据。提示继续单独记录，答错订正会中断连对。恢复旧版时根据原作答重新计算，已达标的练习切换后续未开始题目的类型。
 
-数学期末综合练习沿用 `brison-tutor:progress:math-assessment:v1`，结构版本为 1，当前题库为 1.4。题库 1.2 补齐二上课内和专项问法，沿用旧题 ID 和评分。流式草稿的 `blueprint` 为 `stream-1`。`current` 指向 `questionIds` 中下一道正式题。提交答案或进入主动求助时索引前移，尚未完成的追问单独保存。填入的草稿和提交的答案即时保存。通常在该批处理 24 道且没有待完成的追问时，将已处理记录存入 `history`，再从原有缓冲继续出题。专项题池用完时可提前归档进入下一批。
+数学期末综合练习沿用 `brison-tutor:progress:math-assessment:v1`，结构版本为 1，当前题库为 1.7。题库 1.2 补齐二上课内和专项问法，沿用旧题 ID 和评分。流式草稿的 `blueprint` 为 `stream-1`。`current` 指向 `questionIds` 中下一道正式题。提交答案或进入主动求助时索引前移，尚未完成的追问单独保存。填入的草稿和提交的答案即时保存。通常在该批处理 24 道且没有待完成的追问时，将已处理记录存入 `history`，再从原有缓冲继续出题。专项题池用完时可提前归档进入下一批。
 
 数学综合练习 1.3、乘除意义与运算顺序 1.2 和数学思维 1.2 接入[二年级上册数学出题约束](math-practice-constraints.md)。首次升级前备份可校验的旧进度。已有作答和追问用原题 ID 与原评分恢复，尚未开始的不合规题改为表内除法变式。
 
 数学综合练习 1.4 增加真题来源和作答问法。早期按真题配额组题的记录以 `adaptive.exam` 标记。恢复这类综合草稿时，用 `<当前键>:backup:full-bank:<批次开始时间>` 备份，再从完整题库继续出题。已答、当前题、草稿、追问和延期题照常恢复，历史批次保留原有标记。专项流使用原有主题。纸笔题记录页面上提交的长度或角的类型，纸上的图由孩子对照参考图自查。
+
+数学综合练习 1.7 增加 11 个长度、线段和剩余量问法，保留 1.6 及更早兼容版本的题目 ID 和已有追问记录。新增问法可从综合练习和分类目录进入。
 
 旧轮次和旧题 ID 仍可恢复。旧整卷草稿迁入连续练习时保留当前题、已答和部分填写的答案，写入前以 `<当前键>:backup:stream:<批次开始时间>` 备份。题库升级时另以 `<当前键>:backup:<原题库版本>` 备份通过校验的旧记录。备份后校验新记录，再写回当前键。原有已交卷记录用于累计统计和出题，迁移后仍按原题版本判分。
 

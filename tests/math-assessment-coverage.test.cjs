@@ -258,14 +258,14 @@ test('板块和题型随机练会轮遍各自的问法，并为同一问法生�
   run(age, [age.id], 721);
 });
 
-test('50 类和 259 种问法都可定向续练，小题池也能进入下一批', () => {
+test('50 类和 270 种问法都可定向续练，小题池也能进入下一批', () => {
   let seed = 721;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const options = { random, now };
   const catalog = model.practiceCatalog;
   assert.deepEqual(catalog.map(type => type.id), bank.streamTypes.map(type => type.id));
   assert.equal(catalog.length, 50);
-  assert.equal(catalog.flatMap(type => type.variants).length, 259);
+  assert.equal(catalog.flatMap(type => type.variants).length, 270);
   for (const type of catalog) {
     assert.deepEqual(type.variants.flatMap(variant => variant.forms), bank.formsFor(type.id).map(variant => variant.form));
     for (const selection of [type, ...type.variants]) {
@@ -442,4 +442,34 @@ test('Agent 可切换到新问法，已显示题和各问法作答证据各自�
   const rows = model.practiceContext(state).forms['minimum-needed'];
   assert.equal(rows.find(row => row.form === 'all-exact').counts.wrong, 1);
   assert.equal(rows.find(row => row.form === unseen.form).counts.total, 0);
+});
+
+test('测量错题变式的端点、方向、单位和恰好够用边界', () => {
+  const sources = require('../dist/exercises/grade-2/semester-1/math/math-assessment-sources.js');
+  const cases = [
+    ['segments','collinear-pairs',[4],[6]],
+    ['segments','collinear-pairs',[6],[15]],
+    ['segments','segment-divisions',[6],[4]],
+    ['length-convert','near-far',[2,1],[1,5]],
+    ['length-convert','equal-poles',[4,2,1],['乙池',10]],
+    ['length-convert','equal-poles',[4,2,0],['甲池',10]],
+    ['length-convert','cut-fold',[2],[3,2]],
+    ['length-convert','track-left',[10,2,4,0],[90,20]],
+    ['length-convert','track-left',[10,2,4,1],[70,20]],
+    ['length-convert','sort-mixed',[5,3,0],[2,4,1,3]],
+    ['length-unit','height-clues',[98,5,0],[98,135,140]],
+    ['ruler','broken-scale',[36,92],[56]],
+    ['ruler','place-marks',[2,3,8],[5,10]],
+    ['enough','rope-supply',[7,3,5,1],[10,'够']],
+    ['enough','rope-supply',[7,3,5,3],[10,'不够']]
+  ];
+  for (const [type, form, params, expected] of cases) {
+    const q = lookup(type, form, params);
+    assert.deepEqual(q.fields.map(f => f.expected), expected, form);
+    assert.equal(sources.sourceFor(q).slot, 'support');
+    assert.equal(q.measureSteps.length, 2);
+    assert.ok(constraints.allowsQuestion(q));
+    const next = bank.variants.generate(type, { form, exclude: [q], random: () => .25 });
+    assert.ok(next && next.id !== q.id, form);
+  }
 });

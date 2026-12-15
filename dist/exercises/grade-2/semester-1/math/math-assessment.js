@@ -845,6 +845,9 @@
         draw(scene, { diagram });
       }
     }
+    if (question.diagram?.kind === 'point-line' && trial.coaching?.result) {
+      draw(scene, { diagram: reviewVisuals.overview(question, { showAnswer: true }) });
+    }
     if (question.typeId === 'segments' && question.diagram?.kind === 'polygon') {
       const stepId = active?.id ?? (frame && protocol.evaluate(trial)?.stepId);
       const focus = { 'outside-segments': 'outside', 'inside-segments': 'inside' }[stepId];

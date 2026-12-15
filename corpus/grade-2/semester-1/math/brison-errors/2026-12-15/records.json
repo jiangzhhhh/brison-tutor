@@ -1,0 +1,559 @@
+{
+  "schemaVersion": 1,
+  "student": null,
+  "archivedDate": "2026-12-15",
+  "examDate": null,
+  "subject": "math",
+  "filing": {
+    "grade": 2,
+    "semester": 1,
+    "status": "current_corpus_organization_not_independent_exam_verification"
+  },
+  "examMetadata": {
+    "school": null,
+    "year": null,
+    "grade": null,
+    "semester": null,
+    "textbookEdition": null
+  },
+  "sourceType": "deidentified_image_transcription",
+  "sourceAnswerKeyProvided": false,
+  "rawMessageFile": "raw/user-messages.json",
+  "transcriptionFile": "transcription.md",
+  "sourceManifestFile": "manifest.json",
+  "analysisStatus": "observations_recorded_causes_unverified",
+  "records": [
+    {
+      "id": "math-20261215-001",
+      "title": "生活单位",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        1
+      ],
+      "primaryFeature": "单位与量感",
+      "question": {
+        "printedLocator": "一、2",
+        "text": "身高1（ ）29（ ），跳绳长3（ ），书厚约1（ ）。填米或厘米。"
+      },
+      "studentResponse": {
+        "visible": "米、厘米、米、米"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "visible_answer_incorrect",
+      "observations": [
+        "前三空打勾，书厚被圈。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "米、厘米、米、厘米。书厚约一个指宽。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-002",
+      "title": "混合单位排序",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        1
+      ],
+      "primaryFeature": "单位与量感",
+      "question": {
+        "printedLocator": "一、3（2）",
+        "text": "从短到长填序号。①50厘米 ②5米 ③23米 ④7厘米 ⑤100厘米。"
+      },
+      "studentResponse": {
+        "visible": "圈内似为单个序号，字迹不清"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "insufficient_evidence",
+      "observations": [
+        "排序栏被圈，未见完整序列。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "④①⑤②③。统一为厘米后依次为7、50、100、500、2300。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-003",
+      "title": "反求起点",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        1
+      ],
+      "primaryFeature": "位置与距离",
+      "question": {
+        "printedLocator": "一、7",
+        "text": "笔从刻度0量到14。从3开始量到几？若量到19，从几开始？"
+      },
+      "studentResponse": {
+        "visible": "首空被勾遮挡，第二空似11"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "insufficient_evidence",
+      "observations": [
+        "首空打勾，反求起点被圈，笔迹有歧义。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "17、5。笔长14，3＋14＝17，19－14＝5。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-004",
+      "title": "对折剪绳",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        1
+      ],
+      "primaryFeature": "折叠与计数",
+      "question": {
+        "printedLocator": "一、8",
+        "text": "8米绳对折，再从折后中间剪开。剪成几段？最长比最短长几米？"
+      },
+      "studentResponse": {
+        "visible": "似为2段、1米"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "visible_answer_incorrect",
+      "observations": [
+        "两空均被圈。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "3段，长2米。展开后剪口在2米和6米处，各段长2、4、2米。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-005",
+      "title": "彩带搭接",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        1
+      ],
+      "primaryFeature": "位置与距离",
+      "question": {
+        "printedLocator": "一、9",
+        "text": "两根彩带各40厘米，连接后长70厘米，接头长多少厘米？"
+      },
+      "studentResponse": {
+        "visible": "20厘米"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "visible_answer_incorrect",
+      "observations": [
+        "接头长度被圈。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "40＋40－70＝10厘米，重叠处在原长之和里算了两次。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-006",
+      "title": "估计指宽",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        1
+      ],
+      "primaryFeature": "单位与量感",
+      "question": {
+        "printedLocator": "二、1",
+        "text": "小朋友食指的宽度大约是多少？①1厘米 ②1米 ③被遮挡。"
+      },
+      "studentResponse": {
+        "visible": "②"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "visible_answer_incorrect",
+      "observations": [
+        "选项②被圈。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "①，约1厘米。1米远大于手指宽度。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-007",
+      "title": "同侧与异侧",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        2
+      ],
+      "primaryFeature": "位置与距离",
+      "question": {
+        "printedLocator": "（3）①②",
+        "text": "在直线上距星号3厘米处画▽，距星号2厘米处画↓。两符号最近、最远各相距多少厘米？"
+      },
+      "studentResponse": {
+        "visible": "最近5厘米，最远5厘米"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "visible_answer_incorrect",
+      "observations": [
+        "两处作图和最远值打勾，最近值被圈。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "同侧最近3－2＝1厘米，异侧最远3＋2＝5厘米。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-008",
+      "title": "身高匹配",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        2
+      ],
+      "primaryFeature": "单位与量感",
+      "question": {
+        "printedLocator": "4 连一连",
+        "text": "甲不到1米，乙比丙矮一点，树最高。可见2米、98厘米、1米40厘米，另一项为1米3…，末位遮挡。"
+      },
+      "studentResponse": {
+        "visible": "树连2米，甲连98厘米，乙连1米40厘米，丙连被遮挡项"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "visible_answer_incorrect",
+      "observations": [
+        "前两项打勾，后两项被圈。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "树2米，甲98厘米，乙取两个剩余值中较小者，丙取1米40厘米。被遮挡值不补写。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-009",
+      "title": "赛道全长",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        2
+      ],
+      "primaryFeature": "单位与量感",
+      "question": {
+        "printedLocator": "四、1（1）",
+        "text": "图中蚂蚁已爬70厘米，距终点30厘米，乌龟距终点10厘米。全长多少米？"
+      },
+      "studentResponse": {
+        "visible": "70＋30＝100（单位似米），答1米"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "insufficient_evidence",
+      "observations": [
+        "算式被圈，最终答案打勾。单位字迹待核。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "70＋30＝100（厘米），100厘米＝1米。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-010",
+      "title": "已爬路程",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        2
+      ],
+      "primaryFeature": "位置与距离",
+      "question": {
+        "printedLocator": "四、1（2）",
+        "text": "蚂蚁已爬70厘米，还剩30厘米。乌龟还剩10厘米，已经爬了多少厘米？"
+      },
+      "studentResponse": {
+        "visible": "70＋10＝80，答80厘米"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "visible_answer_incorrect",
+      "observations": [
+        "算式和答句被圈。70和10分别属于不同动物。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "70＋30－10＝90厘米。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-011",
+      "title": "路程差",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        2
+      ],
+      "primaryFeature": "位置与距离",
+      "question": {
+        "printedLocator": "四、1（3）",
+        "text": "同起点、同终点。蚂蚁还剩30厘米，乌龟还剩10厘米。蚂蚁比乌龟少爬多少厘米？"
+      },
+      "studentResponse": {
+        "visible": "答句可辨10，单位不清"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "visible_answer_incorrect",
+      "observations": [
+        "答句被圈。可能受上一问影响。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "30－10＝20厘米，也可用90－70。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-012",
+      "title": "等长竹竿测深",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        2
+      ],
+      "primaryFeature": "位置与距离",
+      "question": {
+        "printedLocator": "四、2",
+        "text": "两根同长竹竿分别插到池底，①露出30厘米，②露出20厘米。哪个池深？深多少厘米？"
+      },
+      "studentResponse": {
+        "visible": "①100－20＝80，②100－30＝70，答①，差值被遮挡"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "visible_answer_incorrect",
+      "observations": [
+        "答句被圈。若圈号指池号，露出量与图相反。图中未给竿长。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "②深10厘米。同长竹竿露出越少，水越深，30－20＝10。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-013",
+      "title": "从树定位",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        3
+      ],
+      "primaryFeature": "位置与距离",
+      "question": {
+        "printedLocator": "作图1",
+        "text": "从树沿右侧直线量出3、8、10厘米，依次画旗、球形标志和房屋。"
+      },
+      "studentResponse": {
+        "visible": "第一处有勾，后两处图案相邻，位置读数不清"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "insufficient_evidence",
+      "observations": [
+        "后两处被圈。照片不能用于实测。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "都从树起量，三个位置为3、8、10厘米，相邻间隔5、2厘米。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-014",
+      "title": "共线线段计数",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        3
+      ],
+      "primaryFeature": "折叠与计数",
+      "question": {
+        "printedLocator": "数一数",
+        "text": "两幅直线段上分别依次标有A至D、A至F，包含两端。各有多少条线段？"
+      },
+      "studentResponse": {
+        "visible": "5条、9条"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "visible_answer_incorrect",
+      "observations": [
+        "两空被圈；下方三幅平面图形数边均打勾。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "6条、15条。按左端点计数，3＋2＋1＝6，5＋4＋3＋2＋1＝15。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-015",
+      "title": "剩绳够不够",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        3
+      ],
+      "primaryFeature": "多步判断",
+      "question": {
+        "printedLocator": "题型七、2",
+        "text": "一捆绳子长15米，先用7米，再用3米。共用多少米？还需8米，剩下的够吗？"
+      },
+      "studentResponse": {
+        "visible": "3＋7＝10，单位和后续答句不清"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "insufficient_evidence",
+      "observations": [
+        "算式和右侧被圈，第一步数值正确，无法确认第二问答案。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "共用10米。15－10＝5米，5＜8，不够，还差3米。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    },
+    {
+      "id": "math-20261215-016",
+      "title": "破损米尺",
+      "sourceImages": [],
+      "sourceOrdinals": [
+        3
+      ],
+      "primaryFeature": "计算",
+      "question": {
+        "printedLocator": "题型七、3",
+        "text": "破损米尺可见最小刻度36厘米，最大刻度92厘米，一次最长可量多少厘米？"
+      },
+      "studentResponse": {
+        "visible": "92－36＝34，答句数字被圈"
+      },
+      "reportedAsWrong": null,
+      "reviewStatus": "visible_answer_incorrect",
+      "observations": [
+        "减法列式正确，计算结果不符。"
+      ],
+      "parentMessageRefs": [
+        "user-01"
+      ],
+      "hypotheses": [],
+      "derivedReference": {
+        "kind": "reasoned_answer_not_source_answer_key",
+        "answer": "56厘米。92－30＝62，62－6＝56。"
+      },
+      "trainingRequest": {
+        "status": "assessment_only",
+        "completionEvidence": null
+      }
+    }
+  ],
+  "sessionLimits": [
+    "只保存脱敏文字，图号按上传顺序。红圈为图中标记，来源及是否订正未知。",
+    "用户按批次提供错题，未逐项指定。推算答案未经原卷答案核对。"
+  ]
+}

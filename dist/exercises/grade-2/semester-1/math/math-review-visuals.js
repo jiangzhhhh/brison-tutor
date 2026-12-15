@@ -395,7 +395,10 @@
   }
 
   function overview(question, { showAnswer = false, showBranches = false, showExample = false, showNeighborGap = false, stepId } = {}) {
-    if (question.relationProbe) return question.diagram ?? question.relationFigure;
+    if (question.diagram?.kind === 'point-line' && showAnswer) {
+      return { ...question.diagram, arcs: question.diagram.labels.length - 1 };
+    }
+    if (question.measureSteps || question.relationProbe) return question.diagram ?? question.relationFigure;
     if (question.lanternColors) return lanternCycle(question, stepId, showAnswer);
     if (question.diagram?.kind === 'review-label-boxes' && (showBranches || showAnswer)) return boxBranches(question.diagram, showAnswer);
     if (question.diagram?.kind === 'seating') return { ...question.diagram, reviewSeats: true, occupied: question.scenario?.occupied ?? 0 };

@@ -622,7 +622,35 @@
     return figure;
   }
 
+  function renderPointLine({ labels, arcs = 0, example = false }) {
+    const figure = node('figure', 'point-line');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 320 116');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', '同一直线上的点，从左到右为 ' + [...labels].join('、'));
+    const x = i => 20 + i * 280 / (labels.length - 1);
+    function draw(tag, attributes) {
+      const element = document.createElementNS(svg.namespaceURI, tag);
+      for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+      svg.append(element);
+      return element;
+    }
+    draw('path', { d: 'M20 80 H300', stroke: 'currentColor', 'stroke-width': 2 });
+    for (let i = 0; i < labels.length; i++) {
+      for (let j = i+1; j < labels.length && i < arcs; j++) {
+        draw('path', { d: 'M'+x(i)+' 80 Q'+(x(i)+x(j))/2+' '+(80-(x(j)-x(i))*.49)+' '+x(j)+' 80',
+          fill: 'none', stroke: 'var(--project-primary)', 'stroke-width': 1.6 });
+      }
+      draw('circle', { cx: x(i), cy: 80, r: 4, fill: 'currentColor' });
+      draw('text', { x: x(i), y: 105, 'text-anchor': 'middle', fill: 'currentColor' }).textContent = labels[i];
+    }
+    if (example) figure.append(node('figcaption', '', '试画 · ' + labels.length + ' 个点'));
+    figure.append(svg);
+    return figure;
+  }
+
   const plainFigures = {
+    'point-line': renderPointLine,
     'review-classification-groups': renderClassificationGroups,
     'review-flag-cycle': renderFlagCycle,
     'review-lantern-cycle': renderLanternCycle

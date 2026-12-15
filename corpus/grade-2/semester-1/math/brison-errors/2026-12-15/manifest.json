@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "archivedDate": "2026-12-15",
+  "sourceType": "user_uploaded_images",
+  "files": [],
+  "retention": "按要求脱敏，仅保留文字",
+  "sources": [
+    {
+      "id": 1,
+      "description": "第四单元提优练习"
+    },
+    {
+      "id": 2,
+      "description": "距离、连线与解决问题"
+    },
+    {
+      "id": 3,
+      "description": "定位、线段与解决问题"
+    }
+  ]
+}

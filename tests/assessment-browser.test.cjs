@@ -4067,3 +4067,44 @@ test('测量与图形保留旧闯关草稿，立体彩色与黑白进度各自�
     return [bw,selected()];
   }),['mark1','mark0']);
 });
+
+test('共线线段在窄屏按起点追问、恢复并独立复测', { skip: !executable, timeout: 30000 }, async t => {
+  const browser = await startBrowser(t);
+  const id = 'segments:param-v1:collinear-pairs:6';
+  await browser.seed(id, 320, [], { covered: true });
+  const counts = () => browser.evaluate(() => [
+    document.querySelectorAll('.point-line circle').length,
+    document.querySelectorAll('.point-line path').length
+  ]);
+  assert.deepEqual(await counts(), [6, 1]);
+  await submit(browser, ['9'], true);
+  await until(browser, s => s.review?.current?.stepId === 'relation', '没有进入起点追问');
+  await browser.reload();
+  assert.deepEqual(await counts(), [12, 7]);
+  assert.equal((await pageState(browser)).overflow, false);
+  await submit(browser, ['0']);
+  await until(browser, state => state.walkthrough, '没有进入线段图解');
+  for (let i = 0; (await pageState(browser)).walkthrough; i++) {
+    assert.ok(i < 4);
+    await click(browser, '#seat-confirm');
+  }
+  await finishReview(browser, id, '15');
+});
+
+test('测量与图形目录可直接练习测水深，换题后恢复', { skip: !executable, timeout: 30000 }, async t => {
+  const browser = await startBrowser(t);
+  await browser.seed(null, 320);
+  await click(browser, '#practice-link');
+  await waitFor(() => browser.evaluate(() => Boolean(document.querySelector('.practice-library'))), '未显示专项菜单');
+  await expandPracticeType(browser, '测量与图形', 'length-convert');
+  const topic = 'length-convert/equal-poles';
+  await click(browser, '[href="#practice/length-convert/equal-poles"]');
+  const first = await untilPractice(browser, topic, s => s.original, '没有出现测水深题');
+  const question = bank.getQuestion(first.id);
+  assert.equal(question.form, 'equal-poles');
+  await submit(browser, question.fields.map(f => String(f.expected)), true);
+  const next = await untilPractice(browser, topic, s => s.original && s.id !== first.id, '没有换题');
+  await browser.reload();
+  const resumed = await untilPractice(browser, topic, s => s.original && s.id === next.id, '没有恢复新题');
+  assert.equal(resumed.overflow, false);
+});

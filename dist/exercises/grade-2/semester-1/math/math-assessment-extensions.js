@@ -1,7 +1,7 @@
 ((root, factory) => {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./math-assessment-enrichment.js'));
-  else root.MathAssessmentExtensions = factory(root.MathAssessmentEnrichment);
-})(globalThis, enrichment => {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./math-assessment-enrichment.js'), require('./math-measure-forms.js'));
+  else root.MathAssessmentExtensions = factory(root.MathAssessmentEnrichment, root.MathMeasureForms);
+})(globalThis, (enrichment, measureForms) => {
   'use strict';
 
   const types = [
@@ -822,6 +822,7 @@
         table(['小组', '人数'], [['画画', a], ['跳舞', b], ['唱歌', '？']])), true);
     enrichment.register(api, add, table);
     registerShenzhen(api, add, table);
+    measureForms.register(api, add);
   }
 
   return Object.freeze({ types, register: registerAll, labelFor: form => oldLabels[form] });

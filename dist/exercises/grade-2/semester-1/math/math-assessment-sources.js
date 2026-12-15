@@ -124,6 +124,21 @@
   add('support', 'intervals', ['cuts-and-time'], '先找分段操作次数，再求总用时',
     brison('2026-12-03', '第5题'));
 
+  const measurement = question => Object.freeze({
+    paper: '长度与线段练习', question, documentId: 'brison-errors/2026-12-15'
+  });
+  add('support', 'enough', ['rope-supply'], '判断剩绳是否够用', measurement('015'));
+  add('support', 'ruler', ['place-marks'], '从同一处量距离', measurement('013'));
+  add('support', 'ruler', ['broken-scale'], '量破损尺', measurement('016'));
+  add('support', 'length-unit', ['height-clues'], '匹配身高', measurement('008'));
+  add('support', 'length-convert', ['sort-mixed'], '混合单位排序', measurement('002'));
+  add('support', 'length-convert', ['track-left'], '比较已走和剩余路程', measurement('010、011'));
+  add('support', 'length-convert', ['cut-fold'], '对折剪绳', measurement('004'));
+  add('support', 'length-convert', ['equal-poles'], '比较水深', measurement('012'));
+  add('support', 'length-convert', ['near-far'], '比较最近和最远距离', measurement('007'));
+  add('support', 'segments', ['segment-divisions'], '反推添点数', measurement('图2附题'));
+  add('support', 'segments', ['collinear-pairs'], '按起点数线段', measurement('014'));
+
   for (const entries of bySlot.values()) Object.freeze(entries);
   const noEntries = Object.freeze([]);
   const entriesFor = slot => bySlot.get(slot) ?? noEntries;
