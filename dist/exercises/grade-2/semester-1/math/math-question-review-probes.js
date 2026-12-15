@@ -600,6 +600,7 @@
   }
 
   const steps = (question, version) => {
+    if (question.relationProbe) return [question.relationProbe];
     const base = builders[question.typeId]?.(question, version) ?? [];
     return version >= 3 ? additionalChecks(question, base) : base;
   };

@@ -2,10 +2,10 @@
   if (typeof module === 'object' && module.exports) {
     module.exports = factory(require('./math-assessment-bank.js'), require('./math-question-review-probes.js'),
       require('./math-review-guidance.js'), require('../../../../review-coaching.js'), require('./math-review-tree.js'),
-      require('./math-difference-review.js'), require('./math-assessment-exam-formats.js'), require('./math-recovery.js'));
+      require('./math-difference-review.js'), require('./math-assessment-exam-formats.js'), require('./math-recovery.js'), require('./math-sz-review.js'));
   } else root.MathQuestionReview = factory(root.MathAssessmentBank, root.MathQuestionReviewProbes, root.MathReviewGuidance,
-    root.ReviewCoaching, root.MathReviewTree, root.MathDifferenceReview, root.MathAssessmentExamFormats, root.MathRecovery);
-})(globalThis, (bank, probes, guidance, coaching, tree, difference, exam, recovery) => {
+    root.ReviewCoaching, root.MathReviewTree, root.MathDifferenceReview, root.MathAssessmentExamFormats, root.MathRecovery, root.MathSzReview);
+})(globalThis, (bank, probes, guidance, coaching, tree, difference, exam, recovery, shenzhen) => {
   'use strict';
 
   const questionFor = trial => bank.getQuestion(trial.questionId);
@@ -40,7 +40,7 @@
   const isPaperAngleTrial = trial => trial.version === paperAngleVersion;
   const isExamTrial = trial => trial.version === examVersion || isPaperAngleTrial(trial);
   const isGuidedTrial = trial => [guidedVersion, rectangleVersion, allocationVersion, flagRoadVersion, segmentCountVersion,
-    lanternVersion, examVersion, digitCardsVersion, digitColumnsVersion, paperAngleVersion, recoveryVersion, recovery.version].includes(trial.version);
+    lanternVersion, examVersion, digitCardsVersion, digitColumnsVersion, paperAngleVersion, recoveryVersion, recovery.version, shenzhen.version].includes(trial.version);
   const isTreeTrial = trial => trial.version === version || trial.version === animalVersion || isGuidedTrial(trial);
   const guidesOriginal = trial => isDifferenceTrial(trial) || isGuidedTrial(trial);
   const empty = () => ({ current: null, history: [] });
@@ -61,7 +61,7 @@
 
   function startForQuestion(questionId, original, now = new Date().toISOString(), trigger) {
     const question = bank.getQuestion(questionId);
-    const reviewVersion = isPaperAngleQuestion(question) ? paperAngleVersion : question.exam ? examVersion :
+    const reviewVersion = shenzhen.supports(question) ? shenzhen.version : isPaperAngleQuestion(question) ? paperAngleVersion : question.exam ? examVersion :
       recovery.supports(question) ? recovery.version : isAgeQuestion(question) ? ageVersion : difference.supports(question) ? difference.version : isAnimalQuestion(question) ? animalVersion :
       isRectangleQuestion(question) ? rectangleVersion : guidance.allocationFor(question) ? allocationVersion :
         isFlagRoadQuestion(question) ? flagRoadVersion : isSegmentCountQuestion(question) ? segmentCountVersion :
@@ -110,7 +110,8 @@
     if (isDigitCardsTrial(trial)) return digitCardSteps(question, isDigitColumnsTrial(trial));
     const offset = [...question.id].reduce((sum, char) => sum + char.charCodeAt(0), 0);
     const legacy = isDifferenceTrial(trial) || isExamTrial(trial) ? [] : probes.steps(question, Math.min(trial.version, 3));
-    const steps = isExamTrial(trial) ? exam.reviewSteps(question, { angleDemonstrated: isPaperAngleTrial(trial) }) : isDifferenceTrial(trial) ? difference.steps(question) :
+    const steps = trial.version === shenzhen.version ? shenzhen.steps(question) :
+      isExamTrial(trial) ? exam.reviewSteps(question, { angleDemonstrated: isPaperAngleTrial(trial) }) : isDifferenceTrial(trial) ? difference.steps(question) :
       isTreeTrial(trial) ? tree.build(question, legacy, {
         recoveryDiagram: trial.version === recoveryVersion,
         replacementProbes: trial.version === animalVersion,
@@ -119,7 +120,8 @@
     if (isFlagRoadTrial(trial)) steps.unshift(...guidance.flagRoadExampleSteps());
     const retry = question.fields.filter((field, index) => trial.trigger === 'help' || !fieldCorrect(field, trial.original[index]));
     if (steps.at(-1)?.id !== 'retry') {
-      steps.push({ id: 'retry', title: '再答原题', prompt: '看上面的原题，再答这一问。', fields: retry });
+      steps.push({ id: 'retry', title: '再答原题', prompt: '看上面的原题，再答这一问。', fields: retry,
+        ...(trial.version === shenzhen.version ? {hint: '回看刚才的步骤，核对题目问的是什么，再检查计算和单位。'} : {}) });
     }
     return steps.map((baseStep, index) => {
       const step = presentStep(question, baseStep);
@@ -262,6 +264,7 @@
     const help = trial.trigger === 'help';
     if (!question || Boolean(question.exam) !== isExamTrial(trial) ||
         ![1, 3, version, guidedVersion, examVersion, ...(question.flagGroups ? [2] : []),
+      ...(shenzhen.supports(question) ? [shenzhen.version] : []),
       ...(isRectangleQuestion(question) ? [rectangleVersion] : []),
       ...(isAgeQuestion(question) ? [ageVersion] : []),
       ...(isFlagRoadQuestion(question) ? [flagRoadVersion] : []),
@@ -328,6 +331,7 @@
     return guidance.plan(question, steps, finding, trial.attempts);
   }
   function diagnosticStep(question, id) {
+    if (shenzhen.supports(question) && id !== 'relation') return shenzhen.steps(question).find(step => step.id === id);
     if (question.exam) return exam.reviewSteps(question).find(step => step.id === id);
     if (isDigitCardsQuestion(question) && id?.startsWith('digit-card-')) {
       return digitCardSteps(question).find(step => step.id === id);

@@ -724,8 +724,10 @@
       ...shown.slice(0, fixed)
     ];
     const practiceVisits = topic && new Map();
+    const typeVisits = topic && new Map();
     for (const question of practiceQuestions ? [...practiceQuestions, ...skipped] : []) {
       const key = reviewFormKey(question);
+      addCount(typeVisits, question.typeId);
       practiceVisits.set(key, (practiceVisits.get(key) ?? 0) + 1);
     }
     const retests = streaming ? pendingStreamRetests(round, history) : new Map();
@@ -812,6 +814,7 @@
         }
         const pending = retests.get(key);
         if (topic) {
+          candidate.practiceTypeVisits = typeVisits.get(question.typeId) ?? 0;
           candidate.practiceForm = key;
           candidate.practiceVisits = practiceVisits.get(candidate.practiceForm) ?? 0;
         }
@@ -902,6 +905,7 @@
     const queue = [...candidates];
     const recentTypes = [...typeSpacing.recentTypes];
     const visits = new Map(queue.map(item => [item.practiceForm, item.practiceVisits]));
+    const typeVisits = new Map(queue.map(item => [item.type, item.practiceTypeVisits]));
     const scheduledRetests = new Set();
     const ids = [];
     const recentCount = item => recentTypes.filter(type => type === item.type).length;
@@ -910,9 +914,11 @@
     while (ids.length < slots && queue.length) {
       // 同一范围内优先抽练得少的问法。次数相同时先轮换题型，再按打乱后的顺序抽题。
       queue.sort((a, b) => retest(b) - retest(a) ||
-        visits.get(a.practiceForm) - visits.get(b.practiceForm) || recentCount(a) - recentCount(b));
+        visits.get(a.practiceForm) - visits.get(b.practiceForm) ||
+        typeVisits.get(a.type) - typeVisits.get(b.type) || recentCount(a) - recentCount(b));
       const item = queue.shift();
       ids.push(item.id);
+      addCount(typeVisits, item.type);
       visits.set(item.practiceForm, visits.get(item.practiceForm) + 1);
       if (item.practiceRetestOf) scheduledRetests.add(item.practiceRetestOf);
       recentTypes.push(item.type);
@@ -952,6 +958,24 @@
       if (!forms.has(key)) forms.set(key, new Map());
       forms.get(key).set(candidate.id, candidate);
     }
+    // 只在同一证据档内按卷面分值选板块。无可用问法时按原策略抽取。
+    function longgangPool(types) {
+      const eligible = lowestBy(types, t => t.tier);
+      if (eligible.length < 2 || eligible[0].tier === 1 || eligible[0].tier === 2) return types;
+      // 不让已覆盖的深圳问法长期挤占其他未测问法。
+      const unseen = eligible.filter(t => t.forms.some(f => f.tier === 0));
+      const pool = unseen.length ? unseen : eligible;
+      const buckets = sources.longgang.map(({weight, forms}) => ({
+        weight, types: pool.flatMap(type => {
+          const matched = lowestBy(skipCooldown(type.forms), f => f.tier)
+            .filter(f => forms.has(f.key.split(':')[1]));
+          return matched.length ? [{...type, forms:matched}] : [];
+        })
+      })).filter(b => b.types.length);
+      if (!buckets.length) return pool;
+      let draw = schedule.random() * buckets.reduce((total,b) => total+b.weight,0);
+      return (buckets.find(b => (draw -= b.weight)<0) ?? buckets.at(-1)).types;
+    }
     const chooseUniform = pool => pool[Math.floor(schedule.random() * pool.length)];
     function ranked(items) {
       return samplePriority(lowestBy(items, item => item.tier), schedule.random);
@@ -983,7 +1007,7 @@
       // 随机位仅按已随机抽到的次数轮换，每层等概率抽取次数最少的合规项。
       const activeTypes = skipCooldown(eligible);
       const { typeId, group, forms } = exploring ?
-        chooseUniform(lowestBy(activeTypes, item => reserved(randomTypes, item.typeId))) : ranked(activeTypes);
+        chooseUniform(lowestBy(activeTypes, item => reserved(randomTypes, item.typeId))) : ranked(longgangPool(activeTypes));
       const activeForms = skipCooldown(forms);
       const form = exploring ? chooseUniform(lowestBy(activeForms, item => reserved(randomForms, item.key))) : ranked(activeForms);
       const chosen = exploring ? chooseUniform(form.items) : form.retest ?? form.items[0];

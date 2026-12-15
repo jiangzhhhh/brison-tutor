@@ -128,9 +128,48 @@
   const noEntries = Object.freeze([]);
   const entriesFor = slot => bySlot.get(slot) ?? noEntries;
   const forForm = (typeId, form) => byForm.get(`${typeId}/${form}`);
+  // 龙岗诊断卷各板块总分；综合卷补充同一板块的问法，不虚构分值。
+  const longgang = [
+    [32, 'exchange-notes square-sequence count-money compare-cash paired-sequence equal-products split-product equal-jumps below-product missing-left missing-right missing-addend missing-subtraction missing-divisor compare-expressions offset-mark fold-in-equal-parts recite-tables compare-and-sum return-after'],
+    [14, 'closest-sum reasonable-length reverse-total-choice count-expressions choose-subtraction pay-exact table-family exclude-division whole-packs find-base single-price repeated-versus-two-addends nearby-product equal-sets select-expression'],
+    [18, 'cash-change multiplication division written-column add-add subtract-subtract subtract-add add-subtract convert-length plain-add plain-subtract'],
+    [11, 'circle-sharing draw-multiple circle-two-ways unfold-paper paper-segment'],
+    [25, 'trip-groups sticks-left song-lines compose-product craft-market budget-notes complete-division shop-questions linked-score exchange-price find-multiple find-scaled choose-division-question pack-blocks share-stickers same-book-two-readers regroup-total compare-packages compare-labels seating-exact seating-deficit']
+  ].map(([weight, forms]) => ({ weight, forms: new Set(forms.split(' ')) }));
+
+  const references = {
+    'count-money':'B1', 'pay-exact':'B12', 'compare-cash':'B10', 'paired-sequence':'B7',
+    'equal-products':'B16', 'split-product':'A14', 'table-family':'A7', 'exclude-division':'A9',
+    'whole-packs':'A10', 'find-base':'B13', 'find-scaled':'A16', 'find-multiple':'A25',
+    'single-price':'B15', 'exchange-price':'A24', 'complete-division':'B23', 'shop-questions':'B23', 'linked-score':'A25',
+    'draw-multiple':'B20', 'circle-two-ways':'A21', 'unfold-paper':'B21'
+  };
+  const futian = {
+    'exchange-notes':['23.6','24.4'], 'cash-change':['26.4'], 'square-sequence':['23.10'],
+    'closest-sum':['26.2'], 'reasonable-length':['26.6'], 'reverse-total-choice':['23.14'],
+    'count-expressions':['26.7'], 'circle-sharing':['24.17','26.18'], 'trip-groups':['24.20'],
+    'sticks-left':['23.21'], 'song-lines':['26.20'], 'choose-subtraction':['26.10'],
+    'compose-product':['26.21'], 'craft-market':['26.21'], 'budget-notes':['23.22','24.22']
+  };
+  function shenzhenSource(question) {
+    if (Object.hasOwn(futian,question?.form)) {
+      return {tier:'core',action:question.shenzhenLabel,refs:futian[question.form].map(ref=>{
+        const [year,number]=ref.split('.');
+        return {paper:'深圳福田 20'+year+(year==='26'?' 课堂素养综合练习':' 期末卷'),
+          question:'第 '+number+' 题',documentId:'futian/f'+year+'.pdf'};
+      })};
+    }
+    const ref = references[question?.form];
+    if (!ref) return;
+    const diagnostic = ref.startsWith('B');
+    return {tier:'core', action:question.shenzhenLabel ?? "辨认数量关系", refs:[{
+      paper:'深圳龙岗 2025 '+(diagnostic?'期末诊断卷':'期末综合卷'),
+      question:'第 '+ref.slice(1)+' 题', documentId:'2025-2026-sources/'+(diagnostic?'lg':'la')+'.pdf'
+    }]};
+  }
   const sourceFor = question => {
     const form = question?.form === 'seating-compare' ? 'seating-exact' : question?.form;
-    return forForm(question?.typeId, form);
+    return forForm(question?.typeId, form) ?? shenzhenSource(question);
   };
-  return Object.freeze({ slots, entriesFor, forForm, sourceFor });
+  return Object.freeze({ slots, longgang, entriesFor, forForm, sourceFor });
 });

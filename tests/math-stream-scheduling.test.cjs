@@ -97,3 +97,22 @@ for (const [label, forms] of [['题型', false], ['问法', true]]) {
     assert.equal(chooseWithEvidence({ forms, sufficient: true }), 'carry:exact-ten');
   });
 }
+
+test('龙岗卷五类问法齐备时，综合练习按原卷分值选板块', () => {
+  const sources = require('../dist/exercises/grade-2/semester-1/math/math-assessment-sources.js');
+  const counts = [0,0,0,0,0];
+  const base = model.startStream(null, [], options);
+  base.questionIds = [];
+  const request = model.adaptiveRequest(base, [], options);
+  request.slots = 1;
+  for(let i=0;i<100;i++){
+    const round = structuredClone(base);
+    request.schedule.random = () => (i+.5)/100;
+    assert.ok(model.applyAdaptivePlan(round,request));
+    const q = bank.getQuestion(round.questionIds[0]);
+    const section = sources.longgang.findIndex(group=>group.forms.has(bank.describeForm(q).form));
+    assert.ok(section>=0,q.id);
+    counts[section]++;
+  }
+  assert.deepEqual(counts,[32,14,18,11,25]);
+});

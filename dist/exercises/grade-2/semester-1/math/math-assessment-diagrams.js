@@ -373,8 +373,42 @@
         }
       }
     },
+    'fold-pair': {
+      label:'上面是对折后剪孔的纸，下方甲乙丙是三种展开图', size:[300,180],
+      paint(ctx,{shape,pos,vertical}) {
+        const hole=(x,y,kind)=>{
+          ctx.beginPath();
+          if (kind===0) ctx.arc(x,y,6,0,2*Math.PI);
+          else if (kind===1) ctx.rect(x-6,y-6,12,12);
+          else {ctx.moveTo(x,y-8);ctx.lineTo(x+8,y);ctx.lineTo(x,y+8);ctx.lineTo(x-8,y);}
+          ctx.fill();
+        };
+        ctx.save();
+        ctx.translate(150,39);
+        if (vertical) ctx.rotate(Math.PI/2);
+        ctx.strokeRect(0,-28,36,56);
+        ctx.clearRect(-1,-27,3,54);
+        ctx.setLineDash([4,3]);
+        ctx.beginPath(); ctx.moveTo(0,-28);ctx.lineTo(0,28);ctx.stroke();
+        hole(19,0,shape);
+        ctx.restore();
+        ctx.textAlign='center';
+        for(let i=0;i<3;i++){
+          const x=50+100*i;
+          ctx.save();
+          ctx.translate(x,119);
+          if(vertical) ctx.rotate(Math.PI/2);
+          ctx.strokeRect(-36,-28,72,56);
+          const wrong=(3+i-pos)%3;
+          hole(-19,0,shape);
+          hole(wrong===1?9:19,0,wrong===2?(shape+1)%3:shape);
+          ctx.restore();
+          ctx.fillText('甲乙丙'[i],x,172);
+        }
+      }
+    },
     array: {
-      label: '横竖对齐排列的圆点图', size: [290, 155],
+      label: '横竖对齐排列的圆点图', size: ({rows}) => [290, Math.max(155, rows * 23 + 12)],
       paint(ctx, { rows, columns }) {
         for (let row = 0; row < rows; row++) {
           for (let column = 0; column < columns; column++) circle(ctx, [20 + 26 * column, 18 + 23 * row], 5, true);
@@ -958,6 +992,7 @@
   }
 
   function render(placeholder, diagram) {
+    if (window.MathSzReview?.render(placeholder, diagram)) return;
     if (diagram && !window.MathAssessmentFigures.render(placeholder, diagram, renderCanvas)) {
       renderCanvas(placeholder, diagram);
     }

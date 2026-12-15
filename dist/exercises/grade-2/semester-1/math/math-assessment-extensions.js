@@ -62,6 +62,278 @@
     'remove-one': '拿走一个后从对面看', 'four-faces': '看站位判断看到的面'
   };
 
+  // 2024—2025 学年龙岗二上。题面、提示和追问共用同一组参数。
+  function registerShenzhen({field, item, result, choice, factors, range, bits}, add, table) {
+    const check = (prompt, expected, hint, label = '填数字') => ({
+      id: 'relation', title: '找出数量关系', prompt, hint, fields: [field(label, expected)]
+    });
+    const ask = (prompt, expected, other, hint) => ({
+      ...check(prompt, expected, hint), fields: [{label: '选一项', expected, options: [expected, other]}]
+    });
+    const rotate = (options, index) => [...options.slice(index), ...options.slice(0,index)];
+    const positions = range(0,2);
+    function form(type, name, label, domains, generate) {
+      add(type, name, label, domains, (...values) => {
+        const data = generate(...values);
+        if (!data) return;
+        const [question, probe, diagram] = data;
+        return {...question, shenzhenLabel: label, relationProbe: probe, relationFigure: diagram?.diagram};
+      }, true);
+    }
+
+    form('buy-together','count-money','合计人民币，满十角进一元',[factors,range(3,9)],(yuan,n) => {
+      const jiao=n*5;
+      return [item(`有 ${yuan} 张 1 元和 ${n} 张 5 角，一共是几元几角？角数要小于 10。`,
+        [field('元',yuan+Math.floor(jiao/10)),field('角',jiao%10)],
+        `${n} 张 5 角是 ${jiao} 角，满 10 角换 1 元，再加上原来的整元。`),
+      check(`${n} 张 5 角共多少角？`,jiao,'先只算面值是 5 角的纸币。','角'),
+      table(['面值','张数'],[['1 元',yuan],['5 角',n]])];
+    });
+    form('buy-together','pay-exact','选择正好付清的人民币组合',[factors,positions,bits],(n,pos,small)=>{
+      const coin=small?5:2, price=n*10+coin;
+      const options=[`${n} 张 10 元和 1 张 ${coin} 元`,`${n-1} 张 10 元和 1 张 ${coin} 元`,`${n} 张 10 元和 1 张 ${7-coin} 元`];
+      return [choice(`书包售价 ${price} 元。哪种付法正好？`,rotate(options,pos),options[0],`${price} 元可以分成 ${n*10} 元和 ${coin} 元。`),
+        check(`${price} 元里有几个完整的十元？`,n,'先看十位，再看还差几元。'),
+        table(['十元的张数','剩余元数'],[['？','？']])];
+    });
+    form('equation-relation','compare-cash','统一元角分后比较',[factors,range(1,8),positions],(a,b,k)=>{
+      const left=a*10+b,right=left+k-1;
+      return [choice(`${a} 角 ${b} 分 ○ ${right} 分。○ 里填什么？`,['＜','＝','＞'],['＞','＝','＜'][k],
+        `1 角是 10 分，左边是 ${left} 分，再和 ${right} 分比。`),
+      check(`${a} 角等于多少分？`,a*10,'1 角等于 10 分。'),
+      table(['角','分'],[[a,b]])];
+    });
+    form('number-pattern','paired-sequence','两个数一组找规律',[factors,range(5,9)],(a,b)=>{
+      const pairs=[b,b-1,b-2].flatMap(v=>[a*v,v]);
+      return [item(`找规律，接着填两个数。${pairs.join('，')}，□，□。`,
+        [field('第一个数',a*(b-3)),field('第二个数',b-3)],
+        `两个数一组。每组的第一个数依次减 ${a}，第二个数依次减 1。`),
+      check(`${pairs[0]}、${pairs[2]}、${pairs[4]} 每次少几？`,a,'把每组的第一个数排在一起比。'),
+      table(['第一组','第二组','第三组'],[[pairs[0],pairs[2],pairs[4]],[b,b-1,b-2]])];
+    });
+    form('equation-relation','equal-products','两边乘积相等，倒推乘数',[range(2,4),range(2,4),bits],(a,b,k)=>{
+      if(a===b)return;
+      const x=2*a,y=2*b, p=x*b;
+      return [result(k?`${x} × ${b} ＝ □ × ${a}，□ 里填几？`:`${a} × □ ＝ ${b} × ${x}，□ 里填几？`,y,
+        `两边的积都是 ${p}，${p} ÷ ${a} ＝ ${y}。`,'乘数',{divisionSteps:[[a,y]]}),
+      check(`${x} × ${b} 的积是多少？`,p,'先算出两个乘数都已知的一边。'),
+      table(['每份','份数','总数'],[[x,b,'？'],[a,'？','一样多']])];
+    });
+    form('product','split-product','拆分相同的几组',[factors,range(4,9),range(1,3)],(a,b,c)=>[
+      result(`${a} × ${b} ＝ ${a} × ${c} ＋ ${a} × □，□ 里填几？`,b-c,
+        `${b} 组分成 ${c} 组和 ${b-c} 组，每组都是 ${a} 个。`,'组数'),
+      check('每组有几个？',a,'看三个乘法算式里相同的乘数。'),
+      {diagram:{kind:'array',rows:b,columns:a}}]);
+    form('product','table-family','找出不能用同一句口诀的算式',[factors,factors,positions],(a,b,pos)=>{
+      if(a>=b)return;
+      const p=a*b,options=[`${p} ÷ ${a}`,`${b} × ${a}`,`${p} ÷ ${b}`,`${b} ＋ ${a}`];
+      return [choice(`下面哪个算式不能用计算 ${a} × ${b} 的那句乘法口诀来算？`,rotate(options,(pos+a)%4),options[3],
+        `乘法口诀可以算出积 ${p}，也能用积反求乘数。两个数相加不能用这句口诀。`),
+      check(`${a} × ${b} 是多少？`,p,'先找两个乘数对应的积。'),
+      table(['乘数','乘数','积'],[[a,b,'？']])];
+    });
+    form('equal-share','exclude-division','辨别不能用指定除法解决的问题',[factors,factors,positions],(a,b,pos)=>{
+      const n=a*b,options=[`每袋装 ${a} 颗，可以装几袋？`,`平均放进 ${a} 袋，每袋几颗？`,`吃掉 ${a} 颗，还剩几颗？`];
+      return [choice(`有 ${n} 颗糖。哪个问题不能用 ${n} ÷ ${a} 解答？`,rotate(options,pos),options[2],
+        '分成相等的几份或求可以装几袋用除法。吃掉一部分求剩余用减法。'),
+      ask('吃掉一些，求还剩多少，用什么方法？','减法','除法','想一想，有没有把糖平均分。'),
+      table(['总数','每袋颗数','袋数'],[[n,a,'？'],[n,'？',a]])];
+    });
+    form('equal-groups','whole-packs','按指定个数分组，判断能否正好分完',[range(3,9),range(3,8),positions],(a,b,pos)=>{
+      const n=a*b;
+      return [choice(`每次拿出 ${a} 颗棋子，正好拿完。原来可能有多少颗？`,rotate([n-1,n,n+1].map(String),pos),String(n),
+        `${a} × ${b} ＝ ${n}，正好拿 ${b} 次。`,{divisionSteps:[[a,b]]}),
+      check(`拿两次一共拿了多少颗？`,2*a,'每次拿的数量相同。'),
+      table(['拿的次数','拿走的颗数'],[[1,a],[2,'？'],[3,'？']])];
+    });
+    for(const [name,label,index] of [['find-multiple','求一个数是另一个数的几倍',0],
+      ['find-base','已知几倍，求一份量',1],['find-scaled','求一个数的几倍是多少',2]]) {
+      form('nested-groups',name,label,[factors,factors,bits],(a,b,swap)=>{
+        const n=a*b, [more,less]=swap?['黄花','红花']:['红花','黄花'];
+        const prompt=[`${more}有 ${n} 朵，${less}有 ${a} 朵。${more}的朵数是${less}的几倍？`,
+          `${more}有 ${n} 朵，是${less}朵数的 ${b} 倍。${less}有几朵？`,
+          `${less}有 ${a} 朵，${more}的朵数是${less}的 ${b} 倍。${more}有几朵？`][index];
+        return [result(prompt,[b,a,n][index],`把${less}的朵数看作一份，${[n+' ÷ '+a+' ＝ '+b,n+' ÷ '+b+' ＝ '+a,a+' × '+b+' ＝ '+n][index]}。`,
+          index?'朵数':'倍数',{divisionSteps:index===2?[]:[index?[b,a]:[a,b]]}),
+        ask('把哪种花的朵数看作一份？',less,more,'看清是谁的几倍。'),
+        table(['花','朵数','份数'],[[less,index===1?'？':a,1],[more,index===2?'？':n,index===0?'？':b]])];
+      });
+    }
+    form('unit-price','single-price','由总价和件数求单价',[factors,factors],(a,b)=>[
+      result(`买 ${a} 个同样的杯子共用去 ${a*b} 元。每个杯子多少钱？`,b,`总价除以个数，${a*b} ÷ ${a} ＝ ${b}（元）。`,'元',{divisionSteps:[[a,b]]}),
+      check('总价要平均分成几份？',a,'每个杯子是一份。'),table(['个数','总价'],[[a,a*b+' 元']])]);
+    form('unit-price','exchange-price','总价相同，换购后反求单价',[range(2,4),range(2,4),range(2,4)],(a,b,c)=>{
+      if(a===b||a*c>9||b*c>9)return;
+      const n=a*b*c;
+      return [result(`每本笔记本 ${b*c} 元。买 ${a} 本笔记本的钱正好能买 ${b} 个同样的文具盒。每个文具盒多少钱？`,
+        a*c,`总价是 ${a} × ${b*c} ＝ ${n}（元），每个文具盒 ${n} ÷ ${b} ＝ ${a*c}（元）。`,'元',{divisionSteps:[[b,a*c]]}),
+      check('买这些笔记本一共要多少元？',n,'先把笔记本的单价乘本数。'),
+      table(['物品','单价','数量'],[['笔记本',b*c,a],['文具盒','？',b]])];
+    });
+    form('problem-target','complete-division','按指定除法算式补问题并解答',[factors,factors,positions,bits],(a,b,pos,groups)=>{
+      const n=a*b;
+      const options=groups?['可以装满几盒？','还剩几支？','一共有几支？']:['每盒装几支？','平均分成几盒？','一共有几支？'];
+      const condition=groups?`每盒装 ${a} 支`:`平均分装到 ${a} 盒里`;
+      return [item(`有 ${n} 支铅笔，${condition}。先自己说一个用 ${n} ÷ ${a} 解决的问题，再选出合适的问题并解答。`,
+        [{label:'补上问题',options:rotate(options,pos),expected:options[0]},field('答案中的数',b)],
+        `${groups?'求能装满的盒数':'求每盒的支数'}，${n} ÷ ${a} ＝ ${b}（${groups?'盒':'支'}）。`,{divisionSteps:[[a,b]]}),
+      ask(`题目中的 ${a} 表示什么？`,groups?'每盒支数':'盒数',groups?'盒数':'每盒支数','看数字后面跟的是支还是盒。'),
+      table(['总支数','每盒支数','盒数'],[[n,groups?a:'？',groups?'？':a]])];
+    });
+    form('problem-target','shop-questions','同一价目表求倍数、找零和选问题',[range(3,8),factors,range(12,29),positions],(a,b,c,pos)=>{
+      const options=['笔袋的价钱是橡皮的几倍？','笔袋比橡皮贵多少元？','笔袋和橡皮共多少元？'];
+      return [item('看表回答。买一个玩具和一块橡皮，付 50 元。再选出一个要用除法解答的问题。',
+        [field('应找回多少元',50-c-a),{label:'选问题',options:rotate(options,pos),expected:options[0]},field('所选除法问题的得数',b)],
+        `找回 50－${c}－${a}＝${50-c-a}（元）。求几倍用 ${a*b}÷${a}＝${b}。`,
+        {...table(['商品','单价（元）'],[['玩具',c],['橡皮',a],['笔袋',a*b]]),divisionSteps:[[a,b]]}),
+      check('玩具和橡皮一共多少元？',c+a,'只合计实际买的两件商品。')];
+    });
+    form('problem-target','linked-score','同一材料连续求差、总量与倍数',[range(4,9),range(2,5),range(1,6)],(a,b,c)=>{
+      const high=a*b,extra=a*2-c;
+      return [item(`跳绳比赛，小青跳了 ${high+c} 下，小安跳了 ${a} 下。小林比他俩的总数还多跳 ${extra} 下。`,
+        [field('小安比小青少跳几下',high+c-a),field('小林跳了几下',a*(b+3)),field('小林跳的下数是小安的几倍',b+3)],
+        `先求差 ${high+c}－${a}。小林跳了 ${high+c}＋${a}＋${extra}＝${a*(b+3)} 下，再除以 ${a} 得 ${b+3} 倍。`,{divisionSteps:[[a,b+3]]}),
+      check('小青和小安一共跳了多少下？',high+c+a,'总数要把两人的下数相加。'),
+      table(['小青','小安','小林'],[[high+c,a,'比前两人合计多 '+extra]])];
+    });
+    form('array','draw-multiple','按图画出指定倍数，再填个数',[factors,range(2,5)],(a,b)=>[
+      result(`在纸上画三角形，个数是图中圆点的 ${b} 倍。画了几个三角形？`,a*b,
+        `每组 ${a} 个，画 ${b} 组，共 ${a*b} 个。`,'三角形个数',{diagram:{kind:'array',rows:1,columns:a}}),
+      check('图中有几个圆点？',a,'先数清每组的个数。')]);
+    form('array','circle-two-ways','圈出两种分组方法',[factors,factors],(a,b)=>{
+      if(a===b)return;
+      return [item('在纸上照图画两份点阵。每行圈一组，再在另一幅图中每列圈一组。',[field('按行圈有几组',a),field('按列圈有几组',b),field('一共多少个点',a*b)],
+        `按行圈有 ${a} 组，按列圈有 ${b} 组，点数不变。`,{diagram:{kind:'array',rows:a,columns:b}}),
+      check('每一行有几个点？',b,'从左往右数第一行。')];
+    });
+    form('view','unfold-paper','对折剪孔后辨认展开图',[positions,positions,bits],(shape,pos,vertical)=>{
+      const options=['甲','乙','丙'];
+      return [choice('一张纸沿虚线对折，在折好的纸上剪去一个深色小孔。展开后是哪幅图？',
+        options,options[pos],'折痕两边各有一个孔，形状相同，到折痕的距离一样。',{diagram:{kind:'fold-pair',shape,pos,vertical}}),
+      check('剪孔的位置有几层纸？',2,'只对折一次，想想两边叠起来有几层。')];
+    });
+    registerFutian({field,item,result,choice,factors,range,bits,table,form,check,ask,rotate,positions});
+  }
+
+  function registerFutian({field,item,result,choice,factors,range,bits,table,form,check,ask,rotate,positions}) {
+    const money = j => Math.floor(j/10)+' 元 '+j%10+' 角';
+    const pick = (label, options, pos) => ({label,options:rotate(options,pos),expected:options[0]});
+    form('buy-together','exchange-notes','换零钱，张数变了总钱数不变',[range(1,4),bits],(n,k)=>{
+      const face=k?5:1, small=k?'5 元':'5 角';
+      return [result(`${n} 张 ${face*2} 元可以换成几张 ${small}？`,n*(k?2:4),
+        `每张能换 ${k?2:4} 张，${n} 张能换 ${n*(k?2:4)} 张。`,'张数',{divisionSteps:[[5,k?2:4]]}),
+        check(k?'一张 10 元中有几个 5 元？':'2 元是多少角？',k?2:20,'先把两种面值换成相同的单位。'),
+        table(['原面值','张数','换成'],[[face*2+' 元',n,small]])];
+    });
+    form('buy-together','cash-change','付整元，找回几元几角',[range(3,9),range(1,8),factors],(paid,y,j)=>{
+      if(y>=paid)return;
+      const rest=paid*10-y*10-j;
+      return [item(`小兰用 ${paid} 张 1 元买一根头绳，花了 ${y} 元 ${j} 角。找回几元几角？`,
+        [field('元',Math.floor(rest/10)),field('角（不足 1 元）',rest%10)],
+        `付了 ${paid*10} 角，减去 ${y*10+j} 角，剩 ${rest} 角，即 ${money(rest)}。`),
+        check('头绳的价钱合多少角？',y*10+j,'每元换 10 角，再加上零头。','角'),
+        table(['付款','价钱'],[[paid+' 元',money(y*10+j)]])];
+    });
+    form('number-pattern','square-sequence','按正方形点阵的规律补数',[range(1,5),bits],(a,reverse)=>{
+      const ns=range(a,a+4);
+      if(reverse)ns.reverse();
+      return [item('每个正方形点阵的行数和每行点数相同。按顺序填数：'+ns.map((n,i)=>i===2||i===3?'□':n*n).join('，')+'。',
+        [field('第一个空',ns[2]**2),field('第二个空',ns[3]**2)],
+        ns.map(n=>n+'×'+n+'＝'+n*n).join('，')+'。'),
+        check('第一个点阵每行有几个点？',ns[0],'找两个相同的乘数。'),{diagram:{kind:'array',rows:ns[0],columns:ns[0]}}];
+    });
+    form('equation-relation','closest-sum','比较哪个算式最接近目标数',[range(6,10),range(1,4),positions],(t,d,pos)=>{
+      const target=t*10, a=target/2;
+      const options=[`${a+1} ＋ ${a-d-1}`,`${a+8} ＋ ${a-d-11}`,`${a-5} ＋ ${a-d-1}`];
+      const expressions=rotate(options,pos);
+      const names=['小明','小华','小安'];
+      return [choice(`谁的算式得数最接近 ${target}？`,names,names[expressions.indexOf(options[0])],
+        `三个得数与 ${target} 的差分别有 ${d}、${d+3}、${d+6}，差最小的是 ${target-d}。`,
+        table(['姓名','算式'],names.map((name,i)=>[name,expressions[i]]))),
+        ask('要选与目标数相差怎样的得数？','相差最少','相差最多','比较各得数离目标数有多远。')];
+    });
+    form('length-unit','reasonable-length','选出符合生活实际的长度',[range(12,19),range(5,9),positions,bits],(n,h,pos,large)=>{
+      const options=large?[`一棵大树高 ${h} 米`,`一支铅笔长 ${n} 米`,'教室门高 2 厘米']:
+        [`一支新铅笔长 ${n} 厘米`,`一棵大树高 ${h} 厘米`,'一张课桌高 70 米'];
+      const statements=rotate(options,pos);
+      const names=['甲','乙','丙'];
+      return [choice('下面哪种说法符合生活实际？',names,names[statements.indexOf(options[0])],
+        '铅笔的长度通常用厘米，大树和门的高度通常用米。',
+        table(['编号','说法'],names.map((name,i)=>[name,statements[i]]))),
+        ask('量一支铅笔的长度，通常用什么单位？','厘米','米','想想一把文具尺有多长。')];
+    });
+    form('given-difference','reverse-total-choice','已知多几，选择求合计的算式',[range(21,35),range(5,14),positions],(a,b,pos)=>{
+      const opts=[`${a} ＋（${a} － ${b}）`,`${a} ＋（${a} ＋ ${b}）`,`${a} － ${b}`];
+      return [choice(`女生做了 ${a} 个中国结，比男生多做 ${b} 个。求全班一共做了多少个，应该怎样列式？`,rotate(opts,pos),opts[0],
+        `男生做了 ${a-b} 个，全班共 ${2*a-b} 个。`),
+        check('男生做了多少个？',a-b,'男生比女生少，先从女生的数量中减去多出的部分。'),
+        table(['女生','男生'],[[a,'比女生少 '+b]])];
+    });
+    form('array','count-expressions','看点阵数出所有正确列式',[range(2,5),range(3,8),positions],(a,b,k)=>{
+      if(a===b)return;
+      const sums=Array(a).fill(b).join('＋');
+      const lines=[`${a}×${b}`,k===0?`${a}＋${b}`:`${b}×${a}`,sums,k===2?Array(b).fill(a).join('＋'):`${a*b}÷${b}`];
+      return [result('求图中圆点的总数。下面四个算式中有几个正确？'+rotate(lines,(a+b)%4).join('；')+'。',2+k,
+        `每行 ${b} 个，共 ${a} 行。一共 ${a*b} 个，逐个核对算式。`,'正确算式的个数',{diagram:{kind:'array',rows:a,columns:b}}),
+        check('图中一共有几个圆点？',a*b,'先数行，再数每行有几个。')];
+    });
+    form('equal-groups','circle-sharing','圈一圈，区别分成几份与每份几个',[range(2,6),range(2,8),bits],(a,b,k)=>{
+      if(a===b)return;
+      const n=a*b;
+      return [item(`照图画 ${n} 个点，${k?'每 '+a+' 个圈成一份':'平均圈成 '+a+' 份'}。`,
+        [field('一共几份',k?b:a),field('每份几个',k?a:b)],
+        `${n} ÷ ${a} ＝ ${b}，商表示${k?'份数':'每份的个数'}。`,{diagram:{kind:'array',rows:a,columns:b},divisionSteps:[[a,b]]}),
+        ask(`题目中的 ${a} 表示什么？`,k?'每份的个数':'份数',k?'份数':'每份的个数','看清是每几个一份，还是分成几份。')];
+    });
+    form('problem-target','trip-groups','同一批人先判断座位，再平均分队',[range(4,8),range(4,8),positions],(a,b,k)=>{
+      const n=a*b, seats=b+k-1;
+      return [item(`有 ${n} 名学生去参观，租了 ${a} 辆车，每辆能坐 ${seats} 名学生。到馆后全体学生平均分成 ${b} 队。`,
+        [{label:'座位够吗',options:['够','不够'],expected:k?'够':'不够'},field('每队人数',a)],
+        `共 ${a*seats} 个座位，和 ${n} 人比较。分队要用实际人数，${n}÷${b}＝${a}。`,{divisionSteps:[[b,a]]}),
+        check('这些车一共能坐多少名学生？',a*seats,'用每辆车的座位数乘车数。'),
+        table(['学生人数','车辆数','每辆座位','队数'],[[n,a,seats,b]])];
+    });
+    form('equal-groups','sticks-left','摆图案后把剩下的小棒重新分组',[range(3,6),range(2,6),range(3,7),factors],(a,b,c,d)=>{
+      if(a===c)return;
+      return [item(`有 ${a*b+c*d} 根小棒。先摆 ${b} 个图案，每个用 ${a} 根。剩下的每 ${c} 根扎一捆，正好扎完。`,
+        [field('摆图案用了几根',a*b),field('剩下的扎了几捆',d)],
+        `用去 ${a*b} 根，剩下 ${c*d} 根，${c*d}÷${c}＝${d}（捆）。`,{divisionSteps:[[c,d]]}),
+        check('摆完图案还剩多少根？',c*d,'用总根数减去摆图案用掉的根数。'),
+        table(['图案个数','每个用','每捆装'],[[b,a,c]])];
+    });
+    form('problem-target','song-lines','区分歌谣的字数与节气数',[range(3,6),range(5,9)],(a,b)=>[
+      item(`一首介绍二十四节气的儿歌有 ${a} 行，每行 ${b} 个字。把 24 个节气按春夏秋冬平均分成 4 组。`,
+        [field('儿歌共几个字',a*b),field('每组几个节气',6)],'字数用行数乘每行字数。每组节气数用 24÷4＝6。',{divisionSteps:[[4,6]]}),
+      ask('求每组几个节气，要分的是哪一种数量？','节气总数','儿歌字数','单位不同的数量不能混用。'),
+      table(['行数','每行字数','节气总数'],[[a,b,24]])]);
+    form('problem-target','choose-subtraction','看价目表选减法问题并解答',[range(2,7),range(3,8),positions],(a,b,pos)=>[
+      item('看价目表，选出用减法解决的问题并解答。',[pick('选问题',['球拍比球贵多少元？','买 3 个球要多少元？','球拍的价钱是球的几倍？'],pos),field('相差多少元',a*b-a)],
+        `求相差多少，用 ${a*b}－${a}＝${a*b-a}（元）。`,{...table(['商品','单价（元）'],[['球',a],['球拍',a*b]]),divisionSteps:[[a,b]]}),
+      ask('比较两种价钱的差，要找什么？','多出的部分','合起来的价钱','把一样多的部分去掉。')]);
+    form('problem-target','compose-product','根据指定乘法算式补购物问题',[factors,factors,positions],(a,b,pos)=>{
+      if(a===b)return;
+      return [item(`一把漆扇 ${a} 元，一个脸谱 ${b} 元。先说一个用 ${a} × ${b} 解答的问题，再选出相符的一项。`,
+        [pick('选问题',[`买 ${b} 把漆扇共多少元？`,'各买一个共多少元？',`买 ${b} 个脸谱共多少元？`],pos),field('答案（元）',a*b)],
+        `每把 ${a} 元，买 ${b} 把，共 ${a*b} 元。`),
+        check('买两把漆扇共多少元？',2*a,'先确定漆扇每把的价钱。'),
+        table(['漆扇','脸谱'],[[a+' 元',b+' 元']])];
+    });
+    form('unit-price','craft-market','非遗集市，分别求总价、单价和倍数',[range(2,6),range(2,7),factors,range(3,7)],(a,b,c,d)=>[
+      item('按表中价格购物。先口头提出一个乘法或除法问题，再完成下面三问。',
+        [field('一个脸谱和一把漆扇共多少元',a*b+a),field('一个中国结多少元',c),field('脸谱的价钱是漆扇的几倍',b)],
+        `合计 ${a*b}＋${a}＝${a*b+a} 元。每个中国结 ${c*d}÷${d}＝${c} 元。倍数是 ${a*b}÷${a}＝${b}。`,
+        {...table(['商品','数量','合计（元）'],[['脸谱',1,a*b],['漆扇',1,a],['中国结',d,c*d]]),divisionSteps:[[d,c],[a,b]]}),
+      check('表中中国结的总价是几个中国结的钱？',d,'先看中国结这一行的数量。')]);
+    form('buy-together','budget-notes','合计纸币，再判断买几件是否够钱',[range(3,8),range(3,7),[1,2,3,4]],(a,b,c)=>{
+      const cash=10*c+5, cost=a*b;
+      return [item(`小文有 ${c} 张 10 元和一张 5 元，想买 ${b} 盒巧克力，每盒 ${a} 元。`,
+        [field('一共带了多少元',cash),field('要付多少元',cost),{label:'带的钱够吗',options:['够','不够'],expected:cash>=cost?'够':'不够'}],
+        `带了 ${cash} 元，要花 ${cost} 元。钱数相等也够买。`),
+        check('只算 10 元的纸币，共有多少元？',c*10,'每张 10 元，按整十数数。'),
+        table(['10 元','5 元','单价','盒数'],[[c+' 张','1 张',a+' 元',b]])];
+    });
+  }
+
   function registerAll(api) {
     const { register, field, result, choice, item, range, factors, bits, digits, compare, signs, sum } = api;
     const add = (type, form, label, domains, solve, transfer = false) => register(type, form, domains, solve, transfer, label);
@@ -549,6 +821,7 @@
         `总数减去画画组的 ${a} 人和跳舞组的 ${b} 人，再用两组中的大数减小数。`,
         table(['小组', '人数'], [['画画', a], ['跳舞', b], ['唱歌', '？']])), true);
     enrichment.register(api, add, table);
+    registerShenzhen(api, add, table);
   }
 
   return Object.freeze({ types, register: registerAll, labelFor: form => oldLabels[form] });

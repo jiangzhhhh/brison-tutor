@@ -58,7 +58,7 @@
     return build(spec, values);
   }
 
-  const signature = question => JSON.stringify([question.prompt, question.diagram, question.fields.map(({ options }) => options)]);
+  const signature = question => JSON.stringify([question.prompt, question.diagram, question.fields.map(({ options }) => options && [...options].sort())]);
 
   function generate(typeId, { form, transfer = false, random = Math.random, seen = [], exclude = [], preferForm,
     diversify = false, accept } = {}) {
