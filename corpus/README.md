@@ -1,5 +1,7 @@
 # 学习语料
 
+[二上语文生字与词语语料](grade-2/semester-1/chinese/literacy/README.md)收录旧版教材附表、逐课读音、字形资料和词语。
+
 [二年级上册：试卷目录与使用说明](grade-2/semester-1/README.md)
 
 [Brison 数学错题记录](grade-2/semester-1/math/brison-errors/README.md)：收录题文与图示转写、孩子作答、家长原话和结构化记录。已观察到的错误与待验证原因分别记录；训练需求仅登记，不自动出题。
